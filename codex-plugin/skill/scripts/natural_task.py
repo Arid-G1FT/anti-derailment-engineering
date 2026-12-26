@@ -6,6 +6,11 @@ unambiguous sentence boundaries. Never infer that silence revokes an old rule.
 import re
 
 MAX_FACTS = 64
+# The legacy card still collects these unverified hints. Use its exact
+# prefixes when deciding whether "写着" describes the user's own wording.
+LEGACY_LIMIT = re.compile(r"^(?:禁止|不得|不要|不准|严禁|不允许|切勿|请勿|撤销|取消许可|只允许|仅允许|never |do not )", re.I)
+LEGACY_NEXT = re.compile(r"^(?:下一步|接下来|next step\b)", re.I)
+LEGACY_CHECK = re.compile(r"^(?:测试|验收|发布|构建).*(?:失败|未通过|待核验|未验证)")
 TERMINATOR = re.compile(r"[。！；;\n]+|[.!](?=\s|$)")
 OPAQUE = re.compile(r'''[<>\x00“”「」"\x60？?]|(?:^|[\s，,。:：])(?:e\.g\.|for example\b|(?:an? )?example\s*:|(?:here is|here's) a quote\b|(?:the|that) (?:document|email|example) says\b|(?:sample|quote|quoted (?:text|message))\s*:|示例|举例|比如(?:说)?[：:]|例如[：:]|引用(?:如下|原文)?[：:]|原文[：:]|(?:文件|材料|他|她)说[：:])''', re.I)
 # Positive authority is not stored or restored as a natural fact, including
@@ -76,12 +81,12 @@ OWNER_RETRACTION = re.compile(
     r"[a-z0-9][a-z0-9 ’'+-]{0,90} (?:request|instruction|requirement)"
     r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[^\W_]{1,60}(?:的)?(?:要求|请求|指示|指令)"
     r"|(?:(?!强调)[^\W_说称提问写否没不别勿请莫]){1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
-    r"(?:[，,] *(?:别|不要|不用|不再)[^\W_]{1,40})?)[。.!！]?", re.I)
+    r"[，,] *(?:别|不要|不用|不再)[^\W_]{1,40})[。.!！]?", re.I)
 QUALIFIED = re.compile(
     r"\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|"
     r"permission|approval|authorization|allow|permit|example|suppose|hypothetical)\b|"
     r"如果|假如|假设|若|要是|除非|前提|条件|只有|仅当|一旦|等到|才(?:能|可以)|[之以][前后]|"
-    r"并非|认为|以为|误解|误会|觉得|主张|猜测|理解|断定|他人|转告|表示|告诉|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话", re.I)
+    r"并非|认为|以为|误解|误会|觉得|主张|猜测|理解|断定|他人|转告|表示|告诉|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话|传言|传闻|听闻|据说|谣传", re.I)
 REFERENCE_INTRO = re.compile(
     r"^(?:(?:the|a|an|this|that|my|our|last|earlier|previous|old)(?: [a-z][a-z0-9’'-]*){0,9} "
     r"(?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*", re.I)
@@ -110,13 +115,25 @@ def owner_retraction(text):
         MAYBE.search(text) or GRANT.search(text) or REPORTED.search(text) or QUALIFIED.search(text))
 
 
-def first_unescaped_quote(text, start):
+def matching_quote(text, start):
+    expected = [QUOTE_END[text[start - 1]]]
     for match in QUOTE.finditer(text, start):
         index = match.start()
         while index > start and text[index - 1] == "\\":
             index -= 1
-        if (match.start() - index) % 2 == 0:
-            return match
+        if (match.start() - index) % 2:
+            continue
+        mark = match[0]
+        if mark == expected[-1]:
+            expected.pop()
+            if not expected:
+                return match
+        elif mark in "'’" and re.match(r"[a-z0-9]", text[match.start() - 1], re.I):
+            continue  # possessive apostrophe inside a different pair
+        elif mark in QUOTE_END:
+            expected.append(QUOTE_END[mark])
+        else:
+            return None
     return None
 
 
@@ -126,10 +143,9 @@ def reference_closing_quote(text):
     if not intro or QUALIFIED.search(intro[0]) or MAYBE.search(intro[0]) or re.search(r"[<>\x00\x60]|~~~", text):
         return None
     opening = QUOTE.match(text, intro.end())
-    closing = opening and first_unescaped_quote(text, opening.end())
-    if not closing or closing[0] != QUOTE_END.get(opening[0]):
+    if not opening or opening[0] not in QUOTE_END:
         return None
-    return closing
+    return matching_quote(text, opening.end())
 
 
 def after_closed_reference(text):
@@ -186,7 +202,8 @@ def owned_scope(text):
         m = SWITCH.match(span)
         # Any owner fact can describe wording to put on a document.
         intro = REFERENCE_INTRO.match(span)
-        direct = intro and any(rule.match(span) for rule in (LIMIT, GOAL, DECISION, PENDING, ACCEPT))
+        direct = intro and any(rule.match(span) for rule in (
+            LIMIT, GOAL, DECISION, PENDING, ACCEPT, LEGACY_LIMIT, LEGACY_NEXT, LEGACY_CHECK))
         # A short, balanced piece of copy inside one owner clause is safe.
         # Never scan across clause boundaries looking for the closing quote.
         wording = span[intro.end():] if intro else ""
@@ -201,7 +218,7 @@ def owned_scope(text):
                 # A suffix may withdraw a fact stated after the switch. Keep
                 # the standalone switch but not possibly superseded updates.
                 closing = reference_closing_quote(text[pos:])
-                tail = text[pos + closing.end():].lstrip(" \r\n\t.!。！").rstrip() if closing else ""
+                tail = text[pos + closing.end():].lstrip(" \r\n\t.!。！;；，").rstrip() if closing else ""
                 if not closing or (tail and not HISTORICAL.fullmatch(tail)):
                     end = latest[3]
             if not latest and m and not MAYBE.search(span):

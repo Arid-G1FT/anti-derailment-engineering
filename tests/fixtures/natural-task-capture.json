@@ -2438,6 +2438,129 @@
       "present": [
         "Do not send it to customers"
       ]
+    },
+    {
+      "name": "switch-keep-current-restriction-semicolon",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says \"Use three paragraphs\"; that describes the old draft."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "reviewers",
+        "Results",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "switch-keep-current-restriction-possessive",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says \"Use the reviewers' notes.\""
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "reviewers",
+        "Results",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "switch-keep-current-restriction-quoted-title",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe notebook says \"Use the heading ‘Results’.\""
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "reviewers",
+        "Results",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "no-owner-assumption-rumour",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。传言附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉",
+        "只留正文"
+      ]
+    },
+    {
+      "name": "no-owner-assumption-reported",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。听闻附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉",
+        "只留正文"
+      ]
+    },
+    {
+      "name": "no-owner-assumption-unattributed",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。同事声称附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉",
+        "只留正文"
+      ]
     }
   ]
 }

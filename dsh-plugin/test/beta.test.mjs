@@ -814,6 +814,11 @@ test('natural task facts: keep a postposed acceptance criterion about the requir
   assert.match(panel.text, /验收条件（原话[^\n]*封面写着交付日期才算完成/u)
   assert.match(panel.text, /未决事项（原话[^\n]*还缺签收页/u)
   assert.match(panel.text, /Please prepare the inventory/u)
+  await h.user('新任务：整理目录。封面写着作者姓名才算完成。')
+  const changed = await h.execute('panel')
+  assert.match(changed.text, /验收条件（原话[^\n]*封面写着作者姓名才算完成/u)
+  assert.match(changed.text, /整理目录/u)
+  assert.doesNotMatch(changed.text, /Please prepare the inventory/u)
 })
 
 test('natural task facts: the real /guard panel and /guard read handlers agree with the shared cases', async t => {

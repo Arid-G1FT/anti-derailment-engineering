@@ -25,6 +25,14 @@ class SpontaneousCard(unittest.TestCase):
         payload = dict(hook_event_name=event, cwd=str(self.root), session_id=case, **values)
         return codex_hook.handle(payload, self.store).get("hookSpecificOutput", {}).get("additionalContext", "")
 
+    def test_shared_examples_legacy_hints_are_not_quotations(self):
+        name = 'owner-wording'
+        self.event(name, 'SessionStart', source='startup')
+        for turn, text in [('limit', '请勿让封面写着内部草案'), ('next', '下一步让封面写着交付日期')]:
+            self.event(name, 'UserPromptSubmit', prompt=text+'。', turn_id=turn)
+            state = session_state.load(name, self.root, self.store)
+            self.assertIn((turn, text), [(h['kind'], h['text']) for h in state.get('contextHints', [])])
+
     def test_shared_examples(self):
         for case in CASES:
             name = case["name"]
