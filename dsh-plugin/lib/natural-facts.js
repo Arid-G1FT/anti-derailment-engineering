@@ -193,9 +193,17 @@ function withdrawnItem(row) {
 // Recognize independent follow-ups only to preserve the earlier instructions.
 // Never turn an unrecognized qualification into a new unconditional rule.
 function independentFollowup(text) {
-  if (uncertain.test(text) || givenPermission.test(text) || qualified.test(text) || reportedText(text) || quote.test(text)
+  if (uncertain.test(text) || givenPermission.test(text) || reportedText(text) || quote.test(text)
       || /[,，;；]|例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|忽略|放宽|不再|豁免|\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception|withdraw|retract|rescind|ignore|waive|no longer)\b/iu.test(text)) return false
   const parts = Array.from(sourceSpans(text), ({segment}) => segment.trim()).filter(Boolean)
+  for (const sentence of parts) {
+    // Only the completion marker belongs to the criterion. Check the rest
+    // of the sentence for qualifications as usual.
+    const check = accept.test(sentence)
+      ? sentence.replace(/^(?:(?:the task is complete|it is done|it's done) when\b|只有|等到)/iu, '')
+      : sentence
+    if (qualified.test(check)) return false
+  }
   return parts.length > 0 && parts.every(s => goal.test(s) || request.test(s) || prohibition.test(s) || pending.test(s)
     || decision.test(s) || accept.test(s)
     || /^(?:需要|已提供)\[[^\]]{1,80}\][:：].+/u.test(s))

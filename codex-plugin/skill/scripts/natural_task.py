@@ -167,12 +167,23 @@ def standalone_pending(text):
 def independent_followup(text):
     # Preserve earlier instructions for an independent, unqualified owner
     # statement. This is not permission to import the quoted note or its tail.
-    if any(rule.search(text) for rule in (MAYBE, GRANT, QUALIFIED, REPORTED, OPAQUE, QUOTE)):
+    if any(rule.search(text) for rule in (MAYBE, GRANT, REPORTED, OPAQUE, QUOTE)):
         return False
     if re.search(r"[,，;；]|(?:例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|忽略|放宽|不再|豁免)|"
                  r"\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception|withdraw|retract|rescind|ignore|waive|no longer)\b", text, re.I):
         return False
     parts = list(segments(text))
+    for _, sentence in parts:
+        # A completion condition belongs to its criterion. Keep checking the
+        # content, including any further qualifications within that sentence.
+        check = sentence
+        if criterion := ACCEPT.match(sentence):
+            if re.match(r"^(?:只有|等到)", sentence):
+                check = sentence[2:]
+            elif re.search(r"\b(?:when|only if)$", criterion[0], re.I):
+                check = sentence[criterion.end():]
+        if QUALIFIED.search(check):
+            return False
     return bool(parts) and all(
         GOAL.match(s) or LIMIT.match(s) or LEGACY_LIMIT.match(s) or PENDING.match(s)
         or DECISION.match(s) or ACCEPT.match(s)
