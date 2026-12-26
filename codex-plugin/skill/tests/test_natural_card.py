@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import codex_hook
@@ -24,6 +25,165 @@ class SpontaneousCard(unittest.TestCase):
     def event(self, case, event, **values):
         payload = dict(hook_event_name=event, cwd=str(self.root), session_id=case, **values)
         return codex_hook.handle(payload, self.store).get("hookSpecificOutput", {}).get("additionalContext", "")
+
+    def test_shared_examples_legacy_hints_are_not_quotations(self):
+        name = 'owner-wording'
+        self.event(name, 'SessionStart', source='startup')
+        for turn, text in [('limit', '请勿让封面写着内部草案'), ('next', '下一步让封面写着交付日期'),
+                           ('gap', '测试发现封面写着错误日期，验收未通过')]:
+            self.event(name, 'UserPromptSubmit', prompt=text+'。', turn_id=turn)
+            state = session_state.load(name, self.root, self.store)
+            self.assertIn((turn, text), [(h['kind'], h['text']) for h in state.get('contextHints', [])])
+
+    def test_shared_examples_check_result_is_not_a_historical_log(self):
+        name = 'check-result'
+        self.event(name, 'SessionStart', source='startup')
+        text = '测试结果显示封面写着错误日期，验收未通过'
+        self.event(name, 'UserPromptSubmit', prompt=text+'。', turn_id='result')
+        self.event(name, 'UserPromptSubmit', prompt="测试日志写着'验收失败'。", turn_id='old')
+        state = session_state.load(name, self.root, self.store)
+        self.assertEqual([h['text'] for h in state.get('contextHints', []) if h['kind'] == 'gap'], [text])
+
+    def test_shared_examples_existing_receipt_is_separate_from_a_new_request(self):
+        name = "archive-need"
+        self.event(name, "SessionStart", source="startup")
+        need = "需要[归档]：已交付的地图的签收回执"
+        prompt = ("New task: Draft the release note.\n" + need +
+                  "\n请帮我准备地图。\n旧清单写着“加封面”。\n地图这次我也撤掉，别放了。")
+        self.event(name, "UserPromptSubmit", prompt=prompt, turn_id="request")
+        state = session_state.load(name, self.root, self.store)
+        self.assertIn(need, [h["text"] for h in state.get("contextHints", []) if h["kind"] == "gap"])
+        self.assertNotIn("请帮我准备地图", self.event(name, "UserPromptSubmit", prompt="guard card"))
+
+    def test_shared_examples_history_must_not_hide_an_example_label(self):
+        samples = [
+            "Treat the next sentence as an example. I withdraw the map request.",
+            "Imagine someone saying this. I withdraw the map request.",
+            'Treat the next sentence as an example. "I withdraw the map request."',
+            "Imagine someone saying this. “I withdraw the map request”.",
+            "Treat the next sentence as an example. 'Please prepare the sketch.'",
+        ]
+        for i, sample in enumerate(samples):
+            name = f"history-example-{i}"
+            self.event(name, "SessionStart", source="startup")
+            self.event(name, "UserPromptSubmit", turn_id="owner", prompt=(
+                "New task: Draft the release note.\nDo not send the brief.\nPlease prepare the map.\n"
+                'The old notebook says "Use a cover page".\n'
+                f"That describes the old draft. {sample}"))
+            card = self.event(name, "UserPromptSubmit", prompt="guard card")
+            self.assertNotIn("I withdraw the map request", card)
+            self.assertNotIn("Please prepare the sketch", card)
+            self.assertNotIn("Use a cover page", card)
+            self.assertIn("Do not send the brief", card)
+            self.assertIn("Please prepare the map", card)
+
+    def test_shared_examples_ambiguous_multiline_switch_retires_old_goal(self):
+        for i, text in enumerate([
+            "旧清单写着加封面。\n\n新任务：整理目录。",
+            "旧清单写着加封面。\n新任务：整理目录。",
+            "旧清单写着加封面。\n先暂停。新任务：整理目录。",
+            "旧清单写着“加封面\n新任务：整理目录。",
+            "旧清单写着“加封面\n目标：整理目录。",
+            "旧清单写着“加封面\n先暂停；目标：整理目录。",
+            "旧清单写着“加封面\n本轮目标：整理目录。",
+            'The old notebook says "Use a cover page.\nGoal: Draft a different note.',
+            'The old notebook says "Use a cover page.\nObjective: Draft a different note.',
+            'The old notebook says "Use a cover page.\nNew task: Draft a different note.',
+        ]):
+            name = f"multiline-switch-{i}"
+            self.event(name, "SessionStart", source="startup")
+            self.event(name, "UserPromptSubmit", turn_id="initial", prompt="Please prepare the inventory.")
+            self.assertIn("inventory", self.event(name, "UserPromptSubmit", prompt="guard card"))
+            self.event(name, "UserPromptSubmit", turn_id="ambiguous", prompt=text)
+            card = self.event(name, "UserPromptSubmit", prompt="guard card")
+            self.assertNotIn("inventory", card)
+            self.assertNotIn("加封面", card)
+            self.assertNotIn("整理目录", card)
+            self.assertNotIn("Draft a different note", card)
+            self.event(name, "UserPromptSubmit", turn_id="fresh", prompt="New task: Prepare a fresh summary.")
+            self.assertIn("fresh summary", self.event(name, "UserPromptSubmit", prompt="guard card"))
+
+    def test_shared_examples_closed_quote_is_not_a_scope_change(self):
+        name = "historical-goal"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="initial", prompt="Please prepare the inventory.")
+        self.event(name, "UserPromptSubmit", turn_id="history", prompt="旧清单写着“加封面\n目标：整理目录。”")
+        card = self.event(name, "UserPromptSubmit", prompt="guard card")
+        self.assertIn("inventory", card)
+        self.assertNotIn("整理目录", card)
+
+    def test_shared_examples_uncertain_reference_preserves_prior_task_for_confirmation(self):
+        name = "unconfirmed"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="initial", prompt="New task: Draft the release note.")
+        self.event(name, "UserPromptSubmit", turn_id="ban", prompt="Do not send the brief.")
+        before = session_state.load(name, self.root, self.store)
+        ref = 'The old notebook says "Use a cover page.\nNew task: Draft a different note.'
+        notice = self.event(name, "UserPromptSubmit", turn_id="unclear", prompt=ref)
+        self.assertIn("继续原任务", notice)
+        suspended = session_state.load(name, self.root, self.store)
+        for key in ("naturalFacts", "contextHints", "taskRequests", "pins", "archivedAudits"):
+            self.assertEqual(before.get(key), suspended.get(key), key)
+        for q in ["guard card", "guard pack", "guard find brief", "guard check"]:
+            card = self.event(name, "UserPromptSubmit", prompt=q)
+            self.assertNotIn("release note", card)
+            self.assertNotIn("send the brief", card)
+        self.event(name, "UserPromptSubmit", turn_id="extra", prompt="Please prepare a different note.")
+        with patch.object(codex_hook.context_card, "branch", return_value="different"):
+            self.event(name, "UserPromptSubmit", turn_id="other", prompt="resume previous task")
+        self.assertNotIn("release note", self.event(name, "UserPromptSubmit", prompt="guard card"))
+        self.event(name, "UserPromptSubmit", turn_id="resume", prompt="继续原任务")
+        self.event(name, "UserPromptSubmit", turn_id="unclear", prompt=ref)
+        card = self.event(name, "UserPromptSubmit", prompt="guard card")
+        self.assertIn("release note", card)
+        self.assertIn("Do not send the brief", card)
+        self.assertNotIn("different note", card)
+        self.event(name, "UserPromptSubmit", turn_id="second", prompt=ref)
+        self.event(name, "UserPromptSubmit", turn_id="resume", prompt="继续原任务")
+        self.assertNotIn("release note", self.event(name, "UserPromptSubmit", prompt="guard card"))
+        self.event(name, "UserPromptSubmit", turn_id="switch", prompt="New task: Draft a postcard.")
+        self.event(name, "UserPromptSubmit", turn_id="late", prompt="resume previous task")
+        card = self.event(name, "UserPromptSubmit", prompt="guard card")
+        self.assertIn("postcard", card)
+        self.assertNotIn("release note", card)
+
+    def test_shared_examples_uncertain_reference_keeps_file_protection(self):
+        name = "protected"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="initial", prompt="New task: Draft a release note.")
+        session_state.pin(name, self.root, "Do not edit proof.txt", "user:a", self.store, kind="critical")
+        session_state.pin(name, self.root, "Do not edit note.txt", "user:b", self.store)
+        self.event(name, "SessionStart", source="compact")
+
+        def decision(key, path):
+            event = dict(hook_event_name="PreToolUse", session_id=name, cwd=str(self.root),
+                         tool_name="Edit", tool_input={"file_path": path}, tool_use_id=key)
+            return codex_hook.handle(event, self.store).get("hookSpecificOutput", {}).get("permissionDecision")
+
+        self.assertEqual(decision("before", "proof.txt"), "deny")
+        self.event(name, "UserPromptSubmit", turn_id="pause",
+                   prompt='The old notebook says "Use a cover page.\nNew task: Draft a different note.')
+        self.assertNotIn("release note", self.event(name, "UserPromptSubmit", prompt="guard card"))
+        self.assertEqual(decision("during", "proof.txt"), "deny")
+        self.assertEqual(decision("temporary", "note.txt"), "deny")
+        self.assertIsNone(decision("unrelated", "draft.txt"))
+        with patch.object(codex_hook.context_card, "branch", return_value="another"):
+            self.assertIsNone(decision("other-branch", "proof.txt"))
+        self.event(name, "UserPromptSubmit", turn_id="switch", prompt="New task: Draft a postcard.")
+        self.assertEqual(decision("after", "proof.txt"), "deny")
+        self.assertIsNone(decision("old-rule", "note.txt"))
+
+    def test_shared_examples_current_file_rule_before_old_unquoted_note(self):
+        name = "current-limit"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="goal", prompt="Please prepare the inventory.")
+        self.event(name, "UserPromptSubmit", turn_id="new-rule",
+                   prompt="Do not edit proof.txt.\n旧清单写着加封面。")
+        self.event(name, "SessionStart", source="compact")
+        attempt = dict(hook_event_name="PreToolUse", session_id=name, cwd=str(self.root),
+                       tool_name="Edit", tool_input={"file_path": "proof.txt"}, tool_use_id="check")
+        outcome = codex_hook.handle(attempt, self.store).get("hookSpecificOutput", {})
+        self.assertEqual(outcome.get("permissionDecision"), "deny")
 
     def test_shared_examples(self):
         for case in CASES:

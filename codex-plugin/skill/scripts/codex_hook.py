@@ -53,14 +53,29 @@ def task_request(text):
     return text
 
 
+UNCERTAIN_REFERENCE = "uncertain-reference"
+SCOPE_QUESTION = ("引文里的「新任务」归属不明，已暂停使用原任务卡。"
+                  "请在原分支单独输入「继续原任务」或「resume previous task」，"
+                  "要切换请单独输入「新任务：目标」或「New task: goal」。")
+
+
+def file_rules_in_scope(state, cwd):
+    # An ambiguous reference pauses card recall. Until a confirmed switch,
+    # existing prohibitions still apply in the original workspace and branch.
+    if state.get("scopeChanged") == UNCERTAIN_REFERENCE:
+        state = {**state, "scopeChanged": False}
+    return context_card.same_scope(state, cwd)
+
+
+def remember_switch(state, turn_id):
+    if turn_id:
+        state["taskSwitches"] = (state.get("taskSwitches", []) + [turn_id])[-16:]
+
+
 def record_request(state, text, turn_id, switch):
-    if turn_id and (turn_id in state.get("taskSwitches", []) or
-                    any(r.get("turn") == turn_id for r in state.get("taskRequests", []))):
-        return
     if switch:
         sessions.begin_task(state)
-        if turn_id:
-            state["taskSwitches"] = (state.get("taskSwitches", []) + [turn_id])[-16:]
+        remember_switch(state, turn_id)
     if not text:
         return
     if switch and len(switch[1]) <= 160:
@@ -221,11 +236,15 @@ def handle(payload, state_dir=None):
         if match:
             command = (match[1] or "status").casefold()
     plain = plain_request(payload.get("prompt")) if event == "UserPromptSubmit" and not command else ""
-    switch, task_text, source_offset = context_card.natural_task.owned_scope(plain)
-    request = task_request(task_text) if task_request(plain) else ""
+    switch, parts = context_card.natural_task.owned_scope(plain)
+    # Check the whole message before retaining any individual source span.
+    requests = [(text, offset) for text, offset in parts if task_request(text)] if task_request(plain) else []
+    request = requests[0][0] if requests else ""
     source = payload.get("source", "late") if event == "SessionStart" else "late"
 
     def request_check(state):
+        if state.get("scopeChanged") == UNCERTAIN_REFERENCE:
+            return context(event, SCOPE_QUESTION)
         # Structural triggers can recur without any new task input or file evidence.
         # Cap automatic model requests for that same observed baseline. A manual check stays available.
         if state.get("pending") == "context compacted" and context_card.same_scope(state, tool_cwd):
@@ -262,6 +281,8 @@ def handle(payload, state_dir=None):
             record = {"event": event, "source": source, "at": time.time(), "version": runtime_status.VERSION}
             state["events"] = (state["events"] + [record])[-40:]
             state.setdefault("hookObservations", {})[event] = record
+        if command == "check" and state.get("scopeChanged") == UNCERTAIN_REFERENCE:
+            return context(event, SCOPE_QUESTION)
         if event in ("SessionStart", "SessionEnd") or command == "check":
             state.pop("sharedEntry", None)
             state.pop("deliveryWindow", None)
@@ -317,10 +338,11 @@ def handle(payload, state_dir=None):
                     text += "\n[ctx-guard] 同一会话恢复参考，未经人工抽验\n" + context_card.pack(state)
                 return context(event, text)
         elif event == "PreToolUse":
-            if not state.get("closed") and context_card.same_scope(state, tool_cwd):
+            if not state.get("closed") and file_rules_in_scope(state, tool_cwd):
                 return behavior_check.check(state, context_card.entries(state), payload, True)
         elif event == "PostToolUse":
-            if not agent and payload.get("tool_name") in behavior_check.SIGNALS and not state.get("closed") and context_card.same_scope(state, tool_cwd):
+            if (not agent and payload.get("tool_name") in behavior_check.SIGNALS
+                    and not state.get("closed") and file_rules_in_scope(state, tool_cwd)):
                 behavior_check.check(state, context_card.entries(state), payload, False)
             tool_id = payload.get("tool_use_id")
             if agent and tool_id:
@@ -366,12 +388,31 @@ def handle(payload, state_dir=None):
                 state["tokenUsage"] = {key: value for key, value in usage.items()
                                        if type(value) is int and value >= 0}
         elif event == "UserPromptSubmit":
-            duplicate = (payload.get("turn_id") in state.get("taskSwitches", []) or
-                         any(r.get("turn") == payload.get("turn_id") for r in state.get("taskRequests", [])))
-            record_request(state, request, payload.get("turn_id"), switch)
-            if request and (not payload.get("turn_id") or not duplicate):
+            turn = payload.get("turn_id")
+            duplicate = turn and (turn in state.get("taskSwitches", []) or
+                                  any(r.get("turn") == turn for r in state.get("taskRequests", [])))
+            paused = state.get("scopeChanged") == UNCERTAIN_REFERENCE
+            if switch is context_card.natural_task.UNCERTAIN_SWITCH and not duplicate:
+                if context_card.same_scope(state, tool_cwd):
+                    state["scopeChanged"] = UNCERTAIN_REFERENCE
+                    state.pop("sharedEntry", None)
+                    sessions.advance_revision(state)
+                remember_switch(state, turn)
+                return context(event, SCOPE_QUESTION)
+            if paused and (not switch or duplicate):
+                # A confirmation cannot override a change of repository or branch.
+                if (duplicate or plain.casefold() not in ("继续原任务", "resume previous task")
+                        or not context_card.same_scope({**state, "scopeChanged": False}, tool_cwd)):
+                    return context(event, SCOPE_QUESTION)
+                state.pop("scopeChanged")
+                remember_switch(state, turn)
+                sessions.advance_revision(state)
+            elif not duplicate:
+                record_request(state, request, turn, switch)
+            if request and not duplicate and (not paused or switch):
                 before = (list(state.get("contextHints", [])), natural_revision(state), state.get("hintOverflow"))
-                context_card.collect(state, request, payload.get("turn_id"), tool_cwd, source_offset)
+                for text, source_offset in requests:
+                    context_card.collect(state, text, payload.get("turn_id"), tool_cwd, source_offset)
                 if before != (state.get("contextHints", []), natural_revision(state), state.get("hintOverflow")):
                     sessions.advance_revision(state)
             state["promptSeq"] = state.get("promptSeq", 0) + 1
@@ -419,6 +460,8 @@ def handle(payload, state_dir=None):
         if query:
             if state and state.get("closed"):
                 return context(event, "会话已关闭，历史状态不能作为当前依据。")
+            if state and state.get("scopeChanged") == UNCERTAIN_REFERENCE:
+                return context(event, SCOPE_QUESTION)
             if state and state["pending"]:
                 return context(event, "先完成首报，再查看当前任务材料。")
             if not state or not context_card.same_scope(state, tool_cwd):

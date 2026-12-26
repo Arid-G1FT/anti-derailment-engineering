@@ -71,9 +71,9 @@ def collect(state, text, turn, cwd, source_offset=0):
         part = part.strip()
         if not part or len(part) > 160:
             continue
-        if re.match(r"^(?:禁止|不得|不要|不准|严禁|不允许|切勿|请勿|撤销|取消许可|只允许|仅允许|never |do not )", part, re.I):
+        if natural_task.LEGACY_LIMIT.match(part):
             kind = "limit"
-        elif re.match(r"^(?:下一步|接下来|next step\b)", part, re.I):
+        elif natural_task.LEGACY_NEXT.match(part):
             kind = "next"
             hints[:] = [x for x in hints if x["kind"] != kind]
         elif re.fullmatch(r"需要\[[^\]]{1,48}\][:：].+", part):
@@ -82,7 +82,7 @@ def collect(state, text, turn, cwd, source_offset=0):
             # A user's supply notice clears a request, never certifies its evidence.
             hints[:] = [x for x in hints if x["text"] != "需要" + part[3:]]
             continue
-        elif re.match(r"^(?:测试|验收|发布|构建).*(?:失败|未通过|待核验|未验证)", part):
+        elif natural_task.LEGACY_CHECK.match(part):
             kind = "gap"
         else:
             continue

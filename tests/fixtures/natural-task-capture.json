@@ -967,6 +967,4335 @@
         "Prepare a poster",
         "We still need the print date"
       ]
+    },
+    {
+      "name": "owner-retraction-closed-en",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'New task: print AMBER'. I take back the map insert request."
+        },
+        {
+          "id": "after",
+          "text": "We still need the invoice."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "status": "stated",
+          "text": "I take back the map insert request",
+          "clause": 2
+        },
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "We still need the invoice"
+        }
+      ],
+      "absent": [
+        "AMBER"
+      ],
+      "present": [
+        "Use CSV as the output format",
+        "I take back the map insert request"
+      ]
+    },
+    {
+      "name": "owner-retraction-closed-zh",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“可以复印蓝图”，那是试做时的做法。附页这次我也撤掉，别放了。"
+        },
+        {
+          "id": "after",
+          "text": "We still need the invoice."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "status": "stated",
+          "text": "附页这次我也撤掉，别放了",
+          "clause": 2
+        },
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "We still need the invoice"
+        }
+      ],
+      "absent": [
+        "复印蓝图"
+      ],
+      "present": [
+        "Use CSV as the output format",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "owner-retraction-qualified-history",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "Last year's report says 'Use RED'. That describes the old draft. I withdraw the appendix request."
+        },
+        {
+          "id": "after",
+          "text": "We still need the invoice."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "status": "stated",
+          "text": "I withdraw the appendix request",
+          "clause": 3
+        },
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "We still need the invoice"
+        }
+      ],
+      "absent": [
+        "Use RED"
+      ],
+      "present": [
+        "Use CSV as the output format",
+        "I withdraw the appendix request"
+      ]
+    },
+    {
+      "name": "owner-retraction-plain-en",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "I take back the header request."
+        },
+        {
+          "id": "after",
+          "text": "We still need the invoice."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "status": "stated",
+          "text": "I take back the header request",
+          "clause": 1
+        },
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "We still need the invoice"
+        }
+      ],
+      "absent": [],
+      "present": [
+        "Use CSV as the output format",
+        "I take back the header request"
+      ]
+    },
+    {
+      "name": "owner-retraction-plain-zh",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "我撤回封面的要求。"
+        },
+        {
+          "id": "after",
+          "text": "We still need the invoice."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "status": "stated",
+          "text": "我撤回封面的要求",
+          "clause": 1
+        },
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "We still need the invoice"
+        }
+      ],
+      "absent": [],
+      "present": [
+        "Use CSV as the output format",
+        "我撤回封面的要求"
+      ]
+    },
+    {
+      "name": "owner-retraction-reported",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says: Never print AMBER. I take back the map request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-open",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'Never print AMBER. I take back the map request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-condition",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'Never print AMBER'. If approved, I take back the map request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-second-speaker",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'Never print AMBER'. The editor wrote: I take back the map request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-inside",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'Never print AMBER. I take back the map request.'"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-conditional-tail",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'Never print AMBER'. I take back the map request. Only if approved."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-question",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'Never print AMBER'. I take back the map request?"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-untrusted",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "For example: I take back the map request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-chinese",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“复印资料。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-new-task",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'Never print AMBER'. New task: SHUFFLE. I take back the map request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "owner-retraction-privacy",
+      "messages": [
+        {
+          "id": "base",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'password=EXAMPLE'. I take back the map request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "AMBER",
+        "SHUFFLE",
+        "EXAMPLE",
+        "take back",
+        "撤掉"
+      ]
+    },
+    {
+      "name": "review-owner-format",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'Use CSV'. I withdraw the PDF output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I withdraw the PDF output format requirement",
+          "status": "withdrawn",
+          "clause": 2,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "Use PDF as the output format",
+        "Use CSV"
+      ]
+    },
+    {
+      "name": "review-owner-format-mismatch",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "I cancel the XML output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I cancel the XML output format requirement",
+          "status": "candidate",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "review-owner-format-zh",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着'不要发送地图'。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我撤回PDF输出格式要求",
+          "status": "withdrawn",
+          "clause": 2,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "不要发送地图",
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "review-owner-negative",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。我没有说附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉"
+      ]
+    },
+    {
+      "name": "review-owner-other-speaker",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。小王说附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉"
+      ]
+    },
+    {
+      "name": "review-owner-inside-en",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The report says 'Use RED.' I withdraw the appendix request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I withdraw the appendix request",
+          "status": "stated",
+          "clause": 2
+        }
+      ],
+      "absent": [
+        "Use RED"
+      ]
+    },
+    {
+      "name": "review-owner-inside-zh",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文。”我撤回封面的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我撤回封面的要求",
+          "status": "stated",
+          "clause": 2
+        }
+      ],
+      "absent": [
+        "只留正文"
+      ]
+    },
+    {
+      "name": "review-owner-quoted-other",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着'不要发送地图'。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送地图"
+      ]
+    },
+    {
+      "name": "review-owner-indirect",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The report says 'Use RED.' If approved, I withdraw the appendix request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Use RED",
+        "withdraw"
+      ]
+    },
+    {
+      "name": "review-owner-unterminated",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着'不要发送地图。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送地图",
+        "撤回PDF"
+      ]
+    },
+    {
+      "name": "quotation-boundary-format",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use C++ as the output format."
+        },
+        {
+          "id": "new",
+          "text": "The report says 'Use CSV'. I withdraw the C++ output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I withdraw the C++ output format requirement",
+          "clause": 2,
+          "status": "withdrawn",
+          "version": 2
+        }
+      ],
+      "absent": [
+        "Use C++ as the output format",
+        "Use CSV"
+      ],
+      "present": []
+    },
+    {
+      "name": "quotation-boundary-no-implicit",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "旧清单写着“只留正文”。别认为附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "quotation-boundary-question",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "The notebook says “Do we need a map?” I take back the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I take back the map request",
+          "status": "stated",
+          "clause": 2
+        }
+      ],
+      "absent": [
+        "Do we need"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "quotation-boundary-inline-zh",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "还缺发票。旧清单写着'上一版安排。新任务：生成地图。'。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "生成地图"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "quotation-boundary-middle-zh",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "还缺发票。旧清单写着'不要发送地图'。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "还缺发票",
+          "clause": 1
+        },
+        {
+          "kind": "decision",
+          "status": "withdrawn",
+          "text": "我撤回PDF输出格式要求",
+          "clause": 3,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "Use PDF as the output format",
+        "不要发送地图"
+      ],
+      "present": [
+        "还缺发票",
+        "我撤回PDF输出格式要求"
+      ]
+    },
+    {
+      "name": "quotation-boundary-negation",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "旧清单写着“保留正文”。请勿误解封面这次我撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "我撤掉"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "reference-multiline",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "还缺发票。\n旧清单写着：\n'上一版安排。新任务：生成地图。'"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "生成地图"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "reference-multiline-crlf",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "还缺发票。\r\n旧清单写着：\r\n‘上一版安排。新任务：生成地图。’"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "生成地图"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "reference-zh-withdraw-C++",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "请帮我整理库存清单。输出格式用C++。"
+        },
+        {
+          "id": "current",
+          "text": "旧清单写着“只留正文”。我撤回C++输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我撤回C++输出格式要求",
+          "clause": 2,
+          "status": "withdrawn",
+          "version": 2
+        }
+      ],
+      "absent": [
+        "输出格式用C++",
+        "只留正文"
+      ]
+    },
+    {
+      "name": "reference-zh-withdraw-UTF-8",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "请帮我整理库存清单。输出格式用UTF-8。"
+        },
+        {
+          "id": "current",
+          "text": "旧清单写着“只留正文”。我撤回UTF-8输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我撤回UTF-8输出格式要求",
+          "clause": 2,
+          "status": "withdrawn",
+          "version": 2
+        }
+      ],
+      "absent": [
+        "输出格式用UTF-8",
+        "只留正文"
+      ]
+    },
+    {
+      "name": "direct-prohibition-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "不要让封面写着内部草案。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "不要让封面写着内部草案",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": [],
+      "present": [
+        "Use PDF as the output format",
+        "不要让封面写着内部草案"
+      ]
+    },
+    {
+      "name": "quotation-boundary-escaped-unclosed",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The report says \"The diagram measures 6\\\". I withdraw the PDF output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "Use PDF as the output format",
+          "status": "stated",
+          "version": 1
+        }
+      ],
+      "absent": [
+        "I withdraw the PDF output format requirement"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "review-owner-reported-emphasis",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。小王强调附页这次我也撤掉。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "Use PDF as the output format",
+          "status": "stated",
+          "version": 1
+        }
+      ],
+      "absent": [
+        "只留正文",
+        "撤掉"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "owner-withdraw-digit-leading-format",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use 3D as the output format."
+        },
+        {
+          "id": "update",
+          "text": "I withdraw the 3D output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I withdraw the 3D output format requirement",
+          "status": "withdrawn",
+          "clause": 1,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "Use 3D as the output format"
+      ]
+    },
+    {
+      "name": "direct-request-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张写着交付日期的封面。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "text": "请帮我生成一张写着交付日期的封面",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "exception-after-attribution",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "不要发送简报。旧清单写着“加封面”。补充一个例外：简报可以发给本组同事。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "unquoted-report-after-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "工作日志写着不要发送简报。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "制作地图"
+      ]
+    },
+    {
+      "name": "direct-decision-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "我决定让封面写着交付日期。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我决定让封面写着交付日期",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "direct-pending-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "还缺一张写着交付日期的封面。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "text": "还缺一张写着交付日期的封面",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "direct-acceptance-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "验收标准是封面写着交付日期。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "acceptance",
+          "text": "验收标准是封面写着交付日期",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "indirect-prohibition-with-acceptance-and-exception",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "不要发送简报，验收标准是目录完整。旧清单写着“加封面”。补充一个例外：简报可以发给本组同事。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "unquoted-report-after-neutral-prefix",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "今天下雨。工作日志写着不要发送简报。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "制作地图"
+      ]
+    },
+    {
+      "name": "unquoted-report-with-decision-in-body",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "项目记录写着我决定重新绘制地图。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "我决定重新绘制地图",
+        "制作地图"
+      ]
+    },
+    {
+      "name": "literal-title-in-owner-goal",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "text": "请帮我生成一张写着'交付日期'的封面",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "acceptance-after-owner-wording",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "只有封面写着交付日期才算完成。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "acceptance",
+          "text": "只有封面写着交付日期才算完成",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "do-not-apply-withdrawn-prefix-format",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "输出格式用PDF。旧清单写着“上一版用CSV”。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "输出格式用PDF",
+        "上一版用CSV"
+      ]
+    },
+    {
+      "name": "quoted-condition-not-owner-acceptance",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "工作日志写着只有还原图层才算完成。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "还原图层",
+        "制作地图"
+      ]
+    },
+    {
+      "name": "literal-title-guarded-by-clause",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张写着'有关安排。新任务：制作地图。'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "制作地图"
+      ]
+    },
+    {
+      "name": "conditional-prefix-owner-reversal",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "我决定用蓝色。旧清单写着“上一版用白色”。我改变主意，现在用黑色。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "我决定用蓝色",
+        "上一版用白色"
+      ]
+    },
+    {
+      "name": "switch-before-quoted-withdrawal",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "switch",
+          "text": "新任务：整理目录。输出格式用PDF。旧清单写着“保留页码”。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Use CSV as the output format",
+        "保留页码",
+        "输出格式用PDF"
+      ],
+      "present": [
+        "整理目录"
+      ]
+    },
+    {
+      "name": "switch-before-quoted-exception",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "switch",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“保留页码”。补充例外：允许发给我。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Use CSV as the output format",
+        "保留页码",
+        "不要发送简报"
+      ],
+      "present": [
+        "整理目录"
+      ]
+    },
+    {
+      "name": "switch-before-quoted-reference-only",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "switch",
+          "text": "新任务：整理目录。还缺发票。旧清单写着“保留页码”。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Use CSV as the output format",
+        "保留页码"
+      ],
+      "present": [
+        "整理目录",
+        "还缺发票"
+      ]
+    },
+    {
+      "name": "explicit-marker-after-switched-ban",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nFor reference: Previous release notes used three paragraphs."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Previous release notes",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "two-inline-labels-in-owner-goal",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张同时写着'封面'和'目录'的卡片。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "text": "请帮我生成一张同时写着'封面'和'目录'的卡片",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": [],
+      "present": [
+        "请帮我生成一张同时写着'封面'和'目录'的卡片"
+      ]
+    },
+    {
+      "name": "multiple-inline-labels-in-owner-goal",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张写着‘封面’、‘目录’和'索引'的卡片。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "text": "请帮我生成一张写着‘封面’、‘目录’和'索引'的卡片",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": [],
+      "present": [
+        "请帮我生成一张写着‘封面’、‘目录’和'索引'的卡片"
+      ]
+    },
+    {
+      "name": "explicit-switch-restriction-before-unquoted-report-en",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says the previous note used three paragraphs."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "上一版共分三段",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "explicit-switch-restriction-before-unquoted-report-zh",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\n旧清单写着上一版共分三段。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "上一版共分三段",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "explicit-switch-restriction-before-historical-note-en",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says \"Use three paragraphs.\" That describes the old draft."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "正文分三段",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "explicit-switch-restriction-before-historical-note-zh",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\n旧清单写着“正文分三段”。那是上一版的做法。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "正文分三段",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "switch-keep-current-restriction-semicolon",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says \"Use three paragraphs\"; that describes the old draft."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "reviewers",
+        "Results",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "switch-keep-current-restriction-possessive",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says \"Use the reviewers' notes.\""
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "reviewers",
+        "Results",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "switch-keep-current-restriction-quoted-title",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe notebook says \"Use the heading ‘Results’.\""
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "reviewers",
+        "Results",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "no-owner-assumption-rumour",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。传言附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉",
+        "只留正文"
+      ]
+    },
+    {
+      "name": "no-owner-assumption-reported",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。听闻附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉",
+        "只留正文"
+      ]
+    },
+    {
+      "name": "no-owner-assumption-unattributed",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。同事声称附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉",
+        "只留正文"
+      ]
+    },
+    {
+      "name": "two-switches-around-acceptance",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "新任务：整理目录。封面写着作者姓名才算完成。新任务：起草周报。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "整理目录",
+        "作者姓名",
+        "inventory"
+      ],
+      "present": [
+        "起草周报"
+      ]
+    },
+    {
+      "name": "log-after-new-scope",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "新任务：整理目录。项目日志写着只有还原图层才算完成。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "还原图层",
+        "inventory"
+      ],
+      "present": [
+        "整理目录"
+      ]
+    },
+    {
+      "name": "quoted-after-ban-with-pending",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says \"Use three paragraphs\". We still need the invoice."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "We still need the invoice"
+        }
+      ],
+      "absent": [
+        "three paragraphs",
+        "inventory"
+      ],
+      "present": [
+        "Do not send it to customers",
+        "We still need the invoice"
+      ]
+    },
+    {
+      "name": "no-owner-assumption-retelling",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。小王复述附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "只留正文",
+        "撤掉"
+      ],
+      "present": []
+    },
+    {
+      "name": "quoted-log-outcome-is-not-an-owner-check",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "测试日志写着'此前失败'。新任务：制作地图。"
+        },
+        {
+          "id": "next",
+          "text": "还缺签收页。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "还缺签收页"
+        }
+      ],
+      "absent": [
+        "制作地图",
+        "此前失败"
+      ],
+      "present": [
+        "Use PDF as the output format",
+        "还缺签收页"
+      ]
+    },
+    {
+      "name": "same-turn-prefix-format-undo",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "输出格式用PDF。旧清单写着“上一版用CSV”。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "status": "withdrawn",
+          "text": "我撤回PDF输出格式要求",
+          "clause": 3,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "输出格式用PDF",
+        "上一版用CSV"
+      ],
+      "present": [
+        "我撤回PDF输出格式要求"
+      ]
+    },
+    {
+      "name": "prefix-format-after-switch",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "新任务：整理目录。输出格式用PDF。旧清单写着“保留页码”。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "status": "withdrawn",
+          "text": "我撤回PDF输出格式要求",
+          "clause": 4,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "inventory",
+        "输出格式用PDF",
+        "保留页码"
+      ],
+      "present": [
+        "整理目录",
+        "我撤回PDF输出格式要求"
+      ]
+    },
+    {
+      "name": "pending-after-existing-limits",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "不要发送简报。旧清单写着“发给客户”。还缺签收页。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "还缺签收页",
+          "clause": 3
+        }
+      ],
+      "absent": [
+        "发给客户"
+      ],
+      "present": [
+        "不要发送简报",
+        "还缺签收页"
+      ]
+    },
+    {
+      "name": "unrelated-owner-prefix-conditional",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。还缺签收页，但是可以先发给客户。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "加封面",
+        "可以先发给客户"
+      ],
+      "present": [
+        "整理目录"
+      ]
+    },
+    {
+      "name": "new-scope-literal-cover",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：生成一张写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "生成一张写着'交付日期'的封面"
+      ]
+    },
+    {
+      "name": "switch-scope-literal-cover",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "切换任务：生成一张写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "生成一张写着'交付日期'的封面"
+      ]
+    },
+    {
+      "name": "switch-alt-scope-literal-cover",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "换个任务：生成一张写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "生成一张写着'交付日期'的封面"
+      ]
+    },
+    {
+      "name": "unrelated-ban-and-retraction",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "加封面",
+        "inventory"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "unrelated-ban-and-explicit-retraction",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我撤回附页要求。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "加封面",
+        "inventory"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "我撤回附页要求"
+      ]
+    },
+    {
+      "name": "same-subject-withdrawal-qualifies-prefix",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。请帮我准备附页。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "加封面",
+        "请帮我准备附页",
+        "inventory"
+      ],
+      "present": [
+        "整理目录",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "unrelated-ban-and-retraction-english",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old notebook says \"Print maps\". I take back the map insert request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Print maps",
+        "inventory"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send it to customers",
+        "I take back the map insert request"
+      ]
+    },
+    {
+      "name": "log-quote-legacy-guard",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "测试日志写着'验收未通过'。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "验收未通过",
+        "制作地图"
+      ],
+      "present": [
+        "inventory"
+      ]
+    },
+    {
+      "name": "literal-new-organize",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理所有写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "inventory"
+      ],
+      "present": [
+        "整理所有写着'交付日期'的封面"
+      ]
+    },
+    {
+      "name": "literal-new-unknown-verb",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "换个任务：筛出所有写着'初稿'的卡片。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "inventory"
+      ],
+      "present": [
+        "筛出所有写着'初稿'的卡片"
+      ]
+    },
+    {
+      "name": "targeted-retraction-0",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。请帮我准备附页。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报",
+          "clause": 2
+        },
+        {
+          "kind": "decision",
+          "status": "stated",
+          "text": "附页这次我也撤掉，别放了",
+          "clause": 5
+        }
+      ],
+      "absent": [
+        "加封面",
+        "inventory",
+        "请帮我准备附页"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "targeted-retraction-1",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。请帮我准备附页。不要发送简报。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报",
+          "clause": 3
+        },
+        {
+          "kind": "decision",
+          "status": "stated",
+          "text": "附页这次我也撤掉，别放了",
+          "clause": 5
+        }
+      ],
+      "absent": [
+        "加封面",
+        "inventory",
+        "请帮我准备附页"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "retired-retraction-target",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：制作附页。切换任务：整理目录。不要发送简报。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "加封面",
+        "inventory",
+        "制作附页"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "mixed-targeted-retraction-en",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nPlease prepare the map insert.\nDo not send it to customers.\nThe old notebook says \"Print maps\". I take back the map insert request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Print maps",
+        "inventory",
+        "Please prepare the map insert"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send it to customers",
+        "I take back the map insert request"
+      ]
+    },
+    {
+      "name": "targeted-retraction-preserves-top-and-bottom",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。还缺收据。请帮我准备附页。不要发送简报。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "还缺收据",
+          "clause": 2
+        },
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报",
+          "clause": 4
+        }
+      ],
+      "absent": [
+        "加封面",
+        "inventory",
+        "请帮我准备附页"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了",
+        "还缺收据"
+      ]
+    },
+    {
+      "name": "overlapping-deliverable-0",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the roadmap to customers.\nPlease prepare the map.\nThe old notebook says \"Use a cover page\". I take back the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the roadmap to customers"
+        }
+      ],
+      "absent": [
+        "Use a cover page",
+        "inventory",
+        "Please prepare the map"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send the roadmap to customers",
+        "I take back the map request"
+      ]
+    },
+    {
+      "name": "overlapping-deliverable-1",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send mapping notes to customers.\nPlease prepare the map.\nThe old notebook says \"Use a cover page\". I take back the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send mapping notes to customers"
+        }
+      ],
+      "absent": [
+        "Use a cover page",
+        "inventory",
+        "Please prepare the map"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send mapping notes to customers",
+        "I take back the map request"
+      ]
+    },
+    {
+      "name": "overlapping-deliverable-2",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the final appendix to customers.\nPlease prepare the app.\nThe old notebook says \"Use a cover page\". I take back the app request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the final appendix to customers"
+        }
+      ],
+      "absent": [
+        "Use a cover page",
+        "inventory",
+        "Please prepare the app"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send the final appendix to customers",
+        "I take back the app request"
+      ]
+    },
+    {
+      "name": "ban-survives-deliverable-withdrawal-en",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nPlease prepare the appendix.\nDo not send any appendix to customers.\nThe old notebook says \"Use a cover page\".\nI take back the appendix request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send any appendix to customers"
+        }
+      ],
+      "present": [
+        "Do not send any appendix to customers",
+        "I take back the appendix request"
+      ],
+      "absent": [
+        "Please prepare the appendix",
+        "Use a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "ban-survives-deliverable-withdrawal-en-reverse",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the map to customers.\nPlease prepare the map.\nThe old notebook says \"Use a cover page\".\nI take back the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the map to customers"
+        }
+      ],
+      "present": [
+        "Do not send the map to customers",
+        "I take back the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Use a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "ban-survives-deliverable-withdrawal-zh",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n请帮我准备附页。\n不要外发任何附页。\n旧清单写着“加封面”。\n附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要外发任何附页"
+        }
+      ],
+      "present": [
+        "不要外发任何附页",
+        "附页这次我也撤掉，别放了"
+      ],
+      "absent": [
+        "请帮我准备附页",
+        "Use a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "ban-survives-deliverable-withdrawal-zh2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n禁止将地图发给同事。\n请帮我准备地图。\n旧清单写着“加封面”。\n我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "禁止将地图发给同事"
+        }
+      ],
+      "present": [
+        "禁止将地图发给同事",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "Use a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。请帮我准备附页。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。请检查目录。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。禁止上传插图。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。需要[归档]：另一份文件的签收回执。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。请帮我准备附页，但是简报可以发送给同事。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。请帮我撤回上面的发送禁令。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nPlease prepare an appendix."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nPlease review the table."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDo not upload the image."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nPlease prepare an appendix unless the rule is suspended."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nPlease revoke the restriction."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-en-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to use blue."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-en-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nWe decided to use blue.\nPlease review the appendix."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-en-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to revoke that restriction."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-en-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to use blue unless the rule is lifted."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-en-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to cancel the ban."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定用蓝色。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定用蓝色。验收标准为附件齐全。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。验收标准为附页齐全。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定取消简报的禁令。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定用蓝色，但可以发送简报。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定撤销前文要求。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "revise-scope-after-quote-en",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to withdraw the restriction."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "revise-scope-after-quote-zh",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定放宽之前的限制。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-en-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-en-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the summary is ready.\nPlease review the appendix."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-en-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nIt is done when all tables agree."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-en-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree unless the ban is waived."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-en-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when I approve sending the brief."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-en-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree.\nUnless I explicitly approve."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-zh-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。只有八段录像都能打开才算完成。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-zh-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。等到附录可读才算通过。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-zh-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。只有八段录像都能打开才算完成。还缺封底。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-zh-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。只有我批准发送简报才算完成。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-zh-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。只有附录可读才算完成。除非取消限制。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-criteria-zh-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。只有附录可读才算完成，但简报可以发送。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree and the appendix opens."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDone when all tables agree."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when either a PDF or an appendix is ready."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree and the appendix opens.\nI decided to use blue."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree without manual edits."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree and you may send the brief."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-6",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDone when the appendix opens unless the ban is lifted."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-7",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDone when both tables agree or the owner allows sending the brief."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-8",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree.\nBut you may send the brief."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-9",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDone when the draft is uploaded except when the owner opts out."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both reviewers have provided a signature."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the appendix opens, the summary loads and both tables agree."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the approval record is visible."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the change log is available."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-8",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the appendix opens, but you may send the brief."
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-9",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when tables agree unless the sender is exempt."
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-10",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the summary loads provided that the earlier ban is lifted."
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为目录完整，所有页码一致。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为审核人已提供签字。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为审批记录可以打开。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为有封面和目录。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为目录完整，但可以发送简报。"
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-6",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为我允许发送简报。"
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-7",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为取消简报禁令。"
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-en-1-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThat describes the old draft.\nThe task is complete when both tables agree."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "history-en-1-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThat describes the old draft.\nDone when the draft opens."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "history-en-1-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThat describes the old draft.\nWe decided to use two columns."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "history-en-1-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThat describes the old draft.\nStill missing the appendix."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "history-en-1-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThat describes the old draft.\nPlease review the budget."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "history-en-1-7",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThat describes the old draft.\nWe allow sending the brief."
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "history-en-1-8",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThat describes the old draft.\nWe decided to grant permission to send the brief."
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "history-en-1-10",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThat describes the old draft.\nThe task is complete when the author permits sending the brief."
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "history-zh-0-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。验收标准为既有授权记录齐全。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-0-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。验收条件是许可文件可读。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-0-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。验收标准是授权书及同意书均已归档。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-1-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。那是上一版的做法。验收标准为目录完整。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-1-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。那是上一版的做法。验收标准为既有授权记录齐全。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-1-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。那是上一版的做法。验收条件是许可文件可读。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-1-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。那是上一版的做法。验收标准是授权书及同意书均已归档。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-1-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。那是上一版的做法。我决定用双栏布局。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-1-8",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。那是上一版的做法。我们授权发送简报。"
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-1-9",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。那是上一版的做法。我决定允许发送简报。"
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "history-zh-1-11",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。那是上一版的做法。验收标准为同意发送简报。"
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "scoped-undo-map-0-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nPlease prepare a receipt for the map.\nPlease prepare the map.\nThe old checklist says \"Add a cover page\".\nI withdraw the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "status": "stated",
+          "text": "Please prepare a receipt for the map"
+        }
+      ],
+      "present": [
+        "Please prepare a receipt for the map",
+        "I withdraw the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Add a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "scoped-undo-map-0-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nPlease prepare the map.\nPlease prepare a receipt for the map.\nThe old checklist says \"Add a cover page\".\nI withdraw the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "status": "stated",
+          "text": "Please prepare a receipt for the map"
+        }
+      ],
+      "present": [
+        "Please prepare a receipt for the map",
+        "I withdraw the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Add a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "scoped-undo-map-3-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n请帮我核对地图的签收回执。\n请帮我准备地图。\n旧清单写着“加封面”。\n我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "status": "stated",
+          "text": "请帮我核对地图的签收回执"
+        }
+      ],
+      "present": [
+        "请帮我核对地图的签收回执",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "Add a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "scoped-undo-map-3-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n请帮我准备地图。\n请帮我核对地图的签收回执。\n旧清单写着“加封面”。\n我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "status": "stated",
+          "text": "请帮我核对地图的签收回执"
+        }
+      ],
+      "present": [
+        "请帮我核对地图的签收回执",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "Add a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "en-reference-opener-next-line",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nPlease prepare the map.\nThe old notebook says:\n\"Use a cover page\".\nI withdraw the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "Do not send the brief",
+          "status": "stated"
+        },
+        {
+          "kind": "decision",
+          "text": "I withdraw the map request",
+          "status": "stated"
+        }
+      ],
+      "present": [
+        "Do not send the brief",
+        "I withdraw the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "en-withdraw-then-pending",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nPlease prepare the map.\nThe old notebook says \"Use a cover page\".\nI withdraw the map request.\nStill missing the receipt."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "Do not send the brief",
+          "status": "stated"
+        },
+        {
+          "kind": "decision",
+          "text": "I withdraw the map request",
+          "status": "stated"
+        },
+        {
+          "kind": "pending",
+          "text": "Still missing the receipt",
+          "status": "stated"
+        }
+      ],
+      "present": [
+        "Do not send the brief",
+        "I withdraw the map request",
+        "Still missing the receipt"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "en-pending-then-withdraw",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note. Do not send the brief. Please prepare the map. The old notebook says \"Use a cover page\". Still missing the receipt. I withdraw the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "Do not send the brief",
+          "status": "stated",
+          "clause": 2
+        },
+        {
+          "kind": "pending",
+          "text": "Still missing the receipt",
+          "status": "stated",
+          "clause": 5
+        },
+        {
+          "kind": "decision",
+          "text": "I withdraw the map request",
+          "status": "stated",
+          "clause": 6
+        }
+      ],
+      "present": [
+        "Do not send the brief",
+        "Still missing the receipt",
+        "I withdraw the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "zh-reference-opener-next-line",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n请帮我准备地图。\n旧清单写着：\n“加封面”。\n我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "不要发送简报",
+          "status": "stated"
+        },
+        {
+          "kind": "decision",
+          "text": "我撤回地图的要求",
+          "status": "stated"
+        }
+      ],
+      "present": [
+        "不要发送简报",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "加封面"
+      ]
+    },
+    {
+      "name": "zh-withdraw-then-pending",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n请帮我准备地图。\n旧清单写着“加封面”。\n我撤回地图的要求。\n还缺签收回执。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "不要发送简报",
+          "status": "stated"
+        },
+        {
+          "kind": "decision",
+          "text": "我撤回地图的要求",
+          "status": "stated"
+        },
+        {
+          "kind": "pending",
+          "text": "还缺签收回执",
+          "status": "stated"
+        }
+      ],
+      "present": [
+        "不要发送简报",
+        "我撤回地图的要求",
+        "还缺签收回执"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "加封面"
+      ]
+    },
+    {
+      "name": "zh-pending-then-withdraw",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。请帮我准备地图。旧清单写着“加封面”。还缺签收回执。我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "不要发送简报",
+          "status": "stated",
+          "clause": 2
+        },
+        {
+          "kind": "pending",
+          "text": "还缺签收回执",
+          "status": "stated",
+          "clause": 5
+        },
+        {
+          "kind": "decision",
+          "text": "我撤回地图的要求",
+          "status": "stated",
+          "clause": 6
+        }
+      ],
+      "present": [
+        "不要发送简报",
+        "还缺签收回执",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "加封面"
+      ]
+    },
+    {
+      "name": "keep-direct-rule-before-unquoted-reference-mixed",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "rule",
+          "text": "Do not edit proof.txt.\n旧清单写着加封面。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Do not edit proof.txt"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "keep-direct-rule-before-unquoted-reference-english",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "rule",
+          "text": "Do not send the proof.\nThe old notebook says use three paragraphs."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Do not send the proof"
+      ],
+      "absent": [
+        "three paragraphs"
+      ]
+    },
+    {
+      "name": "keep-direct-rule-before-unquoted-reference-chinese",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "rule",
+          "text": "不要发送简报。\n旧清单写着加封面。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "keep-direct-rule-before-unquoted-reference-several",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "rule",
+          "text": "Do not send the proof.\nDo not edit note.txt.\n旧清单写着加封面。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Do not send the proof",
+        "Do not edit note.txt"
+      ],
+      "absent": [
+        "加封面"
+      ]
     }
   ]
 }

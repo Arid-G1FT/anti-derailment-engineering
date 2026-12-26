@@ -1,5 +1,5 @@
 import { resumesTask, textOfContent } from './core.js'
-import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, beforeReference } from './natural-facts.js'
+import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, beforeReference, referenceParts, prohibition, request } from './natural-facts.js'
 
 export const success = (text) => ({ kind: 'success', text })
 export const failure = (text) => ({ kind: 'error', text })
@@ -23,8 +23,6 @@ export function userText(event) {
   return text.startsWith('/') ? '' : text
 }
 
-const prohibition = /^(?:不要|不得|禁止|严禁|不能|切勿|不许|务必不要|不(?:改|碰|部署|上传|联网|发布|操作|打开|创建)|never\b|do not\b|don't\b|must not\b)/iu
-const request = /^(?:请(?:先|你|帮|继续|完成|把|将|检查|为)|帮我|我需要|please\b)/iu
 const goalLine = /^(?:本轮)?目标\s*[:：]\s*(.+)$/u
 const continuingLines = /^(?:纠正\s+u\d+-\d+\s*[:：]|(?:需要|已提供)\[[^\]\r\n]+\]\s*[:：])/u
 const priorities = { ban: 0, correction: 1, goal: 2 }
@@ -60,20 +58,24 @@ export function taskBoundary(text) {
 // Purpose-limited task boundary: the handoff auditor still uses taskBoundary.
 export function captureTaskBoundary(text, existing = false) {
   if (containsCredential(text) || text.length > 8192) return { kind:'unknown' }
-  text = beforeReference(text) || text
+  const scope = referenceParts(text, { scopeOnly:true })
+  text = scope.prefix || text
   if (reportedText(text)) {
+    if (existing && naturalRows(text, { owner:true }).length) return { kind:'same' }
+    if (scope.unownedLine) return { kind:'unknown' }
     // An explicitly quoted example is not a new instruction. Other mixed
     // messages may switch tasks; never leave the former scope active on a guess.
     const onlyQuotation = /^(?:(?:here is |here's )?(?:a |an )?(?:quote|quotation|example)\s*[:：]|(?:例如|举例|示例|引用)\s*[:：])/iu.test(text)
     // Pure reported examples have no power to rotate the task. An explicit
     // marker before ambiguous mixed material is still quarantined.
-    const onlyReport = /^(?:according to|for reference|for instance)\b|^(?:文档写道|文档写着|据称|原话|转述|引述)/iu.test(text) ||
+    const onlyReport = /^[\u3400-\u9fff]{0,30}(?:日志|记录|清单)(?:写着|写道|记载)/u.test(text) ||
+      /^(?:according to|for reference|for instance)\b|^(?:文档写道|文档写着|据称|原话|转述|引述)/iu.test(text) ||
       /^(?:(?!please\b|do\b|never\b|new\b|switch\b)[a-z][\w'-]*\s+){1,5}(?:said|says|told|writes|wrote|instructed|replied)\b/iu.test(text)
     return { kind:onlyQuotation || onlyReport ? 'same' : 'unknown' }
   }
   const legacy = taskBoundary(text)
   if (legacy.kind === 'start' || resumesTask(text)) return legacy
-  const rows = naturalRows(text)
+  const rows = naturalRows(text, { owner:true })
   const explicit = rows.findLast(r => r.startsTask && r.status === 'stated')
   // A new instruction to edit the current work is not a different task.
   // Only an explicit task boundary is allowed to replace a known task.
@@ -98,15 +100,14 @@ export function readSessionCard(session, pins, scope) {
     const original = userText(event)
     if (!original || containsCredential(original)) continue
     const text = beforeReference(original) || original
-    if (reportedText(text)) continue
     if (!Array.isArray(event.data.content) || !event.data.content.every(b => b?.type === 'text' && typeof b.text === 'string')) continue
     if (scope) {
-      for (const row of naturalRows(text)) {
+      for (const row of naturalRows(original, { owner:true })) {
         if (event.seq === first && (row.line < firstLine || row.line === firstLine && row.clause < firstClause)) continue
         addNatural(facts, row, event.seq, session.id)
       }
     }
-    if (foldedCondition(text)) continue
+    if (reportedText(text) || foldedCondition(text)) continue
     for (const [index, entry] of text.split(/\r?\n/u).entries()) {
       if (event.seq === first && (index < firstLine || index === firstLine && firstClause > 0)) continue
       const line = entry.trim()

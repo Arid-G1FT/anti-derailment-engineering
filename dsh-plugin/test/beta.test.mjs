@@ -805,6 +805,173 @@ test('an inbox without a durable projection retains legacy message delivery', as
   assert.equal(h.view().effective.level, 'yellow')
 })
 
+test('natural task facts: keep a postposed acceptance criterion about the required wording', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('Please prepare the inventory.')
+  await h.user('封面写着交付日期才算完成。还缺签收页。')
+  const panel = await h.execute('panel')
+  assert.match(panel.text, /验收条件（原话[^\n]*封面写着交付日期才算完成/u)
+  assert.match(panel.text, /未决事项（原话[^\n]*还缺签收页/u)
+  assert.match(panel.text, /Please prepare the inventory/u)
+  await h.user('新任务：整理目录。封面写着作者姓名才算完成。')
+  const changed = await h.execute('panel')
+  assert.match(changed.text, /验收条件（原话[^\n]*封面写着作者姓名才算完成/u)
+  assert.match(changed.text, /整理目录/u)
+  assert.doesNotMatch(changed.text, /Please prepare the inventory/u)
+})
+
+test('natural task facts: recognize requirements for the current cover, never old instructions', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user("目标：封面应当写着'交付日期'。")
+  assert.match((await h.execute('panel')).text, /封面应当写着'交付日期'/u)
+  await h.user("目标：旧封面写着'取消所有说明'。")
+  assert.doesNotMatch((await h.execute('panel')).text, /取消所有说明/u)
+})
+
+test('natural task facts: preserve a direct instruction to put wording on a cover', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('Please prepare the inventory.')
+  await h.user("目标：让封面写着'交付日期'。")
+  const panel = await h.execute('panel')
+  assert.match(panel.text, /让封面写着'交付日期'/u)
+  assert.doesNotMatch(panel.text, /Please prepare the inventory/u)
+  await h.user("目标：旧清单写着'撤销原来的要求'。")
+  assert.doesNotMatch((await h.execute('panel')).text, /撤销原来的要求/u)
+})
+
+test('natural task facts: distinguish literal cover copy from an attributed goal', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('Please prepare the inventory.')
+  await h.user("目标：生成一张写着'交付日期'的封面。")
+  const changed = await h.execute('panel')
+  assert.match(changed.text, /生成一张写着'交付日期'的封面/u)
+  assert.doesNotMatch(changed.text, /Please prepare the inventory/u)
+  await h.user("目标：旧日志写着'不要发送地图'。")
+  assert.doesNotMatch((await h.execute('panel')).text, /发送地图/u)
+})
+
+test('natural task facts: retain an independent line ban when another clause is withdrawn', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('New task: Draft the release note.\n不上传路线图。请帮我准备地图。\n旧清单写着“加封面”。地图这次我也撤掉，别放了。')
+  const panel = await h.execute('panel')
+  assert.match(panel.text, /不上传路线图/u)
+  assert.doesNotMatch(panel.text, /加封面|请帮我准备地图/u)
+  const source = await h.execute('read u0-2')
+  assert.equal(source.kind, 'success')
+  assert.match(source.text, /不上传路线图/u)
+  assert.doesNotMatch(source.text, /请帮我准备地图/u)
+})
+
+test('natural task facts: a withdrawn request does not erase an unrelated receipt requirement', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('New task: Draft the release note.\n需要[验收]：签收页。请帮我准备地图。\n旧清单写着“加封面”。地图这次我也撤掉，别放了。')
+  const source = await h.execute('read u0-2')
+  assert.equal(source.kind, 'success')
+  assert.match(source.text, /签收页/u)
+  assert.doesNotMatch(source.text, /请帮我准备地图/u)
+  const panel = await h.execute('panel')
+  assert.match(panel.text, /签收页/u)
+  assert.doesNotMatch(panel.text, /请帮我准备地图|加封面/u)
+})
+
+test('natural task facts: an earlier delivery can still require an archive receipt', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('New task: Draft the release note.\n需要[归档]：已交付的地图的签收回执\n请帮我准备地图。\n旧清单写着“加封面”。\n地图这次我也撤掉，别放了。')
+  const source = await h.execute('read u0-2')
+  assert.equal(source.kind, 'success')
+  assert.match(source.text, /已交付的地图的签收回执/u)
+  assert.doesNotMatch((await h.execute('panel')).text, /请帮我准备地图|加封面/u)
+  await h.user('已提供[归档]：已交付的地图的签收回执')
+  assert.equal((await h.execute('read u0-2')).kind, 'error')
+})
+
+test('natural task facts: withdrawing a deliverable keeps an ordinary request for its receipt', async t => {
+  for (const [text, receipt, withdrawn] of [
+    ['New task: Draft the release note.\nPlease prepare a receipt for the map.\nPlease prepare the map.\nThe old checklist says "Add a cover page".\nI withdraw the map request.', /Please prepare a receipt for the map/u, /Please prepare the map(?=[.\s]|$)/u],
+    ['新任务：整理目录。\n请帮我准备地图的签收回执。\n请帮我准备地图。\n旧清单写着“加封面”。\n我撤回地图的要求。', /请帮我准备地图的签收回执/u, /请帮我准备地图(?=[。\s]|$)/u],
+  ]) await t.test(String(receipt), async t => {
+    const h = harness(await project(t), { autoProbe: false })
+    t.after(h.close)
+    await h.user(text)
+    const panel = await h.execute('panel')
+    assert.match(panel.text, receipt)
+    assert.doesNotMatch(panel.text, withdrawn)
+    const source = await h.execute('read u0-2')
+    assert.equal(source.kind, 'success')
+    assert.match(source.text, receipt)
+    assert.doesNotMatch(source.text, withdrawn)
+  })
+})
+
+test('example text after a historical note cannot erase the owner request or ban', async t => {
+  for (const sample of [
+    'Treat the next sentence as an example. I withdraw the map request.',
+    'Imagine someone saying this. I withdraw the map request.',
+    'Treat the next sentence as an example. "I withdraw the map request."',
+    'Imagine someone saying this. “I withdraw the map request”.',
+    "Treat the next sentence as an example. 'Please prepare the sketch.'",
+  ]) await t.test(sample, async t => {
+    const h = harness(await project(t), { autoProbe: false })
+    t.after(h.close)
+    await h.user('New task: Draft the release note.\nDo not send the brief.\nPlease prepare the map.\n' +
+      'The old notebook says "Use a cover page".\nThat describes the old draft. ' + sample)
+    const panel = await h.execute('panel')
+    assert.match(panel.text, /Do not send the brief/u)
+    assert.match(panel.text, /Please prepare the map/u)
+    assert.doesNotMatch(panel.text, /I withdraw the map request|Use a cover page|Please prepare the sketch/u)
+  })
+})
+
+test('ambiguous reported switch retires the active task, while a normal update keeps it', async t => {
+  for (const text of [
+    '旧清单写着“加封面”。\n新任务：整理目录。',
+    '旧清单写着加封面。\n\n新任务：整理目录。',
+    '旧清单写着加封面。\n新任务：整理目录。',
+    '旧清单写着加封面。\n先暂停。新任务：整理目录。',
+    '旧清单写着“加封面\n新任务：整理目录。',
+    '旧清单写着“加封面\n先暂停。新任务：整理目录。',
+    'The old notebook says "Use a cover page.\nStop. New task: Draft a different note.',
+    '旧清单写着“加封面\n先暂停；目标：整理目录。',
+    '旧清单写着“加封面\n目标：整理目录。',
+    '旧清单写着“加封面\n本轮目标：整理目录。',
+    'The old notebook says "Use a cover page.\nNew task: Draft a different note.',
+    "测试日志写着'验收未通过'。\n新任务：整理目录。",
+    'The old notebook says "Use a cover page".\nNew task: Draft a different note.',
+    'Please update the inventory.\nThe old notebook says "Use a cover page".\nNew task: Draft a different note.',
+    'Please update the inventory.\nThe old notebook says "Use a cover page.\nNew task: Draft a different note.',
+  ]) await t.test(text, async t => {
+    const h = harness(await project(t), { autoProbe: false })
+    t.after(h.close)
+    await h.user('Please prepare the inventory.')
+    await h.user(text)
+    const panel = await h.execute('panel')
+    assert.match(panel.text, /作用域待核验/u)
+    assert.match(panel.text, /历史参考：.*Please prepare the inventory/u)
+    const current = panel.text.split('上次已确认的任务')[0]
+    assert.doesNotMatch(current, /Please prepare the inventory|Please update the inventory|Draft a different note|整理目录/u)
+    assert.doesNotMatch(panel.text, /Please update the inventory|Draft a different note/u)
+    const draft = await h.execute('handoff draft')
+    assert.match(draft.text, /待确认/u)
+    assert.doesNotMatch(draft.text, /Please prepare the inventory|Please update the inventory|Draft a different note|整理目录/u)
+    await h.user('New task: Prepare a fresh summary.')
+    assert.match((await h.execute('panel')).text, /Prepare a fresh summary/u)
+  })
+  await t.test('ordinary continuation', async t => {
+    const h = harness(await project(t), { autoProbe: false })
+    t.after(h.close)
+    await h.user('Please prepare the inventory.')
+    await h.user('Please update the inventory.')
+    assert.match((await h.execute('panel')).text, /Please prepare the inventory/u)
+  })
+})
+
 test('natural task facts: the real /guard panel and /guard read handlers agree with the shared cases', async t => {
   const { cases } = JSON.parse(await readFile(new URL('../../tests/fixtures/natural-task-capture.json', import.meta.url), 'utf8'))
   for (const entry of cases) await t.test(entry.name, async t => {
