@@ -7,6 +7,10 @@ const attributedQuote = /(?:写着|写道|记载|说道)\s*[:：]?\s*['‘“"�
 const literalWording = /^(?:(?:'[^'‘’。！？；;!?\r\n]+'|‘[^'‘’。！？；;!?\r\n]+’)[^'‘’]*)+$/u
 export const request = /^(?:请(?:先|你|帮|继续|完成|把|将|检查|为)|帮我|我需要|please\b)/iu
 export const prohibition = /^(?:不要|不得|禁止|严禁|不能|切勿|不许|务必不要|不(?:改|碰|部署|上传|联网|发布|操作|打开|创建)|never\b|do not\b|don't\b|must not\b)/iu
+const surface = /(?:封面|封底|扉页|首页|标题页|海报|卡片|横幅|标签|包装|页眉|页脚)(?:上)?/u
+const requestedCopy = new RegExp('^(?:请?(?:让|使|令)' + surface.source +
+  '|' + surface.source + '(?:应当|应该|需要|应|要|必须))写着', 'u')
+
 export function reportedText(text) {
   if (marker.test(text)) return true
   if (!/(?:写着|写道|记载|说道)/u.test(text)) return false
@@ -25,7 +29,7 @@ export function reportedText(text) {
       const wording = copy && content.slice(copy.index + copy[0].length)
       if (wording && literalWording.test(wording) && (
         /['’]的[\p{L}\p{N}]/u.test(wording) ||
-        /^(?:请)?(?:让|使|令)(?:封面|封底|扉页|首页|标题页|海报|卡片|横幅|标签|包装|页眉|页脚)(?:上)?写着/u.test(content)
+        requestedCopy.test(content)
       )) continue
       if (attributedQuote.test(span)) return true
       continue

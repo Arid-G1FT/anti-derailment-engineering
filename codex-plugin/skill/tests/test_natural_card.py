@@ -133,6 +133,32 @@ class SpontaneousCard(unittest.TestCase):
         self.assertIn("postcard", card)
         self.assertNotIn("release note", card)
 
+    def test_shared_examples_uncertain_reference_keeps_file_protection(self):
+        name = "protected"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="initial", prompt="New task: Draft a release note.")
+        session_state.pin(name, self.root, "Do not edit proof.txt", "user:a", self.store, kind="critical")
+        session_state.pin(name, self.root, "Do not edit note.txt", "user:b", self.store)
+        self.event(name, "SessionStart", source="compact")
+
+        def decision(key, path):
+            event = dict(hook_event_name="PreToolUse", session_id=name, cwd=str(self.root),
+                         tool_name="Edit", tool_input={"file_path": path}, tool_use_id=key)
+            return codex_hook.handle(event, self.store).get("hookSpecificOutput", {}).get("permissionDecision")
+
+        self.assertEqual(decision("before", "proof.txt"), "deny")
+        self.event(name, "UserPromptSubmit", turn_id="pause",
+                   prompt='The old notebook says "Use a cover page.\nNew task: Draft a different note.')
+        self.assertNotIn("release note", self.event(name, "UserPromptSubmit", prompt="guard card"))
+        self.assertEqual(decision("during", "proof.txt"), "deny")
+        self.assertEqual(decision("temporary", "note.txt"), "deny")
+        self.assertIsNone(decision("unrelated", "draft.txt"))
+        with patch.object(codex_hook.context_card, "branch", return_value="another"):
+            self.assertIsNone(decision("other-branch", "proof.txt"))
+        self.event(name, "UserPromptSubmit", turn_id="switch", prompt="New task: Draft a postcard.")
+        self.assertEqual(decision("after", "proof.txt"), "deny")
+        self.assertIsNone(decision("old-rule", "note.txt"))
+
     def test_shared_examples(self):
         for case in CASES:
             name = case["name"]

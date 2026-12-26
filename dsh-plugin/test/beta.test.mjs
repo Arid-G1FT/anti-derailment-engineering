@@ -821,6 +821,15 @@ test('natural task facts: keep a postposed acceptance criterion about the requir
   assert.doesNotMatch(changed.text, /Please prepare the inventory/u)
 })
 
+test('natural task facts: recognize requirements for the current cover, never old instructions', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user("目标：封面应当写着'交付日期'。")
+  assert.match((await h.execute('panel')).text, /封面应当写着'交付日期'/u)
+  await h.user("目标：旧封面写着'取消所有说明'。")
+  assert.doesNotMatch((await h.execute('panel')).text, /取消所有说明/u)
+})
+
 test('natural task facts: preserve a direct instruction to put wording on a cover', async t => {
   const h = harness(await project(t), { autoProbe: false })
   t.after(h.close)

@@ -59,6 +59,14 @@ SCOPE_QUESTION = ("引文里的「新任务」归属不明，已暂停使用原�
                   "要切换请单独输入「新任务：目标」或「New task: goal」。")
 
 
+def file_rules_in_scope(state, cwd):
+    # An ambiguous reference pauses card recall. Until a confirmed switch,
+    # existing prohibitions still apply in the original workspace and branch.
+    if state.get("scopeChanged") == UNCERTAIN_REFERENCE:
+        state = {**state, "scopeChanged": False}
+    return context_card.same_scope(state, cwd)
+
+
 def remember_switch(state, turn_id):
     if turn_id:
         state["taskSwitches"] = (state.get("taskSwitches", []) + [turn_id])[-16:]
@@ -330,10 +338,11 @@ def handle(payload, state_dir=None):
                     text += "\n[ctx-guard] 同一会话恢复参考，未经人工抽验\n" + context_card.pack(state)
                 return context(event, text)
         elif event == "PreToolUse":
-            if not state.get("closed") and context_card.same_scope(state, tool_cwd):
+            if not state.get("closed") and file_rules_in_scope(state, tool_cwd):
                 return behavior_check.check(state, context_card.entries(state), payload, True)
         elif event == "PostToolUse":
-            if not agent and payload.get("tool_name") in behavior_check.SIGNALS and not state.get("closed") and context_card.same_scope(state, tool_cwd):
+            if (not agent and payload.get("tool_name") in behavior_check.SIGNALS
+                    and not state.get("closed") and file_rules_in_scope(state, tool_cwd)):
                 behavior_check.check(state, context_card.entries(state), payload, False)
             tool_id = payload.get("tool_use_id")
             if agent and tool_id:
