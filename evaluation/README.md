@@ -1,6 +1,6 @@
 # CTX Guard：分层评测（本地、零外部依赖）
 
-本目录用于回答 [#46](https://github.com/Arid-G1FT/ctx-handoff-sentinel/issues/46) 和 [#53](https://github.com/Arid-G1FT/ctx-handoff-sentinel/issues/53) 的产品问题：**同等交付质量下，用户实际少花了多少监督时间？** 这里有可执行的双端组件回归、配对计划和离线评分器，不是自动开通模型或部署插件的脚本。一次 CI 成功只证明工具及固定案例按预期运行，不表示产品已通过实效验收。
+本目录用于回答 [#46](https://github.com/Arid-G1FT/anti-derailment-engineering/issues/46) 和 [#53](https://github.com/Arid-G1FT/anti-derailment-engineering/issues/53) 的产品问题：**同等交付质量下，用户实际少花了多少监督时间？** 这里有可执行的双端组件回归、配对计划和离线评分器，不是自动开通模型或部署插件的脚本。一次 CI 成功只证明工具及固定案例按预期运行，不表示产品已通过实效验收。
 
 ## 五分钟体验
 

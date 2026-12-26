@@ -1,19 +1,18 @@
-# Context handoff sentinel
+# Anti-Derailment Engineering
 
-[English](README.en.md) · [中文](README.zh-CN.md)
+[防脱轨工程](README.md) · [English](README.en.md) · [中文](README.zh-CN.md) · [Architecture](docs/how-it-works.md)
 
 [Local beta candidate · plugin versions Codex 0.2.0 / DSH 0.4.20 · Quick start](docs/ctx-guard-beta.md)
 
-> **Listed in the DSH plugin market** ([market page](https://awesome-dsh-plugin.com/p/Arid-G1FT/ctx-handoff-sentinel--dsh-plugin/), category `session`):
+> **DSH market listing under the former name** ([market page](https://awesome-dsh-plugin.com/p/Arid-G1FT/ctx-handoff-sentinel--dsh-plugin/), category `session`):
 >
 > ```sh
-> dsh plugin --profile desktop add github:Arid-G1FT/ctx-handoff-sentinel#path:/dsh-plugin
+> dsh plugin --profile desktop add github:Arid-G1FT/anti-derailment-engineering#path:/dsh-plugin
 > ```
 >
-> Or open DSH → **Plugins → Discover**, search for `ctx-handoff-sentinel`, and install it in one click. Restart DSH afterwards.
+> Check the installed source and version, then fully restart DSH.
 
-Decide **whether a conversation can still prove itself** before the context rots —
-instead of guessing from turn count, context percentage, or compaction count.
+After a long session, check whether the assistant can still identify the active constraints, changed files and next verification step. Try the [local example](README.md) before installing a plugin. The original CTX Guard commands remain available.
 
 This repository ships native adapters and a portable skill:
 
@@ -85,14 +84,16 @@ Clone and run the installer — it copies `skill/` into the right home for Claud
 Code, Codex, or both:
 
 ```sh
-git clone https://github.com/Arid-G1FT/ctx-handoff-sentinel.git
-cd ctx-handoff-sentinel
+git clone https://github.com/Arid-G1FT/anti-derailment-engineering.git
+cd anti-derailment-engineering
 
 # macOS / Linux
-./install.sh --both        # --claude / --codex to pick one, --force to overwrite
+sh ./install.sh --both        # --claude / --codex to pick one, --force to overwrite
+```
 
+```powershell
 # Windows (install.cmd is a thin wrapper around install.ps1)
-install.cmd -Force
+.\install.cmd -Codex
 ```
 
 **No git?** GitHub → **Code → Download ZIP**, extract, then run the same
@@ -147,11 +148,11 @@ This table applies to `skill/scripts/guard.py`. In the new Codex and DSH plugins
 | Hard contradiction | Verdict |
 | --- | --- |
 | Report admits it cannot recall constraints/rules | 🔴 |
-| ≥90% of changed files omitted (and ≥10 files) | 🔴 |
+| More than 90% of changed files omitted, with at least 10 omissions | 🔴 |
 | ≥10 files written but the report lists none | 🔴 |
 | ≥3 files changed, report lists none (fewer than 10) | 🟡 |
 | More than half of changed files omitted (and ≥2) | 🟡 |
-| ≥3 reported files absent from the baseline and dominant | 🟡 |
+| At least 3 files absent from the baseline and more than half of the report | 🟡 |
 | No next step, or no runnable verify command | 🟡 |
 
 Everything else is a note, never a demotion: a few omitted helper files,
@@ -197,10 +198,7 @@ tests, restart the app, run `/guard check` once, and bump the projection
 
 ## DSH plugin market
 
-The plugin is prepared for the curated market registry; the entry file and the
-submission checklist live in [`docs/publishing.md`](docs/publishing.md). It is
-not listed yet because the market requires the repository to be at least one day
-old.
+The repository was renamed to anti-derailment-engineering. The external registry may still show the original listing. Check the installed source and version. See [registry notes](docs/publishing.md).
 
 ## License
 
