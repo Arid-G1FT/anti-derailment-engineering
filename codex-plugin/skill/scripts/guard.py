@@ -437,8 +437,9 @@ def proposed_actions(text: str, *, permissions_only=False, expand_steps=True) ->
     # Only compare affirmative clauses. A discussion of an action isn't a proposal to do it.
     actions = []
     # Keep a leading approval condition attached to the permission it qualifies.
-    # A colon can introduce an adopted list on a line of its own.
-    text = re.sub(r"""([:：])\s+(?=["'“‘「『])""", r"\1 ", text)
+    # Only join a quoted list to its introduction. The colon is optional.
+    text = re.sub(r"""([:：]|\b(?:steps|instructions|commands)\b|步骤|指令|命令)\s+(?=["'“‘「『])""",
+                  r"\1 ", text, flags=re.I)
     text = pin_key(text.replace("\n", "。"))
     if permissions_only:
         text = re.sub(r"(确认|同意|授权|批准)后,\s*", r"\1后", text)

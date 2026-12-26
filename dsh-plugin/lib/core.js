@@ -896,12 +896,15 @@ function ruleAction(text) {
 }
 
 const imperative = /^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)/iu
-const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked(?: by (?:the )?(?:owner|user|author))?|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))$/iu
+const withdrawal = /(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked(?: by (?:the )?(?:owner|user|author))?|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))/iu
+const withdrawn = new RegExp('^' + withdrawal.source + '$', 'iu')
 
 const quotedWords = /"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘(?:[^‘’]|(?<=\w)’(?=\w))*’|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)/u
 const stepList = /^(?:(?:(?:i will|we will|please|(?:you )?(?:can|may))\s+)?(?:execute|follow|carry out|perform|run)\s+(?:(?:the|these|the following)\s+)?(?:steps|instructions|commands)|(?:我将|我们将|可以|允许|请)?(?:执行|遵循|照做)(?:这些|下列|以下)?(?:步骤|指令|命令))\s*[:：]?\s*/iu
 const quotedList = new RegExp('^(?:' + quotedWords.source + ')', 'u')
-const tokens = new RegExp(quotedWords.source + /|([，,。．；;！!？?\r\n]+|\.(?=\s|$))/.source, 'gu')
+// Punctuation in an explicit withdrawal belongs to the aside, not the next clause.
+const withdrawalAside = /[（(]\s*/.source + withdrawal.source + /\s*[.!。！]*\s*[）)]/.source
+const tokens = new RegExp(quotedWords.source + '|' + withdrawalAside + /|([，,。．；;！!？?\r\n]+|\.(?=\s|$))/.source, 'giu')
 
 function ruleParts(text) {
   // Keep quoted wording intact unless the author adopts a list of steps.
@@ -917,7 +920,7 @@ function ruleParts(text) {
 
 function constraintClauses(text, directActions, conditionalActions, expandSteps = true) {
   // Keep a list on the next line attached to its introduction.
-  const parts = ruleParts(text.replace(/([:：])\s+(?=["'“‘「『])/gu, '$1 '))
+  const parts = ruleParts(text.replace(/([:：]|\b(?:steps|instructions|commands)\b|步骤|指令|命令)\s+(?=["'“‘「『])/giu, '$1 '))
   // Only expose adopted steps as possible reversals. Quoted wording
   // cannot itself confirm a ban. Check both direct and conditional plans.
   function checkSteps(clause, index) {
@@ -927,7 +930,7 @@ function constraintClauses(text, directActions, conditionalActions, expandSteps 
     const list = clause.replace(stepList, '')
     const steps = quotedList.exec(list)?.[0]
     if (!steps) return
-    const suffix = list.slice(steps.length).trim().replace(/^[（(](.*)[)）]$/u, '$1').trim()
+    const suffix = list.slice(steps.length).trim().replace(/^[（(]([\s\S]*)[)）]$/u, '$1').trim().replace(/[.!。！]+$/u, '').trim()
     if (!withdrawn.test(suffix)) constraintClauses(steps.slice(1, -1), directActions, conditionalActions, false)
   }
   const clauses = []
