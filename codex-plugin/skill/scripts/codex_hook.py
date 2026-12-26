@@ -67,18 +67,28 @@ def file_rules_in_scope(state, cwd):
     return context_card.same_scope(state, cwd)
 
 
-def transfer_replay(state, cwd, turn, raw, plain, duplicate):
-    # A delayed retry must match the complete eligible turn, not just its ID
-    # or the first line kept for the task card. Never retain a second prompt.
-    if not (isinstance(turn, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", turn)
-            and raw == plain and task_request(plain) and file_rules_in_scope(state, cwd)):
+def keep_transfer(state, cwd, turn, raw, plain, duplicate):
+    continuing = re.fullmatch(r"(?:continue|proceed|继续|请继续|继续执行|继续推进|下一步)[.!！。]?",
+                              str(raw).strip(), re.I)
+    if not (isinstance(turn, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", turn)):
+        return bool(continuing and not duplicate)
+    # Some submitted turns (e.g. closed quotations) never enter the task card.
+    # A retry must match the full local input, not the ID or a retained first line.
+    recent = state.get("transferTurns", {})
+    key = context_card.pin_key(turn)
+    if not (isinstance(raw, str) and len(raw) < 512 and raw.strip() == plain
+            and (continuing or task_request(plain)) and file_rules_in_scope(state, cwd)):
         return False
-    key = context_card.pin_key([turn, raw, state["cardBranch"]])
-    recent = state.get("transferTurns", [])
+    value = context_card.pin_key([turn, raw, state["cardBranch"]])
+    if key in recent:
+        return recent[key] == value
     if duplicate:
-        return key in recent
-    state["transferTurns"] = (recent + [key])[-16:]
-    return False
+        return False
+    recent[key] = value
+    if len(recent) > 16:
+        del recent[next(iter(recent))]
+    state["transferTurns"] = recent
+    return bool(continuing)
 
 
 def remember_switch(state, turn_id):
@@ -289,13 +299,10 @@ def handle(payload, state_dir=None):
             turn = payload.get("turn_id")
             duplicate = turn and (turn in state.get("taskSwitches", []) or
                                   any(r.get("turn") == turn for r in state.get("taskRequests", [])))
-            if not command and not query and state.get("transferOffered"):
-                raw = payload.get("prompt")
-                continuing = re.fullmatch(r"(?:continue|proceed|继续|请继续|继续执行|继续推进|下一步)[.!！。]?", str(raw).strip(), re.I)
-                if duplicate or not continuing:
-                    from portable_transfer import invalidate
-                    if not transfer_replay(state, tool_cwd, turn, raw, plain, duplicate):
-                        invalidate(state, tool_cwd)
+            if (not command and not query and state.get("transferOffered")
+                    and not keep_transfer(state, tool_cwd, turn, payload.get("prompt"), plain, duplicate)):
+                from portable_transfer import invalidate
+                invalidate(state, tool_cwd)
         if agent and state.get("closed"):
             return {}
         if not agent:

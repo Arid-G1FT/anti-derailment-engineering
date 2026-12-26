@@ -184,6 +184,18 @@ class SpontaneousCard(unittest.TestCase):
         submit("turn-0", "Please check the item number.")
         self.assertNotEqual(current()["transferGeneration"], "reaccepted")
 
+    def test_transfer_replay_keeps_wrapped_whitespace_but_compares_the_full_input(self):
+        name = "whitespace"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="goal", prompt="Please prepare a timetable.")
+        session_state.mutate(name, self.root, lambda state: state.update(
+            transferOffered=True, transferGeneration="initial"), self.store)
+        for _ in range(2):
+            self.event(name, "UserPromptSubmit", turn_id="same", prompt="  Proceed.\n")
+            self.assertEqual(session_state.load(name, self.root, self.store)["transferGeneration"], "initial")
+        self.event(name, "UserPromptSubmit", turn_id="same", prompt="Proceed.\nUse HTML instead.")
+        self.assertNotEqual(session_state.load(name, self.root, self.store)["transferGeneration"], "initial")
+
     def test_transfer_replay_skips_unidentified_filtered_and_enveloped_input(self):
         name = "filtered"
         self.event(name, "SessionStart", source="startup")
