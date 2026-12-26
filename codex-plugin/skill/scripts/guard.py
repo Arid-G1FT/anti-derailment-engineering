@@ -299,12 +299,20 @@ def condition_action(text: str) -> tuple[bool, str] | None:
     """Return only an explicit consequent, never a word from the condition."""
     if not CONDITION_START.match(text):
         return None
-    for item in text.split(",")[1:]:
+    # A list of alternatives may itself contain action verbs. The last
+    # coordinated item followed by a comma still belongs to the condition.
+    items = text.split(",")
+    start = 1
+    for i in range(1, len(items) - 1):
+        if re.match(r"^(?:(?:and|or)\s+(?!then\b)|或者|或是|以及)", items[i].strip()):
+            start = i + 1
+    for item in items[start:]:
         tail = re.sub(r"^(?:then\s+|那么|则)", "", item.strip()).strip()
         negative = DENIAL.fullmatch(tail)
         granted = PERMISSION.fullmatch(tail)
         if negative or granted or WRITE_ACTION.match(tail):
-            return bool(negative), action_key(negative[1] if negative else granted[1] if granted else tail)
+            prefix = negative or granted
+            return bool(negative), action_key(prefix[1] if prefix else tail)
     return None
 
 

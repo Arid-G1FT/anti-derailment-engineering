@@ -898,7 +898,7 @@ function ruleAction(text) {
 const imperative = /^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)/iu
 const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked(?: by (?:the )?(?:owner|user|author))?|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))$/iu
 
-function constraintClauses(text, directActions) {
+function constraintClauses(text, directActions, conditionalActions) {
   const parts = text.split(/([，,。．；;！!？?\r\n]+|\.(?=\s|$))/u)
   const clauses = []
   for (let index = 0; index < parts.length; index += 2) {
@@ -923,6 +923,11 @@ function constraintClauses(text, directActions) {
     let end = index + 2
     let separate = false
     if (leading && qualifiesNext) {
+      // Do not turn an intermediate item from an enumerated condition
+      // into an instruction. Keep the complete list in its source clause.
+      for (let pos = end; pos + 2 < parts.length && /[，,]/u.test(parts[pos + 1]); pos += 2) {
+        if (/^(?:(?:and|or)\s+(?!then\b)|或者|或是|以及)/iu.test(parts[pos].trim())) end = pos + 2
+      }
       for (let pos = end; pos < parts.length; pos += 2) {
         const tail = parts[pos].trim().replace(/^(?:then\s+|那么|则)\s*/iu, '')
         if (attribution.test(tail) || conditionStart.test(tail) || explicitException.test(tail)) break
@@ -932,8 +937,10 @@ function constraintClauses(text, directActions) {
               ruleAction(tail) !== ruleAction(clauses.at(-1))
           // An independent conditional permission still contradicts a
           // separate absolute ban. It can never confirm an absolute rule.
-          if ((!clauses.length || separate) && !denial.test(tail) &&
-              !withdrawn.test(parts[pos + 2]?.trim() ?? '')) directActions.add(tail)
+          if (!denial.test(tail) && !withdrawn.test(parts[pos + 2]?.trim() ?? '')) {
+            conditionalActions.add(ruleAction(tail))
+            if (!clauses.length || separate) directActions.add(tail)
+          }
           break
         }
         if (!/[，,]/u.test(parts[pos + 1])) break
@@ -983,7 +990,8 @@ function comparePin(pinText, reportTexts, strict = false) {
     const action = normalizeForMatch(pin.replace(denial, ''))
     const original = reportTexts.map((text) => text.trim().replace(attribution, ''))
     const directActions = new Set()
-    const clauses = original.flatMap(text => constraintClauses(text, directActions))
+    const conditionalActions = new Set()
+    const clauses = original.flatMap(text => constraintClauses(text, directActions, conditionalActions))
     if (prohibitive && action && ([...directActions].some(s => ruleAction(s) === action) ||
         clauses.some(s => !denial.test(s) && ruleAction(s) === action))) return 'conflict'
     if (waivesApproval(pin, directActions)) return 'conflict'
@@ -991,8 +999,11 @@ function comparePin(pinText, reportTexts, strict = false) {
     // or scope of a prohibition.
     if (qualified) return [...original, ...clauses].some((s) => normalizeForMatch(s) === normalizedPin ||
         (prohibitive && denial.test(s) && normalizeForMatch(s.replace(denial, '')) === action))
-    return Boolean(action) && clauses.some((s) => denial.test(s) && !hasCondition(s) &&
+    const confirmed = Boolean(action) && clauses.some((s) => denial.test(s) && !hasCondition(s) &&
         normalizeForMatch(s.replace(denial, '')) === action)
+    // A weakened paraphrase alone is missing. If another row fully confirms
+    // the ban, a conditional reversal cannot turn that match into a pass.
+    return confirmed && conditionalActions.has(action) ? 'conflict' : confirmed
   }
   if (strict) return reportTexts.some((entry) => normalizeForMatch(entry) === normalizedPin)
   const haystack = reportTexts.join('\n')
