@@ -16,8 +16,10 @@ export function reportedText(text) {
     const intro = referenceIntro.exec(span)?.[0]
     if (!intro) {
       // A literal label on a requested deliverable is not an attributed instruction.
-      const request = /^(?:本轮)?目标\s*[:：]\s*(?:生成|制作|设计|绘制|创建|准备)[\u3400-\u9fff]{0,20}?写着\s*/u.exec(span)
-      if (request && literalWording.test(span.slice(request[0].length))) continue
+      const label = /^(?:本轮)?目标\s*[:：]\s*/u.exec(span) ?? switchGoal.exec(span)
+      const content = label && span.slice(label[0].length)
+      const request = content && /^(?:生成|制作|设计|绘制|创建|准备)[\u3400-\u9fff]{0,20}?写着\s*/u.exec(content)
+      if (request && literalWording.test(content.slice(request[0].length))) continue
       if (attributedQuote.test(span)) return true
       continue
     }
@@ -33,13 +35,13 @@ export function reportedText(text) {
 export const uncertain = /\b(?:perhaps|maybe|might|possibly|could we|not sure|consider(?:ing)?)\b|或许|可能|也许|不确定|要不|考虑|[?？]/iu
 export const foldedCondition = text => /\r?\n/u.test(text) && /(?:[,，;；][ \t]*$|^[ \t]*(?:until\b|unless\b|if\b|except\b|but\b|only (?:if|when)\b|如果|只有|除非|直到|但是|仅在|在.+之[前后]))/imu.test(text)
 const givenPermission = /\b(?:i|we)\s+(?:approve|authori[sz]e|permit|allow)\b|(?:我已?|我们)(?:批准|授权|允许)/iu
-const switchGoal = /^(?:(?:新任务|换个任务|切换任务|new task|switch (?:the )?tasks?)\s*[:：]\s*|(?:switch (?:the )?tasks? to|切换[到为](?:新)?任务)\s*(?:[:：]\s*|\s+))\S/iu
+const switchGoal = /^(?:(?:新任务|换个任务|切换任务|new task|switch (?:the )?tasks?)\s*[:：]\s*|(?:switch (?:the )?tasks? to|切换[到为](?:新)?任务)\s*(?:[:：]\s*|\s+))(?=\S)/iu
 const goal = /^(?:(?:please|help me|i(?: would like| want| need) (?:you )?to|our (?:goal|task) is to)\s+\S|(?:帮我|请帮我|我想(?:让你)?|我需要你|请你|请(?:将|把|整理|完成|制作|准备|写|总结|生成)|本次任务是|这次(?:要|请))\S)/iu
 const ban = /(?:\b(?:do not|don't|must not|never|only after|only if|only use|must be|must remain|must stay|cannot|must keep|must first)\b|不要|必须|不得|不能|禁止|不许|不准|不允许|严禁|只能|务必|切勿)/iu
 const accept = /\b(?:the task is complete when|done when|(?:acceptance|success) criteri(?:a|on)|consider .{1,70} complete (?:when|only if)|only counts as (?:done|complete) (?:when|if))\b|才算(?:完成|通过)|验收(?:条件|标准)(?:是|为|[:：])|完成标准(?:是|为|[:：])/iu
 const pending = /^(?:(?:we|i) (?:still )?need\b|(?:we are |we're )?still (?:waiting for|missing)\b|still missing\b|to be (?:confirmed|determined)\b|还(?:缺|差|待|需(?:要)?确认)|尚(?:缺|待)|待(?:确认|决定|补充))/iu
 const decision = /^(?:we(?:'ve| have)? decided\b|i(?:'ve| have)? decided\b|let's (?:use|choose|go with)\b|(?:我们|我)(?:已)?决定|就(?:用|定)|决定(?:用|选择|采用))/iu
-const retraction = /^(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) [a-z0-9][a-z0-9 ’'+-]{0,90} (?:request|instruction|requirement)|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[\p{L}\p{N}]{1,60}(?:的)?(?:要求|请求|指示|指令)|(?<topic>(?:(?![说称提问写否没不别勿请莫]|强调)[\p{L}\p{N}]){1,24}?)(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?(?<directive>[，,] *(?:别|不要|不用|不再)[\p{L}\p{N}]{1,40})?)[。.!！]?$/iu
+const retraction = /^(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) (?<item>[a-z0-9][a-z0-9 ’'+-]{0,90}) (?:request|instruction|requirement)|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)(?<object>[\p{L}\p{N}]{1,60}?)(?:的)?(?:要求|请求|指示|指令)|(?<topic>(?:(?![说称提问写否没不别勿请莫]|强调)[\p{L}\p{N}]){1,24}?)(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?(?<directive>[，,] *(?:别|不要|不用|不再)[\p{L}\p{N}]{1,40})?)[。.!！]?$/iu
 const qualified = /\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|permission|approval|authorization|allow|permit|example|suppose|hypothetical)\b|如果|假如|假设|若|要是|除非|前提|条件|只有|仅当|一旦|等到|才(?:能|可以)|[之以][前后]|并非|认为|以为|误解|误会|觉得|主张|猜测|理解|断定|他人|转告|表示|告诉|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话|传言|传闻|听闻|据说|谣传/iu
 const referenceIntro = /^(?:(?:the|a|an|this|that|my|our|last|earlier|previous|old)(?: [a-z][a-z0-9’'-]*){0,9} (?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*/iu
 const quote = /["“”「」『』‘]|(?<![a-z0-9])['’]|['’](?![a-z0-9])/iu
@@ -155,6 +157,14 @@ export function beforeReference(text, options) {
   return referenceParts(text, options).prefix
 }
 
+function preservesPrefix(prefix, row) {
+  if (row?.kind === 'pending' || row?.edit) return true
+  if (row?.kind !== 'decision') return false
+  const match = retraction.exec(row.text)?.groups
+  const item = (match?.item || match?.object || match?.topic)?.replace(/^(?:这份|这张|原来的|原有的)/u,'')
+  return !!item && !norm(prefix).includes(norm(item))
+}
+
 function referenceParts(text, { scopeOnly = false } = {}) {
   if (text.length > 8192 || !reportedText(text)) return { prefix:'' }
   let cursor = 0, switchEnd = 0
@@ -173,7 +183,7 @@ function referenceParts(text, { scopeOnly = false } = {}) {
         if (tail) row = ownerAfterReference(text, text.length - reference.length + end)
         // Preserve a preceding fact only if the suffix cannot negate it, or
         // when a precise format withdrawal can be applied to the same slot.
-        if (!end || (tail && !historical.test(tail) && row?.kind !== 'pending' && !row?.edit)) {
+        if (!end || (tail && !historical.test(tail) && !preservesPrefix(prefix, row))) {
           return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', row }
         }
       }

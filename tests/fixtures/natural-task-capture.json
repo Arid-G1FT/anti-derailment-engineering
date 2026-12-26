@@ -2809,6 +2809,179 @@
       "present": [
         "整理目录"
       ]
+    },
+    {
+      "name": "new-scope-literal-cover",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：生成一张写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "生成一张写着'交付日期'的封面"
+      ]
+    },
+    {
+      "name": "switch-scope-literal-cover",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "切换任务：生成一张写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "生成一张写着'交付日期'的封面"
+      ]
+    },
+    {
+      "name": "switch-alt-scope-literal-cover",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "换个任务：生成一张写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "生成一张写着'交付日期'的封面"
+      ]
+    },
+    {
+      "name": "unrelated-ban-and-retraction",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "加封面",
+        "inventory"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "unrelated-ban-and-explicit-retraction",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我撤回附页要求。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "加封面",
+        "inventory"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "我撤回附页要求"
+      ]
+    },
+    {
+      "name": "same-subject-withdrawal-qualifies-prefix",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。请帮我准备附页。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "加封面",
+        "请帮我准备附页",
+        "inventory"
+      ],
+      "present": [
+        "整理目录",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "unrelated-ban-and-retraction-english",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old notebook says \"Print maps\". I take back the map insert request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Print maps",
+        "inventory"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send it to customers",
+        "I take back the map insert request"
+      ]
+    },
+    {
+      "name": "log-quote-legacy-guard",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "测试日志写着'验收未通过'。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "验收未通过",
+        "制作地图"
+      ],
+      "present": [
+        "inventory"
+      ]
     }
   ]
 }

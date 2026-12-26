@@ -81,9 +81,9 @@ REPORTED = re.compile(r"\b(?:said|says|told|writes|wrote|quoted?|quotation|instr
 DELIVERABLE = r"(?:这份|这张|原来的|原有的)?(?:附页|附件|附录|封面|封底|插页|插图|目录|页码|水印|图表|摘要|地图|签收页)"
 OWNER_RETRACTION = re.compile(
     r"(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) "
-    r"[a-z0-9][a-z0-9 ’'+-]{0,90} (?:request|instruction|requirement)"
-    r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[^\W_]{1,60}(?:的)?(?:要求|请求|指示|指令)"
-    + r"|" + DELIVERABLE + r"(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
+    r"(?P<item>[a-z0-9][a-z0-9 ’'+-]{0,90}) (?:request|instruction|requirement)"
+    r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)(?P<object>[^\W_]{1,60}?)(?:的)?(?:要求|请求|指示|指令)"
+    + r"|(?P<topic>" + DELIVERABLE + r")(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
     r"[，,] *(?:别|不要|不用|不再)[^\W_]{1,40})[。.!！]?", re.I)
 QUALIFIED = re.compile(
     r"\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|"
@@ -164,6 +164,19 @@ def standalone_pending(text):
             and not any(rule.search(text) for rule in (MAYBE, GRANT, QUALIFIED, REPORTED, OPAQUE, QUOTE)))
 
 
+def preserves_prefix(prefix, sentence):
+    if standalone_pending(sentence) or OWNER_FORMAT.fullmatch(sentence):
+        return True
+    # A separate withdrawal can qualify an earlier request for that same item.
+    # Do not discard an unrelated ban merely because the update is not a format.
+    match = OWNER_RETRACTION.fullmatch(sentence)
+    if not match:
+        return False
+    item = match["item"] or match["object"] or match["topic"]
+    item = re.sub(r"^(?:这份|这张|原来的|原有的)", "", item)
+    return item.casefold() not in prefix.casefold()
+
+
 def after_closed_reference(text):
     # Recover only an independent final owner sentence, never the quoted body.
     closing = reference_closing_quote(text)
@@ -217,7 +230,8 @@ def owned_scope(text):
         # not the outcome in the quotation, that identifies a direct statement.
         direct = intro and (any(rule.match(intro[0]) for rule in (
             LIMIT, GOAL, DECISION, PENDING, LEGACY_LIMIT, LEGACY_NEXT, LEGACY_CHECK))
-            or ACCEPT.match(span) or WORDING_TEST.fullmatch(span))
+            or ACCEPT.match(span) or WORDING_TEST.fullmatch(span)
+            or (LEGACY_CHECK.match(span) and re.match(r"^(?:测试|验收|发布|构建)(?:时|中)?发现", intro[0])))
         wording = span[intro.end():] if intro else ""
         quoted = intro and QUOTE.match(text[pos + intro.end():].lstrip())
         attributed = intro and (not direct or (quoted and not LITERAL_WORDING.fullmatch(wording)))
@@ -233,10 +247,10 @@ def owned_scope(text):
                 if recovered:
                     index, sentence = recovered
                     extra.append((sentence, i + index - 2))
-                # Unknown qualifications can undo a prefix. A precise format
-                # withdrawal is safe to apply in order against that same slot.
-                keep = closing and (not tail or HISTORICAL.fullmatch(tail) or (recovered and (
-                    standalone_pending(sentence) or OWNER_FORMAT.fullmatch(sentence))))
+                # A later qualification can invalidate an earlier instruction.
+                prefix = text[latest[1] if latest else 0:pos]
+                keep = closing and (not tail or HISTORICAL.fullmatch(tail)
+                                    or (recovered and preserves_prefix(prefix, sentence)))
                 if not keep:
                     end = latest[3] if latest else 0
             elif not latest:

@@ -28,7 +28,8 @@ class SpontaneousCard(unittest.TestCase):
     def test_shared_examples_legacy_hints_are_not_quotations(self):
         name = 'owner-wording'
         self.event(name, 'SessionStart', source='startup')
-        for turn, text in [('limit', '请勿让封面写着内部草案'), ('next', '下一步让封面写着交付日期')]:
+        for turn, text in [('limit', '请勿让封面写着内部草案'), ('next', '下一步让封面写着交付日期'),
+                           ('gap', '测试发现封面写着错误日期，验收未通过')]:
             self.event(name, 'UserPromptSubmit', prompt=text+'。', turn_id=turn)
             state = session_state.load(name, self.root, self.store)
             self.assertIn((turn, text), [(h['kind'], h['text']) for h in state.get('contextHints', [])])
