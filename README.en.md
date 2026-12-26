@@ -95,7 +95,7 @@ handoff. Choosing "write" can send user messages and the draft to the current
 model for review. This may incur charges. For local drafting only, dismiss the
 prompt and use `/guard handoff draft`.
 
-The document follows ten sections (authorization boundaries,
+The model is asked to write ten sections (authorization boundaries,
 objective and acceptance, a progress table with evidence, decisions and rejected
 options, files with reasons, traps and failed attempts, current blockers, 3–5
 next steps, constraints, and rerun commands). Check it before passing it to the
