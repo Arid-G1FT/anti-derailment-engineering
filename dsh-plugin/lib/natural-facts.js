@@ -5,6 +5,7 @@ const marker = /(?:^\s*(?:>|~~~|\x60{3}|["“「『])|\b(?:example|quoted?|quota
 // its attribution before parsing any apparent task switches inside it.
 const attributedQuote = /(?:写着|写道|记载|说道)\s*[:：]?\s*['‘“"「『]/u
 const literalWording = /^(?:(?:'[^'‘’。！？；;!?\r\n]+'|‘[^'‘’。！？；;!?\r\n]+’)[^'‘’]*)+$/u
+export const request = /^(?:请(?:先|你|帮|继续|完成|把|将|检查|为)|帮我|我需要|please\b)/iu
 export const prohibition = /^(?:不要|不得|禁止|严禁|不能|切勿|不许|务必不要|不(?:改|碰|部署|上传|联网|发布|操作|打开|创建)|never\b|do not\b|don't\b|must not\b)/iu
 export function reportedText(text) {
   if (marker.test(text)) return true
@@ -178,7 +179,7 @@ function withdrawnRequest(target, text) {
   const match = target.exec(norm(text))
   // Only a request is withdrawn by its object name. Evidence requirements,
   // review results and restrictions are independent records.
-  return match && (match[0] === norm(text) || (goal.test(text) && !ban.test(text)))
+  return match && (match[0] === norm(text) || ((goal.test(text) || request.test(text)) && !ban.test(text)))
 }
 
 function withdrawnItem(row) {
@@ -187,6 +188,16 @@ function withdrawnItem(row) {
   const item = norm((match?.item || match?.object || match?.topic)?.replace(/^(?:这份|这张|原来的|原有的)/u,''))
   // No ASCII word fragments: "map" and "roadmap" are different items.
   if (item) return new RegExp('(?<![a-z0-9_])' + item.replace(/[.*+?^$()|[\]{}\\]/gu, '\\$&') + '(?![a-z0-9_])', 'u')
+}
+
+// Recognize independent follow-ups only to preserve the earlier instructions.
+// Never turn an unrecognized qualification into a new unconditional rule.
+function independentFollowup(text) {
+  if (uncertain.test(text) || givenPermission.test(text) || qualified.test(text) || reportedText(text) || quote.test(text)
+      || /[,，;；]|例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception)\b/iu.test(text)) return false
+  const parts = Array.from(sourceSpans(text), ({segment}) => segment.trim()).filter(Boolean)
+  return parts.length > 0 && parts.every(s => goal.test(s) || request.test(s) || prohibition.test(s) || pending.test(s)
+    || /^(?:需要|已提供)\[[^\]]{1,80}\][:：].+/u.test(s))
 }
 
 function referenceParts(text, { scopeOnly = false } = {}) {
@@ -206,7 +217,7 @@ function referenceParts(text, { scopeOnly = false } = {}) {
         const tail = end && reference.slice(end).replace(/^[\s.!。！;；，]+/u,'').trimEnd()
         if (tail) row = ownerAfterReference(text, text.length - reference.length + end)
         withdrawn = withdrawnItem(row)
-        if (!end || (tail && !historical.test(tail) && !row?.kind)) {
+        if (!end || (tail && !historical.test(tail) && !row?.kind && !independentFollowup(tail))) {
           return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', row }
         }
       }

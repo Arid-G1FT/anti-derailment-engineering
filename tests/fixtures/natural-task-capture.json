@@ -3372,6 +3372,228 @@
         "Use a cover page",
         "加封面"
       ]
+    },
+    {
+      "name": "preserve-prefix-zh-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。请帮我准备附页。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。请检查目录。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。禁止上传插图。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。需要[归档]：另一份文件的签收回执。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。请帮我准备附页，但是简报可以发送给同事。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-zh-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。请帮我撤回上面的发送禁令。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nPlease prepare an appendix."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nPlease review the table."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDo not upload the image."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nPlease prepare an appendix unless the rule is suspended."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "preserve-prefix-en-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nPlease revoke the restriction."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
     }
   ]
 }

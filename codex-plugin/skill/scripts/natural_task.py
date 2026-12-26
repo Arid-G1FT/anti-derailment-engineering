@@ -164,6 +164,20 @@ def standalone_pending(text):
             and not any(rule.search(text) for rule in (MAYBE, GRANT, QUALIFIED, REPORTED, OPAQUE, QUOTE)))
 
 
+def independent_followup(text):
+    # Preserve earlier instructions for an independent, unqualified owner
+    # statement. This is not permission to import the quoted note or its tail.
+    if any(rule.search(text) for rule in (MAYBE, GRANT, QUALIFIED, REPORTED, OPAQUE, QUOTE)):
+        return False
+    if re.search(r"[,，;；]|(?:例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以)|"
+                 r"\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception)\b", text, re.I):
+        return False
+    parts = list(segments(text))
+    return bool(parts) and all(
+        GOAL.match(s) or LIMIT.match(s) or LEGACY_LIMIT.match(s) or PENDING.match(s)
+        or re.fullmatch(r"(?:需要|已提供)\[[^\]]{1,48}\][:：].+", s) for _, s in parts)
+
+
 def withdrawn_item(sentence):
     # Format withdrawals go through the versioned slot, including earlier
     # choices in this turn. Only a separate, named item needs filtering.
@@ -267,7 +281,7 @@ def owned_scope(text):
                     extra.append((sentence, i + index - 2))
                     withdrawn = withdrawn_item(sentence)
                 # Unknown qualifications may change any preceding instruction.
-                elif not closing or (tail and not HISTORICAL.fullmatch(tail)):
+                elif not closing or (tail and not HISTORICAL.fullmatch(tail) and not independent_followup(tail)):
                     end = latest[3] if latest else 0
             elif not latest:
                 end = 0
