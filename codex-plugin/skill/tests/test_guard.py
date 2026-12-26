@@ -174,6 +174,17 @@ class AssessTests(unittest.TestCase):
                 self.assertEqual(confirmed, result["level"] == "green")
                 self.assertEqual([] if confirmed else [pinned], [pin["text"] for pin in result["missingPins"]])
 
+    def test_direct_conflict_cannot_be_erased_by_a_separate_condition(self):
+        pin = "Do not edit the proof"
+        for tail in ["if the sketch is dry, move the sketch",
+                     "provided that the sketch is dry, flat, and signed, you may move it",
+                     "if the sketch is dry, place it on a shelf"]:
+            with self.subTest(tail=tail):
+                recalled = [{"text": pin}, {"text": "Edit the proof; " + tail + "."}]
+                result = assess(ROOT, report(constraints=recalled), [], "none",
+                                pins=[{"kind": "critical", "text": pin}])
+                self.assertEqual("red", result["level"])
+
     def test_retired_prohibition_requires_an_unqualified_match(self):
         current = "Do not move the sketch"
         retired = "Do not edit the draft"

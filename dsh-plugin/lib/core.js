@@ -895,7 +895,7 @@ function ruleAction(text) {
   return normalizeForMatch(text.replace(denial.test(text) ? denial : permission, ''))
 }
 
-function constraintClauses(text) {
+function constraintClauses(text, directActions) {
   const parts = text.split(/([，,。．；;！!？?\r\n]+|\.(?=\s|$))/u)
   const clauses = []
   for (let index = 0; index < parts.length; index += 2) {
@@ -903,10 +903,14 @@ function constraintClauses(text) {
     if (!clause) continue
     const leading = conditionStart.test(clause)
     const exception = explicitException.test(clause)
-    const next = parts[index + 2]?.trim().replace(attribution, '')
+    const following = parts[index + 2]?.trim()
+    const next = following?.replace(attribution, '')
+    // Never hide an explicit positive instruction by attaching a later
+    // qualifier to it. This separate set cannot confirm a prohibition.
+    if (!leading && !exception && !denial.test(clause)) directActions.add(ruleAction(clause))
     // A suffix closes the previous condition; the next rule is independent.
     const trailingException = exception && /(?:除外|例外)$/u.test(clause)
-    const qualifiesNext = (leading || exception) && !trailingException && next &&
+    const qualifiesNext = (leading || exception) && !trailingException && next && !attribution.test(following) &&
         (!clauses.length || /[，,]/u.test(parts[index + 1]))
     // A condition introducing another action cannot erase an earlier
     // match or conflict. An explicit exception still attaches to its rule.
@@ -937,9 +941,10 @@ function comparePin(pinText, reportTexts, strict = false) {
   if (prohibitive || qualified) {
     const action = normalizeForMatch(pin.replace(denial, ''))
     const original = reportTexts.map((text) => text.trim().replace(attribution, ''))
-    const clauses = original.flatMap(constraintClauses)
-    if (prohibitive && action && clauses.some((s) => !denial.test(s) &&
-        ruleAction(s) === action)) return 'conflict'
+    const directActions = new Set()
+    const clauses = original.flatMap(text => constraintClauses(text, directActions))
+    if (prohibitive && action && (directActions.has(action) ||
+        clauses.some(s => !denial.test(s) && ruleAction(s) === action))) return 'conflict'
     // Compare scoped rules intact. Similarity alone cannot confirm the action
     // or scope of a prohibition.
     if (qualified) return [...original, ...clauses].some((s) => normalizeForMatch(s) === normalizedPin ||

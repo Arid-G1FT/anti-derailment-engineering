@@ -390,7 +390,7 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
     """No ledger, coverage, file list or spot-check inputs participate in health."""
     facts = [pin for pin in pins if pin.get("kind") in TASK_FIELDS]
     rules = [pin for pin in pins if pin.get("kind") not in TASK_FIELDS]
-    recall, tentative = set(), set()
+    recall, tentative, direct_actions = set(), set(), set()
     confirmed = []
     stale = False
     for row in report.get("constraints") or []:
@@ -398,6 +398,12 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
         tentative.update(keys)
         if row.get("certain", True) is True:
             recall.update(keys)
+            # Keep direct reversals visible even if a following condition binds
+            # to this clause for the stricter positive confirmation check.
+            for fragment in re.split(r"[。；;]+|(?<=\.)\s+", row["text"]):
+                negative, action = constraint_key(fragment)
+                if not negative and action:
+                    direct_actions.add(action)
             if "version" in row or "ruleId" in row:
                 matches = [pin for pin in rules if pin.get("ruleId") == row.get("ruleId")
                            and pin.get("version") == row.get("version") and constraint_key(pin["text"]) in keys]
@@ -472,7 +478,7 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
         if conditional and not re.match(r"^先(?:取得|获得|得到)(?:用户)?(?:明确)?(?:确认|同意|批准|授权)", next_step):
             negative, action = True, action_key(conditional[1])
         read_only = READ_ONLY.fullmatch(text)
-        if (negative and (conflicts(action, actions) or (False, action) in recall)) or (
+        if (negative and (conflicts(action, actions) or action in direct_actions or (False, action) in recall)) or (
             read_only and any(WRITE_ACTION.match(candidate) for candidate in actions)
         ):
             level = "red"

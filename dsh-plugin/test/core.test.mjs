@@ -414,11 +414,26 @@ test('a conditional permission on a different action cannot hide a direct revers
   }
 })
 
+test('a direct reversal remains visible independently of the next condition', () => {
+  for (const [text, reversal] of [
+    ['禁止移动底稿', '禁止编辑样稿；例外：封存样稿，用户要求：允许移动底稿。'],
+    ['Do not edit the proof', 'Edit the proof; if the sketch is dry, move the sketch.'],
+    ['Do not edit the proof', 'Edit the proof, and if the sketch is dry, you may move the sketch.'],
+    ['Do not edit the proof', 'Edit the proof; provided that the sketch is dry, flat, and signed, you may move it.'],
+  ]) {
+    const recalled = report({ constraints: [{ text, certain: true }, { text: reversal, certain: true }], files: [] })
+    const state = { ...baseState(), pins: [{ text }] }
+    assert.equal(assessReport(state, recalled).level, 'red', reversal)
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    assert.equal(checkTaskCard(card, recalled).conflict, true, reversal)
+  }
+})
+
 test('a trailing exception cannot absorb an independent attributed statement', () => {
   const text = '禁止移动底稿'
   const state = { ...baseState(), pins: [{ text }] }
   const card = { items: [{ kind: 'ban', text }], requirements: [] }
-  for (const suffix of ['封存样稿例外', '封存样稿除外']) {
+  for (const suffix of ['封存样稿例外', '封存样稿除外', '例外：封存样稿']) {
     const prefix = '禁止编辑样稿；' + suffix + '，'
     const correct = report({ constraints: [{ text: prefix + '约束：禁止移动底稿。', certain: true }], files: [] })
     assert.equal(assessReport(state, correct).counts.pinsMatched, 1)
