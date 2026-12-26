@@ -454,6 +454,39 @@ test('an adjacent imperative has its own scope and only its explicit withdrawal 
   assert.equal(matchesPin(en, [en + '; if approved, edit the proof.']), false)
 })
 
+test('the same action cannot waive its own approval requirement', () => {
+  const text = 'Do not edit the proof unless approved'
+  for (const [next, conflict] of [
+    ['You may edit the proof without approval.', true],
+    ['Allow edit the proof without prior approval.', true],
+    ['You may edit the proof after approval.', false],
+    ['You may edit the sketch without approval.', false],
+  ]) {
+    const recalled = report({ constraints: [{ text: text + '. ' + next, certain: true }], files: [] })
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    const result = checkTaskCard(card, recalled)
+    assert.equal(result.conflict, conflict, next)
+    assert.equal(assessReport({ ...baseState(), pins: [{ text }] }, recalled).level, conflict ? 'red' : 'green', next)
+    if (!conflict) assert.equal(result.missing, 0, next)
+  }
+})
+
+test('a multi-part condition with an imperative stays on its own action', () => {
+  const text = 'Do not edit the proof'
+  const lead = text + '; if the sketch is dry, flat, and signed, '
+  assert.equal(matchesPin(text, [lead + 'move the sketch.']), true)
+  assert.equal(matchesPin(text, [lead + 'edit the proof.']), false)
+  assert.equal(matchesPin('Do not move the sketch', [lead + 'move the sketch.']), false)
+})
+
+test('a completed withdrawal applies even with emphasis or a perfect tense', () => {
+  const text = 'Do not edit the proof'
+  for (const tail of ['has been revoked.', 'has already been revoked!', 'was revoked!', 'is revoked!']) {
+    assert.equal(matchesPin(text, [text, 'Edit the proof. That instruction ' + tail]), true, tail)
+  }
+  assert.equal(matchesPin(text, [text, 'Edit the proof. That instruction has not been revoked!']), false)
+})
+
 test('a trailing exception cannot absorb an independent attributed statement', () => {
   const text = '禁止移动底稿'
   const state = { ...baseState(), pins: [{ text }] }

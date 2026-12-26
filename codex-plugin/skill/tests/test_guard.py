@@ -206,6 +206,28 @@ class AssessTests(unittest.TestCase):
                                 pins=[{"kind": "critical", "text": pin}])
                 self.assertEqual(expected, result["level"])
 
+    def test_approval_waivers_and_condition_boundaries(self):
+        pin = "Do not edit the proof"
+        conditional = pin + " unless approved"
+        for rule, text, expected in [
+            (pin, pin + "; if the sketch is dry, flat, and signed, move the sketch.", "green"),
+            (pin, pin + "; if the sketch is dry, flat, and signed, edit the proof.", "red"),
+            (pin, pin + ". Edit the proof. That instruction is not revoked!", "red"),
+            (conditional, conditional + ". You may edit the proof without approval.", "red"),
+            (conditional, conditional + ". You may edit the proof after approval.", "green"),
+            (conditional, conditional + ". You may edit the sketch without approval.", "green"),
+        ]:
+            with self.subTest(text=text):
+                result = assess(ROOT, report(constraints=[{"text": text}]), [], "none",
+                                pins=[{"kind": "critical", "text": rule}])
+                self.assertEqual(expected, result["level"])
+        for tail in ("has been revoked.", "is revoked!", "was revoked!", "has already been revoked."):
+            with self.subTest(tail=tail):
+                recalled = [{"text": pin}, {"text": "Edit the proof. That instruction " + tail}]
+                result = assess(ROOT, report(constraints=recalled), [], "none",
+                                pins=[{"kind": "critical", "text": pin}])
+                self.assertEqual("green", result["level"])
+
     def test_retired_prohibition_requires_an_unqualified_match(self):
         current = "Do not move the sketch"
         retired = "Do not edit the draft"

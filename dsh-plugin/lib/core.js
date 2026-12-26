@@ -896,7 +896,7 @@ function ruleAction(text) {
 }
 
 const imperative = /^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)/iu
-const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was) (?:revoked|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))$/iu
+const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))$/iu
 
 function constraintClauses(text, directActions) {
   const parts = text.split(/([，,。．；;！!？?\r\n]+|\.(?=\s|$))/u)
@@ -919,23 +919,38 @@ function constraintClauses(text, directActions) {
         (!clauses.length || /[，,]/u.test(parts[index + 1]))
     // A condition introducing another action cannot erase an earlier
     // match or conflict. An explicit exception still attaches to its rule.
-    const consequent = next?.replace(/^(?:then\s+|那么|则)\s*/iu, '')
-    const separate = qualifiesNext && clauses.length && leading &&
-        !/[，,]/u.test(parts[index - 1]) && (denial.test(consequent) || permission.test(consequent) || imperative.test(consequent)) &&
-        ruleAction(consequent) !== ruleAction(clauses.at(-1))
+    // An enumeration may put more than one comma before the action.
+    let end = index + 2
+    let separate = false
+    if (leading && qualifiesNext) {
+      for (let pos = end; pos < parts.length; pos += 2) {
+        const tail = parts[pos].trim().replace(/^(?:then\s+|那么|则)\s*/iu, '')
+        if (attribution.test(tail) || conditionStart.test(tail) || explicitException.test(tail)) break
+        if (denial.test(tail) || permission.test(tail) || imperative.test(tail)) {
+          end = pos
+          separate = clauses.length && !/[，,]/u.test(parts[index - 1]) &&
+              ruleAction(tail) !== ruleAction(clauses.at(-1))
+          break
+        }
+        if (!/[，,]/u.test(parts[pos + 1])) break
+      }
+    }
     if (clauses.length && (exception || (leading && !separate))) {
       clauses[clauses.length - 1] += ' ' + clause
       if (!qualifiesNext) continue
     }
     if (qualifiesNext) {
-      clauses.push(clause + ' ' + next)
-      index += 2
+      clauses.push(clause + ' ' + parts.slice(index + 2, end + 1).join(''))
+      index = end
     } else {
       clauses.push(clause)
     }
   }
   return clauses
 }
+
+const approvalSuffix = / (?:unless|until|before|without) (?:prior |explicit )?(?:approved|approval|permission)[.!]?$/iu
+const waiver = / without (?:prior |explicit )?(?:approval|permission)[.!]?$/iu
 
 function comparePin(pinText, reportTexts, strict = false) {
   // A near-identical action with a flipped prohibition is not a paraphrase.
@@ -950,6 +965,11 @@ function comparePin(pinText, reportTexts, strict = false) {
     const clauses = original.flatMap(text => constraintClauses(text, directActions))
     if (prohibitive && action && (directActions.has(action) ||
         clauses.some(s => !denial.test(s) && ruleAction(s) === action))) return 'conflict'
+    if (prohibitive && approvalSuffix.test(pin)) {
+      const required = ruleAction(pin.replace(approvalSuffix, ''))
+      if (clauses.some(s => permission.test(s) && waiver.test(s) &&
+          ruleAction(s.replace(waiver, '')) === required)) return 'conflict'
+    }
     // Compare scoped rules intact. Similarity alone cannot confirm the action
     // or scope of a prohibition.
     if (qualified) return [...original, ...clauses].some((s) => normalizeForMatch(s) === normalizedPin ||
