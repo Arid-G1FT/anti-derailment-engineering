@@ -179,9 +179,9 @@ def withdrawn_item(sentence):
 
 
 def withdrawn_request(target, span):
-    # Withdrawing a deliverable does not lift an independent restriction
-    # on its use. Only an explicit withdrawal of that rule can remove it.
-    if LIMIT.match(span) or LEGACY_LIMIT.match(span):
+    # Match a request, not every reference to the same noun. An evidence
+    # requirement, review result or prohibition is a separate record.
+    if not GOAL.match(span):
         return target.fullmatch(span.casefold())
     return target.search(span.casefold())
 

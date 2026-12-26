@@ -43,6 +43,17 @@ class SpontaneousCard(unittest.TestCase):
         state = session_state.load(name, self.root, self.store)
         self.assertEqual([h['text'] for h in state.get('contextHints', []) if h['kind'] == 'gap'], [text])
 
+    def test_shared_examples_existing_receipt_is_separate_from_a_new_request(self):
+        name = "archive-need"
+        self.event(name, "SessionStart", source="startup")
+        need = "需要[归档]：已交付的地图的签收回执"
+        prompt = ("New task: Draft the release note.\n" + need +
+                  "\n请帮我准备地图。\n旧清单写着“加封面”。\n地图这次我也撤掉，别放了。")
+        self.event(name, "UserPromptSubmit", prompt=prompt, turn_id="request")
+        state = session_state.load(name, self.root, self.store)
+        self.assertIn(need, [h["text"] for h in state.get("contextHints", []) if h["kind"] == "gap"])
+        self.assertNotIn("请帮我准备地图", self.event(name, "UserPromptSubmit", prompt="guard card"))
+
     def test_shared_examples(self):
         for case in CASES:
             name = case["name"]

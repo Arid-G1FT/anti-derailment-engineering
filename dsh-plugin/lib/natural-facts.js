@@ -176,8 +176,9 @@ export function beforeReference(text, options) {
 
 function withdrawnRequest(target, text) {
   const match = target.exec(norm(text))
-  // A restriction on sending the deliverable is separate from making it.
-  return match && (match[0] === norm(text) || !(prohibition.test(text) || ban.test(text)))
+  // Only a request is withdrawn by its object name. Evidence requirements,
+  // review results and restrictions are independent records.
+  return match && (match[0] === norm(text) || (goal.test(text) && !ban.test(text)))
 }
 
 function withdrawnItem(row) {

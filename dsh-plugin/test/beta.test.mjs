@@ -859,6 +859,18 @@ test('natural task facts: a withdrawn request does not erase an unrelated receip
   assert.doesNotMatch(panel.text, /请帮我准备地图|加封面/u)
 })
 
+test('natural task facts: an earlier delivery can still require an archive receipt', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('New task: Draft the release note.\n需要[归档]：已交付的地图的签收回执\n请帮我准备地图。\n旧清单写着“加封面”。\n地图这次我也撤掉，别放了。')
+  const source = await h.execute('read u0-2')
+  assert.equal(source.kind, 'success')
+  assert.match(source.text, /已交付的地图的签收回执/u)
+  assert.doesNotMatch((await h.execute('panel')).text, /请帮我准备地图|加封面/u)
+  await h.user('已提供[归档]：已交付的地图的签收回执')
+  assert.equal((await h.execute('read u0-2')).kind, 'error')
+})
+
 test('natural task facts: the real /guard panel and /guard read handlers agree with the shared cases', async t => {
   const { cases } = JSON.parse(await readFile(new URL('../../tests/fixtures/natural-task-capture.json', import.meta.url), 'utf8'))
   for (const entry of cases) await t.test(entry.name, async t => {
