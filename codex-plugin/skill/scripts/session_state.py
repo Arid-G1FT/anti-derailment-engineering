@@ -380,7 +380,7 @@ def begin_task(state):
     state.pop("behaviorProbeFallback", None)
     state.pop("sharedEntry", None)
     state.pop("restoreAfterReport", None)
-    for field in ("contextHints", "naturalFacts", "scopeChanged", "cardBranch", "hintOverflow"):
+    for field in ("contextHints", "naturalFacts", "scopeChanged", "cardBranch", "hintOverflow", "transferTurns"):
         state.pop(field, None)
     state.pop("liveReads", None)
     state.pop("deliveryWindow", None)

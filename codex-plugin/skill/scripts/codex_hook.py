@@ -67,6 +67,20 @@ def file_rules_in_scope(state, cwd):
     return context_card.same_scope(state, cwd)
 
 
+def transfer_replay(state, cwd, turn, raw, plain, duplicate):
+    # A delayed retry must match the complete eligible turn, not just its ID
+    # or the first line kept for the task card. Never retain a second prompt.
+    if not (isinstance(turn, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", turn)
+            and raw == plain and task_request(plain) and file_rules_in_scope(state, cwd)):
+        return False
+    key = context_card.pin_key([turn, raw, state["cardBranch"]])
+    recent = state.get("transferTurns", [])
+    if duplicate:
+        return key in recent
+    state["transferTurns"] = (recent + [key])[-16:]
+    return False
+
+
 def remember_switch(state, turn_id):
     if turn_id:
         state["taskSwitches"] = (state.get("taskSwitches", []) + [turn_id])[-16:]
@@ -271,10 +285,17 @@ def handle(payload, state_dir=None):
         return context(event, prompt(session_id, state["pending"], state["root"], state["epoch"], state_dir))
 
     def update(state):
-        if event == "UserPromptSubmit" and not command and not query and state.get("transferOffered") and not re.fullmatch(
-                r"(?:continue|proceed|继续|请继续|继续执行|继续推进|下一步)[.!！。]?", str(payload.get("prompt", "")).strip(), re.I):
-            from portable_transfer import invalidate
-            invalidate(state, tool_cwd)
+        if event == "UserPromptSubmit":
+            turn = payload.get("turn_id")
+            duplicate = turn and (turn in state.get("taskSwitches", []) or
+                                  any(r.get("turn") == turn for r in state.get("taskRequests", [])))
+            if not command and not query and state.get("transferOffered"):
+                raw = payload.get("prompt")
+                continuing = re.fullmatch(r"(?:continue|proceed|继续|请继续|继续执行|继续推进|下一步)[.!！。]?", str(raw).strip(), re.I)
+                if duplicate or not continuing:
+                    from portable_transfer import invalidate
+                    if not transfer_replay(state, tool_cwd, turn, raw, plain, duplicate):
+                        invalidate(state, tool_cwd)
         if agent and state.get("closed"):
             return {}
         if not agent:
@@ -388,9 +409,6 @@ def handle(payload, state_dir=None):
                 state["tokenUsage"] = {key: value for key, value in usage.items()
                                        if type(value) is int and value >= 0}
         elif event == "UserPromptSubmit":
-            turn = payload.get("turn_id")
-            duplicate = turn and (turn in state.get("taskSwitches", []) or
-                                  any(r.get("turn") == turn for r in state.get("taskRequests", [])))
             paused = state.get("scopeChanged") == UNCERTAIN_REFERENCE
             if switch is context_card.natural_task.UNCERTAIN_SWITCH and not duplicate:
                 if context_card.same_scope(state, tool_cwd):
