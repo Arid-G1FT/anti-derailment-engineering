@@ -904,7 +904,10 @@ function constraintClauses(text) {
     const leading = conditionStart.test(clause)
     const exception = explicitException.test(clause)
     const next = parts[index + 2]?.trim().replace(attribution, '')
-    const qualifiesNext = (leading || exception) && next && (!clauses.length || /[，,]/u.test(parts[index + 1]))
+    // A suffix closes the previous condition; the next rule is independent.
+    const trailingException = exception && /(?:除外|例外)$/u.test(clause)
+    const qualifiesNext = (leading || exception) && !trailingException && next &&
+        (!clauses.length || /[，,]/u.test(parts[index + 1]))
     // A condition introducing another action cannot erase an earlier
     // match or conflict. An explicit exception still attaches to its rule.
     const consequent = next?.replace(/^(?:then\s+|那么|则)\s*/iu, '')

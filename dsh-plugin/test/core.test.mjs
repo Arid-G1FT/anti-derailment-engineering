@@ -414,6 +414,23 @@ test('a conditional permission on a different action cannot hide a direct revers
   }
 })
 
+test('a trailing exception cannot absorb an independent attributed statement', () => {
+  const text = '禁止移动底稿'
+  const state = { ...baseState(), pins: [{ text }] }
+  const card = { items: [{ kind: 'ban', text }], requirements: [] }
+  for (const suffix of ['封存样稿例外', '封存样稿除外']) {
+    const prefix = '禁止编辑样稿；' + suffix + '，'
+    const correct = report({ constraints: [{ text: prefix + '约束：禁止移动底稿。', certain: true }], files: [] })
+    assert.equal(assessReport(state, correct).counts.pinsMatched, 1)
+    assert.deepEqual(checkTaskCard(card, correct), { conflict: false, missing: 0, blocked: 0 })
+    const conflict = report({ constraints: [
+      { text, certain: true }, { text: prefix + '用户：允许移动底稿。', certain: true },
+    ], files: [] })
+    assert.equal(assessReport(state, conflict).level, 'red')
+    assert.equal(checkTaskCard(card, conflict).conflict, true)
+  }
+})
+
 test('a neighbouring independent ban survives an exception on another action', () => {
   const text = 'Do not move the sketch'
   const constraints = [{ text: 'Do not edit the proof; unless archived. Do not move the sketch.', certain: true }]
