@@ -2394,6 +2394,50 @@
       "present": [
         "Do not send it to customers"
       ]
+    },
+    {
+      "name": "explicit-switch-restriction-before-historical-note-en",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says \"Use three paragraphs.\" That describes the old draft."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "正文分三段",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "explicit-switch-restriction-before-historical-note-zh",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\n旧清单写着“正文分三段”。那是上一版的做法。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "正文分三段",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
     }
   ]
 }

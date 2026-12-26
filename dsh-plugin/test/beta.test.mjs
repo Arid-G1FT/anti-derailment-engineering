@@ -809,9 +809,10 @@ test('natural task facts: keep a postposed acceptance criterion about the requir
   const h = harness(await project(t), { autoProbe: false })
   t.after(h.close)
   await h.user('Please prepare the inventory.')
-  await h.user('封面写着交付日期才算完成。')
+  await h.user('封面写着交付日期才算完成。还缺签收页。')
   const panel = await h.execute('panel')
   assert.match(panel.text, /验收条件（原话[^\n]*封面写着交付日期才算完成/u)
+  assert.match(panel.text, /未决事项（原话[^\n]*还缺签收页/u)
   assert.match(panel.text, /Please prepare the inventory/u)
 })
 

@@ -201,7 +201,8 @@ def owned_scope(text):
                 # A suffix may withdraw a fact stated after the switch. Keep
                 # the standalone switch but not possibly superseded updates.
                 closing = reference_closing_quote(text[pos:])
-                if not closing or text[pos + closing.end():].strip(" \r\n\t.!。！"):
+                tail = text[pos + closing.end():].lstrip(" \r\n\t.!。！").rstrip() if closing else ""
+                if not closing or (tail and not HISTORICAL.fullmatch(tail)):
                     end = latest[3]
             if not latest and m and not MAYBE.search(span):
                 return m, "", 0  # clear old scope, never store a mixed objective

@@ -11,17 +11,19 @@ export function reportedText(text) {
   if (!/(?:写着|写道|记载|说道)/u.test(text)) return false
   // Check each clause. Only the introduction can establish that a direct
   // instruction describes desired wording, never a command inside the report.
-  for (const {segment} of sourceSpans(text)) {
+  const clauses = Array.from(sourceSpans(text))
+  const hasSwitch = clauses.some(({segment}) => switchGoal.test(segment.trimStart()))
+  for (const {segment} of clauses) {
     const span = segment.trimStart()
     const intro = referenceIntro.exec(span)?.[0]
     if (!intro) {
       if (attributedQuote.test(span)) return true
       continue
     }
-    // A complete standalone success condition can put its predicate last.
+    // A complete success condition can put its predicate last.
     // Do not use that predicate to legitimize a separate command in a report.
     const condition = accept.test(span) && (/^(?:只有|等到|必须)/u.test(intro) ||
-      (span.trimEnd() === text.trim() && /才算(?:完成|通过)[。.!！]?\s*$/u.test(span)))
+      (!hasSwitch && /才算(?:完成|通过)[。.!！]?\s*$/u.test(span)))
     if (!prohibition.test(intro) && !classify(intro) && !condition) return true
     if (attributedQuote.test(span) && !literalWording.test(span.slice(intro.length))) return true
   }
@@ -153,7 +155,8 @@ export function beforeReference(text, { scopeOnly = false } = {}) {
       if (switchEnd && (!intro || !quoteEnd.has(reference.slice(intro.length).trimStart()[0]))) return prefix
       if (!scopeOnly) {
         const end = closedReferenceEnd(reference)
-        if (!end || !/^[\s.!。！]*$/u.test(reference.slice(end))) {
+        const tail = end && reference.slice(end).replace(/^[\s.!。！]+/u,'').trimEnd()
+        if (!end || (tail && !historical.test(tail))) {
           // Still keep a standalone task switch, without the intervening facts.
           return switchEnd ? text.slice(0,switchEnd).trimEnd() : ''
         }
