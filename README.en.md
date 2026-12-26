@@ -33,7 +33,7 @@ Look for `YELLOW` with `no verification command`, then `GREEN`. Both calls can e
 
 ## Choose a host
 
-Start with [Codex](codex-plugin/README.md) for native hooks or [DeepSeek Harness](dsh-plugin/README.md) for the `/guard` panel. DSH automatic checks can incur model charges. The plugin ID remains `ctx-guard`. See [architecture](docs/how-it-works.md) and [upgrade notes](docs/publishing.md).
+Start with [Codex](codex-plugin/README.md) for native hooks or [DeepSeek Harness](dsh-plugin/README.md) for the `/guard` panel. DSH automatic checks can incur model charges. The Codex plugin ID remains `ctx-guard`. See [architecture](docs/how-it-works.md) and [upgrade notes](docs/publishing.md).
 
 This repository ships native adapters and a portable skill:
 
@@ -81,7 +81,8 @@ Commands inside a conversation:
 | --- | --- |
 | `/guard check` | Run a self-check and return the full verdict (green/yellow/red + reasons + evidence) |
 | `/guard status` | Read-only status, no self-check, no model call |
-| `/guard handoff` | Write a handoff document under `.dsh-handoff/` |
+| `/guard handoff draft` | Create a local draft without calling a model. Check it for private content before sharing. |
+| `/guard handoff` | Send user messages and the proposed handoff to the current model for review. This may use a cloud provider and incur charges. |
 | `/guard pin <constraint>` | Pin an immovable constraint that every check must recite |
 | `/guard green\|yellow\|red [reason]` | Record a manual verdict (wins over evidence) |
 | `/guard show` | Restore the dock after `×` hid it |
@@ -90,12 +91,15 @@ Commands inside a conversation:
 Checks also fire automatically on **compaction**, when the next request would use
 at least 70% of the model window by default, or every N steps (`stepProbeInterval`). When a
 check lands on **red**, a popup above the composer asks whether to write a
-handoff — no command to type. Choosing "write" wakes the model, which writes the
-document itself because only it knows why alternatives were rejected and what was
-tried and failed. The document follows ten sections (authorization boundaries,
+handoff. Choosing "write" can send user messages and the draft to the current
+model for review. This may incur charges. For local drafting only, dismiss the
+prompt and use `/guard handoff draft`.
+
+The document follows ten sections (authorization boundaries,
 objective and acceptance, a progress table with evidence, decisions and rejected
 options, files with reasons, traps and failed attempts, current blockers, 3–5
-next steps, constraints, and rerun commands). Review the draft and manually provide it to the next session; it is a reference, not inherited authority.
+next steps, constraints, and rerun commands). Check it before passing it to the
+next session. Confirm permissions again in that session.
 
 ### Install the portable skill (manual checks)
 

@@ -52,7 +52,7 @@ ctx-guard · 🟢 GREEN
 | 在 DeepSeek Harness 中使用 | [安装到指定 profile](dsh-plugin/README.md) 后彻底重启。默认自动自检可能调用宿主模型并计费 | 输入 `/guard status` |
 | 只在需要时手动检查 | [安装通用技能](README.zh-CN.md)，适用于 Claude Code 或 Codex | 按 [SKILL.md](skill/SKILL.md) 发起自检 |
 
-项目英文名为 **Anti-Derailment Engineering**。插件仍叫 `ctx-guard`，命令仍用 `guard`。从旧版升级前，先查当前安装来源，避免重复安装。[改名与升级说明](docs/publishing.md)
+项目英文名为 **Anti-Derailment Engineering**。Codex 插件仍叫 `ctx-guard`，DeepSeek Harness 使用 `/guard` 命令。从旧版升级前，先查当前安装来源，避免重复安装。[改名与升级说明](docs/publishing.md)
 
 ## 让它记住一条限制
 
@@ -87,7 +87,7 @@ ctx-guard · 🟢 GREEN
 **当前为本地公测候选。** Codex 0.2.0、DSH 0.4.20 是插件版本。手动交接时，Codex 导出最多 16 条符合条件的请求首行，DSH 本地草稿可能要求你重新确认目标。两者都不能替代原对话或转移权限。自动跨宿主接续仍在公测范围之外。
 
 - **隐私和成本**　DSH 的 `/guard handoff draft` 在本地生成草稿。`/guard handoff` 会把用户原话和候选稿交给当前模型审核，可能经过云端并计费。分享前检查内容。[调用说明](dsh-plugin/README.md) · [可选同机引用协议](docs/51-consented-local-transfer.md)
-- **验证**　[双端组件回归与配对实验](evaluation/README.md)区分脚本正确性、真实模型行为和人实际花费的监督时间。[开发评测记录](docs/how-it-works.md#一次开发评测记录)列出 6 组配对和 20 份交接盲评的结果。当前没有经过验收的节时比例。
+- **验证**　[双端组件回归与配对实验](evaluation/README.md)区分脚本正确性、真实模型行为和人实际花费的监督时间。[开发评测记录](docs/how-it-works.md#一次开发评测记录)列出 6 组配对和 20 份交接盲评的结果，可[逐次复算得分](docs/how-it-works.md#逐次评分摘要)。当前没有经过验收的节时比例。
 - **下一步**　[#69 手动交接盲验](https://github.com/Arid-G1FT/anti-derailment-engineering/issues/69)关注最后一次更正、撤回要求、接手时需要的追问和监督成本。[变更记录](CHANGELOG.md)
 
 ## 反馈与贡献
