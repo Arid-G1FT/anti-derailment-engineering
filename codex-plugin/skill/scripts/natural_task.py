@@ -76,11 +76,14 @@ def segments(text):
 SWITCH = re.compile(r"^(?:(?:新任务|换个任务|切换任务|new task|switch (?:the )?tasks?)\s*[:：]\s*|(?:switch (?:the )?tasks? to|切换[到为](?:新)?任务)\s*(?:[:：]\s*|\s+))(\S[^\n]*)", re.I)
 REPORTED = re.compile(r"\b(?:said|says|told|writes|wrote|quoted?|quotation|instructed|replied|according to|for reference|for instance|suppose|hypothetical)\b|转述|引述|据称|文档写道|原话", re.I)
 
+# Accept a topic-first retraction only for a standalone deliverable name.
+# Otherwise a speaker and reporting verb can become part of the "topic".
+DELIVERABLE = r"(?:这份|这张|原来的|原有的)?(?:附页|附件|附录|封面|封底|插页|插图|目录|页码|水印|图表|摘要|地图|签收页)"
 OWNER_RETRACTION = re.compile(
     r"(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) "
     r"[a-z0-9][a-z0-9 ’'+-]{0,90} (?:request|instruction|requirement)"
     r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[^\W_]{1,60}(?:的)?(?:要求|请求|指示|指令)"
-    r"|(?:(?!强调)[^\W_说称提问写否没不别勿请莫]){1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
+    + r"|" + DELIVERABLE + r"(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
     r"[，,] *(?:别|不要|不用|不再)[^\W_]{1,40})[。.!！]?", re.I)
 QUALIFIED = re.compile(
     r"\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|"
@@ -148,8 +151,21 @@ def reference_closing_quote(text):
     return matching_quote(text, opening.end())
 
 
+# "The cover must read X to count as done" is a criterion on a deliverable.
+# A condition attributed to an old record is not a criterion for this task.
+WORDING_TEST = re.compile(
+    r"^(?:封面|封底|扉页|首页|标题页|海报|卡片|横幅|标签|包装|页眉|页脚)(?:上)?写着"
+    r"(?!只有|等到|必须|验收|完成标准)[^，。；！？,;!?\n]{1,60}才算(?:完成|通过)$")
+
+
+def standalone_pending(text):
+    # A short missing item cannot grant an exception to an earlier constraint.
+    return (PENDING.match(text) and not re.search(r"[,，;；:：]|\b(?:to|instead|except|but)\b|但是|可以|例外|改为", text, re.I)
+            and not any(rule.search(text) for rule in (MAYBE, GRANT, QUALIFIED, REPORTED, OPAQUE, QUOTE)))
+
+
 def after_closed_reference(text):
-    # Admit just an independent, final owner retraction after a closed quote.
+    # Recover only an independent final owner sentence, never the quoted body.
     closing = reference_closing_quote(text)
     if not closing:
         return None
@@ -164,7 +180,7 @@ def after_closed_reference(text):
         return None
     index, sentence = tail[-1]
     start = text.rfind(sentence)
-    if not owner_retraction(text[start:]):
+    if not (owner_retraction(text[start:]) or standalone_pending(text[start:])):
         return None
     description = text[boundary:start].strip()
     if end and end[1] == "，":
@@ -179,58 +195,64 @@ def after_closed_reference(text):
 
 
 def owned_scope(text):
-    """Return (switch match, in-scope owner text, original sentence offset).
+    """Return the latest explicit switch and (owner text, original sentence offset) pairs.
 
-    A switch is an explicit independently stated command, never a quoted or
-    tentative example. Do not resume old scope simply because an explicit new
-    user's objective is too private to save.
+    Keep disjoint clauses separate. Reconstructing a string would invent source
+    boundaries and can apply a withdrawal to the wrong task.
     """
     if not text:
-        return None, text, 0
+        return None, []
     if len(text) >= 512:
         first = text.splitlines()[0]
         direct = SWITCH.match(first)
-        return (direct, "", 0) if direct and not MAYBE.search(first) else (None, "", 0)
-    if accepted := after_closed_reference(text):
-        index, sentence = accepted
-        return None, sentence, index - 1
+        return (direct if direct and not MAYBE.search(first) else None), []
     latest = None
-    cursor, end = 0, len(text)
+    cursor, end, extra = 0, len(text), []
     for i, span in segments(text):
         pos = text.find(span, cursor)
         cursor = pos + len(span)
         m = SWITCH.match(span)
-        # Any owner fact can describe wording to put on a document.
         intro = REFERENCE_INTRO.match(span)
-        direct = intro and any(rule.match(span) for rule in (
-            LIMIT, GOAL, DECISION, PENDING, ACCEPT, LEGACY_LIMIT, LEGACY_NEXT, LEGACY_CHECK))
-        # A short, balanced piece of copy inside one owner clause is safe.
-        # Never scan across clause boundaries looking for the closing quote.
+        # An old log can quote a word such as "failed". It is the introduction,
+        # not the outcome in the quotation, that identifies a direct statement.
+        direct = intro and (any(rule.match(intro[0]) for rule in (
+            LIMIT, GOAL, DECISION, PENDING, LEGACY_LIMIT, LEGACY_NEXT, LEGACY_CHECK))
+            or ACCEPT.match(span) or WORDING_TEST.fullmatch(span))
         wording = span[intro.end():] if intro else ""
         quoted = intro and QUOTE.match(text[pos + intro.end():].lstrip())
         attributed = intro and (not direct or (quoted and not LITERAL_WORDING.fullmatch(wording)))
         if OPAQUE.search(span) or REPORTED.search(span) or attributed:
-            # The first attributed span starts a non-owner suffix. A genuine
-            # switch earlier in this same message remains effective; a switch
-            # mentioned later in the reference cannot rotate the task.
-            end = pos
-            if latest and quoted:
-                # A suffix may withdraw a fact stated after the switch. Keep
-                # the standalone switch but not possibly superseded updates.
-                closing = reference_closing_quote(text[pos:])
-                tail = text[pos + closing.end():].lstrip(" \r\n\t.!。！;；，").rstrip() if closing else ""
-                if not closing or (tail and not HISTORICAL.fullmatch(tail)):
-                    end = latest[3]
             if not latest and m and not MAYBE.search(span):
-                return m, "", 0  # clear old scope, never store a mixed objective
+                return m, []  # clear old scope, never store a mixed objective
+            end = pos
+            if quoted:
+                reference = text[pos:]
+                closing = reference_closing_quote(reference)
+                tail = reference[closing.end():].lstrip(" \r\n\t.!。！;；，").rstrip() if closing else ""
+                recovered = after_closed_reference(reference) if tail else None
+                if recovered:
+                    index, sentence = recovered
+                    extra.append((sentence, i + index - 2))
+                # Unknown qualifications can undo a prefix. A precise format
+                # withdrawal is safe to apply in order against that same slot.
+                keep = closing and (not tail or HISTORICAL.fullmatch(tail) or (recovered and (
+                    standalone_pending(sentence) or OWNER_FORMAT.fullmatch(sentence))))
+                if not keep:
+                    end = latest[3] if latest else 0
+            elif not latest:
+                end = 0
             break
         if m and not MAYBE.search(span):
             latest = m, pos, i - 1, cursor
-    if latest:
-        m, start, offset, _ = latest
-        return m, text[start:end].rstrip(), offset
-    return (None, "", 0) if end != len(text) or opaque(text) else (None, text, 0)
-
+    switch, start, offset, _ = latest or (None, 0, 0, 0)
+    prefix = text[start:end].rstrip()
+    if opaque(prefix):
+        return switch, extra
+    if not latest and end < len(text):
+        # Only preserve an existing owner update, never unrelated narrative.
+        if len(list(extract(prefix, owner=True))) != len(list(segments(prefix))):
+            return switch, extra
+    return switch, [(prefix, offset), *extra]
 
 
 def extract(text, *, owner=False):
@@ -255,7 +277,7 @@ def extract(text, *, owner=False):
         if retraction or fmt or (uncertain and re.search(r"output format|(?:输出|导出|交付)格式", shape, re.I)):
             kind = "decision"
         else:
-            kind = next((k for k, r in (("acceptance", ACCEPT), ("constraint", LIMIT), ("pending", PENDING),
+            kind = next((k for k, r in (("acceptance", ACCEPT), ("acceptance", WORDING_TEST), ("constraint", LIMIT), ("pending", PENDING),
                                         ("decision", DECISION), ("goal", GOAL)) if r.search(shape)), None)
         if kind:
             yield index, kind, sentence, fmt, uncertain

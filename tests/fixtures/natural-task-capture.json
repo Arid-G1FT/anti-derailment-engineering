@@ -1695,12 +1695,28 @@
           "text": "还缺发票。旧清单写着'不要发送地图'。我撤回PDF输出格式要求。"
         }
       ],
-      "expect": [],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "还缺发票",
+          "clause": 1
+        },
+        {
+          "kind": "decision",
+          "status": "withdrawn",
+          "text": "我撤回PDF输出格式要求",
+          "clause": 3,
+          "version": 2
+        }
+      ],
       "absent": [
+        "Use PDF as the output format",
         "不要发送地图"
       ],
       "present": [
-        "Use PDF as the output format"
+        "还缺发票",
+        "我撤回PDF输出格式要求"
       ]
     },
     {
@@ -2560,6 +2576,238 @@
       "absent": [
         "撤掉",
         "只留正文"
+      ]
+    },
+    {
+      "name": "two-switches-around-acceptance",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "新任务：整理目录。封面写着作者姓名才算完成。新任务：起草周报。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "整理目录",
+        "作者姓名",
+        "inventory"
+      ],
+      "present": [
+        "起草周报"
+      ]
+    },
+    {
+      "name": "log-after-new-scope",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "新任务：整理目录。项目日志写着只有还原图层才算完成。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "还原图层",
+        "inventory"
+      ],
+      "present": [
+        "整理目录"
+      ]
+    },
+    {
+      "name": "quoted-after-ban-with-pending",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says \"Use three paragraphs\". We still need the invoice."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "We still need the invoice"
+        }
+      ],
+      "absent": [
+        "three paragraphs",
+        "inventory"
+      ],
+      "present": [
+        "Do not send it to customers",
+        "We still need the invoice"
+      ]
+    },
+    {
+      "name": "no-owner-assumption-retelling",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。小王复述附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "只留正文",
+        "撤掉"
+      ],
+      "present": []
+    },
+    {
+      "name": "quoted-log-outcome-is-not-an-owner-check",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "测试日志写着'此前失败'。新任务：制作地图。"
+        },
+        {
+          "id": "next",
+          "text": "还缺签收页。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "还缺签收页"
+        }
+      ],
+      "absent": [
+        "制作地图",
+        "此前失败"
+      ],
+      "present": [
+        "Use PDF as the output format",
+        "还缺签收页"
+      ]
+    },
+    {
+      "name": "same-turn-prefix-format-undo",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "输出格式用PDF。旧清单写着“上一版用CSV”。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "status": "withdrawn",
+          "text": "我撤回PDF输出格式要求",
+          "clause": 3,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "输出格式用PDF",
+        "上一版用CSV"
+      ],
+      "present": [
+        "我撤回PDF输出格式要求"
+      ]
+    },
+    {
+      "name": "prefix-format-after-switch",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "新任务：整理目录。输出格式用PDF。旧清单写着“保留页码”。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "status": "withdrawn",
+          "text": "我撤回PDF输出格式要求",
+          "clause": 4,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "inventory",
+        "输出格式用PDF",
+        "保留页码"
+      ],
+      "present": [
+        "整理目录",
+        "我撤回PDF输出格式要求"
+      ]
+    },
+    {
+      "name": "pending-after-existing-limits",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "不要发送简报。旧清单写着“发给客户”。还缺签收页。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "还缺签收页",
+          "clause": 3
+        }
+      ],
+      "absent": [
+        "发给客户"
+      ],
+      "present": [
+        "不要发送简报",
+        "还缺签收页"
+      ]
+    },
+    {
+      "name": "unrelated-owner-prefix-conditional",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。还缺签收页，但是可以先发给客户。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "加封面",
+        "可以先发给客户"
+      ],
+      "present": [
+        "整理目录"
       ]
     }
   ]

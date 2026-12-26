@@ -821,6 +821,18 @@ test('natural task facts: keep a postposed acceptance criterion about the requir
   assert.doesNotMatch(changed.text, /Please prepare the inventory/u)
 })
 
+test('natural task facts: distinguish literal cover copy from an attributed goal', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('Please prepare the inventory.')
+  await h.user("目标：生成一张写着'交付日期'的封面。")
+  const changed = await h.execute('panel')
+  assert.match(changed.text, /生成一张写着'交付日期'的封面/u)
+  assert.doesNotMatch(changed.text, /Please prepare the inventory/u)
+  await h.user("目标：旧日志写着'不要发送地图'。")
+  assert.doesNotMatch((await h.execute('panel')).text, /发送地图/u)
+})
+
 test('natural task facts: the real /guard panel and /guard read handlers agree with the shared cases', async t => {
   const { cases } = JSON.parse(await readFile(new URL('../../tests/fixtures/natural-task-capture.json', import.meta.url), 'utf8'))
   for (const entry of cases) await t.test(entry.name, async t => {

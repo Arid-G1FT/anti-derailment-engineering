@@ -11,19 +11,20 @@ export function reportedText(text) {
   if (!/(?:写着|写道|记载|说道)/u.test(text)) return false
   // Check each clause. Only the introduction can establish that a direct
   // instruction describes desired wording, never a command inside the report.
-  const clauses = Array.from(sourceSpans(text))
-  const lastSwitch = clauses.findLastIndex(({segment}) => switchGoal.test(segment.trimStart()))
-  for (const [index,{segment}] of clauses.entries()) {
+  for (const {segment} of sourceSpans(text)) {
     const span = segment.trimStart()
     const intro = referenceIntro.exec(span)?.[0]
     if (!intro) {
+      // A literal label on a requested deliverable is not an attributed instruction.
+      const request = /^(?:本轮)?目标\s*[:：]\s*(?:生成|制作|设计|绘制|创建|准备)[\u3400-\u9fff]{0,20}?写着\s*/u.exec(span)
+      if (request && literalWording.test(span.slice(request[0].length))) continue
       if (attributedQuote.test(span)) return true
       continue
     }
     // A complete success condition can put its predicate last.
     // Do not use that predicate to legitimize a separate command in a report.
     const condition = accept.test(span) && (/^(?:只有|等到|必须)/u.test(intro) ||
-      (index > lastSwitch && /才算(?:完成|通过)[。.!！]?\s*$/u.test(span)))
+      /^(?:封面|封底|扉页|首页|标题页|海报|卡片|横幅|标签|包装|页眉|页脚)(?:上)?写着(?!只有|等到|必须|验收|完成标准)[^，。；！？,;!?\n]{1,60}才算(?:完成|通过)[。.!！]?\s*$/u.test(span))
     if (!prohibition.test(intro) && !classify(intro) && !condition) return true
     if (attributedQuote.test(span) && !literalWording.test(span.slice(intro.length))) return true
   }
@@ -50,7 +51,8 @@ function ownerRetraction(text, mention = false) {
   const match = retraction.exec(text)
   // For a topic-first phrase, require the owner to give a direct follow-up.
   // A negated mention can keep scope without ever asserting a decision.
-  if (!mention && match?.groups.topic && !match.groups.directive) return false
+  if (!mention && match?.groups.topic && (!match.groups.directive ||
+      !/^(?:这份|这张|原来的|原有的)?(?:附页|附件|附录|封面|封底|插页|插图|目录|页码|水印|图表|摘要|地图|签收页)$/u.test(match.groups.topic))) return false
   return (match || retractedFormat(text.replace(/[。.!！]$/u,''))) && !(
     uncertain.test(text) || givenPermission.test(text) || reportedText(text) || qualified.test(text))
 }
@@ -100,8 +102,11 @@ function classify(text) {
 export function naturalRows(text, { owner = false } = {}) {
   if (!text || text.length > 8192) return []
   if (reportedText(text)) {
-    const row = owner ? ownerRetractionAfterReference(text) : null
-    return row ? [row] : []
+    if (!owner) return []
+    const { prefix, row } = referenceParts(text)
+    const rows = prefix ? naturalRows(prefix, { owner:true }) : []
+    if (row) rows.push(row)
+    return rows
   }
   if (foldedCondition(text)) {
     const parsed = classify(text)
@@ -146,39 +151,42 @@ function* sourceSpans(text) {
 // On attributed input, the only safe scope transition is an explicit owner
 // switch before the reference starts. Knowing the scope does not by itself
 // permit storing the prefix: a later exception can qualify any kind of fact.
-export function beforeReference(text, { scopeOnly = false } = {}) {
-  if (!reportedText(text) || text.length > 8192) return ''
+export function beforeReference(text, options) {
+  return referenceParts(text, options).prefix
+}
+
+function referenceParts(text, { scopeOnly = false } = {}) {
+  if (text.length > 8192 || !reportedText(text)) return { prefix:'' }
   let cursor = 0, switchEnd = 0
   for (const {segment} of sourceSpans(text)) {
     const start = text.indexOf(segment,cursor)
     cursor = start + segment.length
     if (reportedText(segment)) {
       const prefix = text.slice(0,start).trimEnd()
-      // An unquoted reference starts a separate block. There is no closing
-      // quote after which to consider a possible owner qualification.
       const reference = text.slice(start).trimStart()
       const intro = referenceIntro.exec(reference)?.[0]
-      if (switchEnd && (!intro || !quoteEnd.has(reference.slice(intro.length).trimStart()[0]))) return prefix
+      if (switchEnd && (!intro || !quoteEnd.has(reference.slice(intro.length).trimStart()[0]))) return { prefix }
+      let row
       if (!scopeOnly) {
         const end = closedReferenceEnd(reference)
         const tail = end && reference.slice(end).replace(/^[\s.!。！;；，]+/u,'').trimEnd()
-        if (!end || (tail && !historical.test(tail))) {
-          // Still keep a standalone task switch, without the intervening facts.
-          return switchEnd ? text.slice(0,switchEnd).trimEnd() : ''
+        if (tail) row = ownerAfterReference(text, text.length - reference.length + end)
+        // Preserve a preceding fact only if the suffix cannot negate it, or
+        // when a precise format withdrawal can be applied to the same slot.
+        if (!end || (tail && !historical.test(tail) && row?.kind !== 'pending' && !row?.edit)) {
+          return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', row }
         }
       }
-      if (switchEnd) return prefix
-      // A known task update before the quote is still the owner's. Neither
-      // interpret the quoted suffix nor change scope for unknown prefixes.
-      if (prefix && referenceIntro.test(segment.trimStart()) && attributedQuote.test(text.slice(start))) {
+      if (switchEnd) return { prefix, row }
+      if (prefix && intro && quoteEnd.has(reference.slice(intro.length).trimStart()[0])) {
         const rows = naturalRows(prefix)
-        if (rows.length && rows.every(row => row.kind && !row.startsTask)) return prefix
+        if (rows.length && rows.every(r => r.kind && !r.startsTask)) return { prefix, row }
       }
-      return ''
+      return { prefix:'', row }
     }
     if (switchGoal.test(segment.trim()) && !uncertain.test(segment)) switchEnd = cursor
   }
-  return ''
+  return { prefix:'' }
 }
 
 function matchingQuote(text, closer) {
@@ -214,11 +222,8 @@ function closedReferenceEnd(text) {
   return intro[0].length + closing.index + 2
 }
 
-function ownerRetractionAfterReference(text) {
-  // Only the final owner retraction can be recovered. Keep its positions in
-  // the original message and keep the attributed material out of the card.
-  const afterQuote = closedReferenceEnd(text)
-  if (!afterQuote) return null
+function ownerAfterReference(text, afterQuote) {
+  // Retain original positions even if an owner sentence precedes the quote.
   const end = referenceEnd.exec(text.slice(afterQuote))
   if (!end && !/[。.!！?？]/u.test(text[afterQuote-2])) return null
   const afterReference = afterQuote + (end?.[0].length ?? 0)
@@ -228,8 +233,11 @@ function ownerRetractionAfterReference(text) {
   const tail = text.slice(start)
   // These clauses stay in the current scope. Emit only the source span.
   const asserted = ownerRetraction(tail)
+  const missing = pending.test(tail) && !uncertain.test(tail) && !givenPermission.test(tail)
+    && !qualified.test(tail) && !reportedText(tail) && !quote.test(tail)
+    && !/[,，;；:：]|\b(?:to|instead|except|but)\b|但是|可以|例外|改为/iu.test(tail)
   const nonAssertion = /^(?:(?:请勿|切勿|别|不要)(?:认为|以为|误解|误会)|[\p{L}\p{N}]{1,24}?强调)/u.exec(tail)
-  if (!asserted && (!nonAssertion || !ownerRetraction(tail.slice(nonAssertion[0].length), true))) return null
+  if (!missing && !asserted && (!nonAssertion || !ownerRetraction(tail.slice(nonAssertion[0].length), true))) return null
   const description = text.slice(afterReference,start).trim()
   const joined = end?.[1] === '，'
   if (joined && !description) return null
@@ -242,7 +250,7 @@ function ownerRetractionAfterReference(text) {
   if (description && (description.length > 120 || !historical.test(description) || quote.test(description) || qualified.test(description) ||
       reportedText(description) || uncertain.test(description))) return null
   const sentence = last.segment.trim().replace(/[。.!！]+$/u,'')
-  return { line, clause, text:sentence, ...(asserted ? retractionFact(sentence) : {}) }
+  return { line, clause, text:sentence, ...(asserted ? retractionFact(sentence) : missing ? {kind:'pending',status:'stated'} : {}) }
 }
 
 // Only match a replacement when the owner names the active value. An unmatched

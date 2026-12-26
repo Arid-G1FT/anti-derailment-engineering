@@ -67,7 +67,8 @@ export function captureTaskBoundary(text, existing = false) {
     const onlyQuotation = /^(?:(?:here is |here's )?(?:a |an )?(?:quote|quotation|example)\s*[:：]|(?:例如|举例|示例|引用)\s*[:：])/iu.test(text)
     // Pure reported examples have no power to rotate the task. An explicit
     // marker before ambiguous mixed material is still quarantined.
-    const onlyReport = /^(?:according to|for reference|for instance)\b|^(?:文档写道|文档写着|据称|原话|转述|引述)/iu.test(text) ||
+    const onlyReport = /^[\u3400-\u9fff]{0,30}(?:日志|记录|清单)(?:写着|写道|记载)/u.test(text) ||
+      /^(?:according to|for reference|for instance)\b|^(?:文档写道|文档写着|据称|原话|转述|引述)/iu.test(text) ||
       /^(?:(?!please\b|do\b|never\b|new\b|switch\b)[a-z][\w'-]*\s+){1,5}(?:said|says|told|writes|wrote|instructed|replied)\b/iu.test(text)
     return { kind:onlyQuotation || onlyReport ? 'same' : 'unknown' }
   }
@@ -100,7 +101,7 @@ export function readSessionCard(session, pins, scope) {
     const text = beforeReference(original) || original
     if (!Array.isArray(event.data.content) || !event.data.content.every(b => b?.type === 'text' && typeof b.text === 'string')) continue
     if (scope) {
-      for (const row of naturalRows(text, { owner:true })) {
+      for (const row of naturalRows(original, { owner:true })) {
         if (event.seq === first && (row.line < firstLine || row.line === firstLine && row.clause < firstClause)) continue
         addNatural(facts, row, event.seq, session.id)
       }
