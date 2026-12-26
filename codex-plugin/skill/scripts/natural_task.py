@@ -169,20 +169,24 @@ def independent_followup(text):
     # statement. This is not permission to import the quoted note or its tail.
     if any(rule.search(text) for rule in (MAYBE, GRANT, REPORTED, OPAQUE, QUOTE)):
         return False
-    if re.search(r"[,，;；]|(?:例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|忽略|放宽|不再|豁免)|"
-                 r"\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception|withdraw|retract|rescind|ignore|waive|no longer)\b", text, re.I):
-        return False
     parts = list(segments(text))
     for _, sentence in parts:
-        # Conjunctions and time markers can belong to a completion test.
-        # Check the whole criterion for an exception or grant; do not strip
-        # a list of specific sentence prefixes and then reparse the rest.
+        # Completion criteria can contain lists and descriptions of evidence.
+        # Check for an actual exception or change of authority, not punctuation
+        # or nouns such as "approval record" and "exception report".
         if ACCEPT.match(sentence) or re.match(r"^done when\b", sentence, re.I):
-            if re.search(r"\b(?:unless|except|but|provided|subject to|permission|approval|authorization|"
-                         r"allow\w*|permit\w*|authori[zs]\w*|approve\w*)\b|除非|例外|但|前提|批准|授权|同意|允许|许可",
+            if re.search(r"\b(?:unless|except|but|provided that|subject to|no longer|"
+                         r"allow(?:s|ed)?|permit(?:s|ted)?|authori[zs](?:e|es|ed)|"
+                         r"withdraw(?:s|n)?|revok(?:e|ed)|waiv(?:e|ed)|cancel(?:s|led|ed)?|"
+                         r"lift(?:s|ed)? (?:the |this )?(?:ban|restriction))\b|"
+                         r"除非|例外|除外|但|前提|授权|同意|允许|许可|取消|解除|撤回|撤销|作废|不再|豁免",
                          sentence, re.I):
                 return False
             continue
+        if re.search(r"[,，;；]|例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|忽略|放宽|不再|豁免|"
+                     r"\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception|withdraw|retract|rescind|ignore|waive|no longer)\b",
+                     sentence, re.I):
+            return False
         if QUALIFIED.search(sentence) or not (
                 GOAL.match(sentence) or LIMIT.match(sentence) or LEGACY_LIMIT.match(sentence)
                 or PENDING.match(sentence) or DECISION.match(sentence)

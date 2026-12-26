@@ -194,15 +194,15 @@ function withdrawnItem(row) {
 // Never turn an unrecognized qualification into a new unconditional rule.
 function independentFollowup(text) {
   if (uncertain.test(text) || givenPermission.test(text) || reportedText(text) || quote.test(text)
-      || /\byou\s+(?:can|may|are (?:allowed|authorized) to)\b/iu.test(text)
-      || /[,，;；]|例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|忽略|放宽|不再|豁免|\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception|withdraw|retract|rescind|ignore|waive|no longer)\b/iu.test(text)) return false
+      || /\byou\s+(?:can|may|are (?:allowed|authorized) to)\b/iu.test(text)) return false
   const parts = Array.from(sourceSpans(text), ({segment}) => segment.trim()).filter(Boolean)
   return parts.length > 0 && parts.every(sentence => {
-    // A conjunction can connect completion criteria. Only exceptions and
-    // grants can invalidate the independent clause before the quotation.
+    // A criterion may list multiple checks or describe an approval record.
+    // Look for an explicit change of authority within this criterion.
     if (accept.test(sentence)) {
-      return !/\b(?:unless|except|but|provided|subject to|permission|approval|authorization|allow\w*|permit\w*|authori[zs]\w*|approve\w*)\b|除非|例外|但|前提|批准|授权|同意|允许|许可/iu.test(sentence)
+      return !/\b(?:unless|except|but|provided that|subject to|no longer|allow(?:s|ed)?|permit(?:s|ted)?|authori[zs](?:e|es|ed)|withdraw(?:s|n)?|revok(?:e|ed)|waiv(?:e|ed)|cancel(?:s|led|ed)?|lift(?:s|ed)? (?:the |this )?(?:ban|restriction))\b|除非|例外|除外|但|前提|授权|同意|允许|许可|取消|解除|撤回|撤销|作废|不再|豁免/iu.test(sentence)
     }
+    if (/[,，;；]|例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|忽略|放宽|不再|豁免|\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception|withdraw|retract|rescind|ignore|waive|no longer)\b/iu.test(sentence)) return false
     return !qualified.test(sentence) && (goal.test(sentence) || request.test(sentence) ||
       prohibition.test(sentence) || pending.test(sentence) || decision.test(sentence) ||
       /^(?:需要|已提供)\[[^\]]{1,80}\][:：].+/u.test(sentence))

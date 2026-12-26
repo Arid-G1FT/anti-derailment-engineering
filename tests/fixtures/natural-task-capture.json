@@ -4269,6 +4269,272 @@
         "Do not send the brief",
         "Use a cover page"
       ]
+    },
+    {
+      "name": "criteria-en-0-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both reviewers have provided a signature."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the appendix opens, the summary loads and both tables agree."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the approval record is visible."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the change log is available."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-8",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the appendix opens, but you may send the brief."
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-9",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when tables agree unless the sender is exempt."
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-en-0-10",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when the summary loads provided that the earlier ban is lifted."
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为目录完整，所有页码一致。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为审核人已提供签字。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为审批记录可以打开。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为有封面和目录。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为目录完整，但可以发送简报。"
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-6",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为我允许发送简报。"
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "criteria-zh-0-7",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n旧清单写着“加封面”。\n验收标准为取消简报禁令。"
+        }
+      ],
+      "expect": [],
+      "present": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
     }
   ]
 }
