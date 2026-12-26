@@ -268,7 +268,8 @@ WITHDRAWN = re.compile(
 QUOTED_WORDS = (r'"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘(?:[^‘’]|(?<=\w)’(?=\w))*’'
                 r"|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)")
 STEP_LIST = re.compile(
-    r"^(?:(?:(?:i will|we will|please|(?:you )?(?:can|may)) )?(?:execute|follow|carry out|perform|run) "
+    r"^(?:(?:(?:and )?then|now|immediately|next) |(?:然后|接着|先|再|现在)\s*)?"
+    r"(?:(?:(?:i will|we will|please|(?:you )?(?:can|may)) )?(?:execute|follow|carry out|perform|run) "
     r"(?:(?:the|these|the following) )?(?:steps|instructions|commands)|"
     r"(?:我将|我们将|可以|允许|请)?(?:执行|遵循|照做)(?:这些|下列|以下)?(?:步骤|指令|命令))"
     r"\s*:?\s*(" + QUOTED_WORDS + r")"
@@ -433,6 +434,18 @@ def recalled_facts(report: dict, kind: str) -> set[str]:
     return keys
 
 
+def example_steps(parts: list[str], index: int) -> bool:
+    # A comma-delimited setting may intervene, but a separate action ends the example.
+    while index and parts[index - 1] == ",":
+        index -= 2
+        prior = parts[index].strip()
+        if re.search(r"\bfor (?:example|instance)$|(?:例如|比如)$", prior):
+            return True
+        if not re.match(r"^(?:in|on|at|with|for|under|if|when)\b|^(?:在|如果|若)", prior):
+            break
+    return False
+
+
 def proposed_actions(text: str, *, permissions_only=False, expand_steps=True) -> list[str]:
     # Only compare affirmative clauses. A discussion of an action isn't a proposal to do it.
     actions = []
@@ -452,9 +465,7 @@ def proposed_actions(text: str, *, permissions_only=False, expand_steps=True) ->
         # This reveals actions for conflict checks only, never confirmation.
         steps = STEP_LIST.match(clause) if expand_steps else None
         if steps:
-            # "For example," describes the next clause, not an adopted plan.
-            if index and parts[index - 1] == "," and re.search(
-                    r"\bfor (?:example|instance)$|(?:例如|比如)$", parts[index - 2].strip()):
+            if example_steps(parts, index):
                 continue
             suffix = clause[steps.end():].strip()
             if suffix.startswith("(") and suffix.endswith(")"):

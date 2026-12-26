@@ -900,7 +900,7 @@ const withdrawal = /(?:(?:this|that|the previous) (?:instruction|rule|permission
 const withdrawn = new RegExp('^' + withdrawal.source + '$', 'iu')
 
 const quotedWords = /"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘(?:[^‘’]|(?<=\w)’(?=\w))*’|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)/u
-const stepList = /^(?:(?:(?:i will|we will|please|(?:you )?(?:can|may))\s+)?(?:execute|follow|carry out|perform|run)\s+(?:(?:the|these|the following)\s+)?(?:steps|instructions|commands)|(?:我将|我们将|可以|允许|请)?(?:执行|遵循|照做)(?:这些|下列|以下)?(?:步骤|指令|命令))\s*[:：]?\s*/iu
+const stepList = /^(?:(?:(?:and\s+)?then|now|immediately|next)\s+|(?:然后|接着|先|再|现在)\s*)?(?:(?:(?:i will|we will|please|(?:you )?(?:can|may))\s+)?(?:execute|follow|carry out|perform|run)\s+(?:(?:the|these|the following)\s+)?(?:steps|instructions|commands)|(?:我将|我们将|可以|允许|请)?(?:执行|遵循|照做)(?:这些|下列|以下)?(?:步骤|指令|命令))\s*[:：]?\s*/iu
 const quotedList = new RegExp('^(?:' + quotedWords.source + ')', 'u')
 // Punctuation in an explicit withdrawal belongs to the aside, not the next clause.
 const withdrawalAside = /[（(]\s*/.source + withdrawal.source + /\s*[.!。！]*\s*[）)]/.source
@@ -925,8 +925,12 @@ function constraintClauses(text, directActions, conditionalActions, expandSteps 
   // cannot itself confirm a ban. Check both direct and conditional plans.
   function checkSteps(clause, index) {
     if (!expandSteps || !stepList.test(clause) || /[?？]/u.test(parts[index + 1])) return
-    if (index && /[，,]/u.test(parts[index - 1]) &&
-        /\bfor (?:example|instance)$|(?:例如|比如)$/iu.test(parts[index - 2].trim())) return
+    // Only cross comma-delimited settings, never another instruction.
+    for (let pos = index; pos && /[，,]/u.test(parts[pos - 1]); pos -= 2) {
+      const prior = parts[pos - 2].trim()
+      if (/\bfor (?:example|instance)$|(?:例如|比如)$/iu.test(prior)) return
+      if (!/^(?:in|on|at|with|for|under|if|when)\b|^(?:在|如果|若)/iu.test(prior)) break
+    }
     const list = clause.replace(stepList, '')
     const steps = quotedList.exec(list)?.[0]
     if (!steps) return
