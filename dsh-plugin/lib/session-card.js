@@ -62,6 +62,7 @@ export function captureTaskBoundary(text, existing = false) {
   if (containsCredential(text) || text.length > 8192) return { kind:'unknown' }
   text = beforeReference(text) || text
   if (reportedText(text)) {
+    if (existing && naturalRows(text, { owner:true }).length) return { kind:'same' }
     // An explicitly quoted example is not a new instruction. Other mixed
     // messages may switch tasks; never leave the former scope active on a guess.
     const onlyQuotation = /^(?:(?:here is |here's )?(?:a |an )?(?:quote|quotation|example)\s*[:：]|(?:例如|举例|示例|引用)\s*[:：])/iu.test(text)
@@ -73,7 +74,7 @@ export function captureTaskBoundary(text, existing = false) {
   }
   const legacy = taskBoundary(text)
   if (legacy.kind === 'start' || resumesTask(text)) return legacy
-  const rows = naturalRows(text)
+  const rows = naturalRows(text, { owner:true })
   const explicit = rows.findLast(r => r.startsTask && r.status === 'stated')
   // A new instruction to edit the current work is not a different task.
   // Only an explicit task boundary is allowed to replace a known task.
@@ -98,15 +99,14 @@ export function readSessionCard(session, pins, scope) {
     const original = userText(event)
     if (!original || containsCredential(original)) continue
     const text = beforeReference(original) || original
-    if (reportedText(text)) continue
     if (!Array.isArray(event.data.content) || !event.data.content.every(b => b?.type === 'text' && typeof b.text === 'string')) continue
     if (scope) {
-      for (const row of naturalRows(text)) {
+      for (const row of naturalRows(text, { owner:true })) {
         if (event.seq === first && (row.line < firstLine || row.line === firstLine && row.clause < firstClause)) continue
         addNatural(facts, row, event.seq, session.id)
       }
     }
-    if (foldedCondition(text)) continue
+    if (reportedText(text) || foldedCondition(text)) continue
     for (const [index, entry] of text.split(/\r?\n/u).entries()) {
       if (event.seq === first && (index < firstLine || index === firstLine && firstClause > 0)) continue
       const line = entry.trim()

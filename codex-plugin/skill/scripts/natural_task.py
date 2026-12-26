@@ -44,14 +44,15 @@ EN_HEAD = re.compile(r"^(?:for reference|for instance|according to|here is|pleas
 ABBREV = re.compile(r"(?:\b(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|fig|no)|\b[A-Za-z]|(?:\b[A-Za-z]\.)+[A-Za-z])$", re.I)
 
 
-def segments(text):
+def segments(text, *, reference_stop=None):
     # An exception may follow a semicolon or a period. Preserve the original
     # separator and intervening text rather than detaching it from the rule.
     start, index = 0, 1
     for m in TERMINATOR.finditer(text):
         prefix = text[start:m.start()].rstrip()
         following = text[m.end():].lstrip()
-        if m.group() == "." and following and (ABBREV.search(prefix) or not (EN_HEAD.match(following) or SWITCH.match(following))):
+        if (m.group() == "." and m.start() != reference_stop and following
+                and (ABBREV.search(prefix) or not (EN_HEAD.match(following) or SWITCH.match(following)))):
             continue
         if LIMIT.match(prefix) and not ACCEPT.match(following) and re.match(r"^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)", following, re.I):
             continue
@@ -71,6 +72,63 @@ def segments(text):
 SWITCH = re.compile(r"^(?:(?:新任务|换个任务|切换任务|new task|switch (?:the )?tasks?)\s*[:：]\s*|(?:switch (?:the )?tasks? to|切换[到为](?:新)?任务)\s*(?:[:：]\s*|\s+))(\S[^\n]*)", re.I)
 REPORTED = re.compile(r"\b(?:said|says|told|writes|wrote|quoted?|quotation|instructed|replied|according to|for reference|for instance|suppose|hypothetical)\b|转述|引述|据称|文档写道|原话", re.I)
 
+OWNER_RETRACTION = re.compile(
+    r"(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) "
+    r"[a-z0-9][a-z0-9 ’'-]{0,90} (?:request|instruction|requirement)"
+    r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[^\W_]{1,60}(?:的)?(?:要求|请求|指示|指令)"
+    r"|[^\W_]{1,40}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
+    r"(?:[，,] *(?:别|不要|不用|不再)[^\W_]{1,40})?)[。.!！]?", re.I)
+QUALIFIED = re.compile(
+    r"\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|"
+    r"permission|approval|authorization|allow|permit|example|suppose|hypothetical)\b|"
+    r"如果|假如|假设|若|要是|除非|前提|条件|只有|仅当|一旦|等到|才(?:能|可以)|[之以][前后]|"
+    r"批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话", re.I)
+REFERENCE_INTRO = re.compile(
+    r"^(?:(?:the|a|an|this|that|my|our|last|earlier|previous|old)(?: [a-z][a-z0-9’'-]*){0,9} "
+    r"(?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*", re.I)
+QUOTE = re.compile(r'''["“”「」『』‘]|(?<![a-z0-9])['’]|['’](?![a-z0-9])''', re.I)
+QUOTE_END = {'"': '"', "'": "'", '“': '”', '‘': '’', '「': '」', '『': '』'}
+REFERENCE_END = re.compile(r"[ \t]*([.!。！;；，]|\r?\n)\s*")
+HISTORICAL = re.compile(
+    r"(?:(?:that|this|it) (?:was|describes?|described|applied to|referred to) "
+    r"[^.!?;:\r\n]*\b(?:old|earlier|prior|former|original|previous|last|past)\b[^.!?;:\r\n]*[.!]"
+    r"|(?:那|这)(?:只是|是|说的是|指的是)[^。！？；：\r\n]{0,40}"
+    r"(?:时|旧版|此前|先前|上一[版轮次]|前一[版轮次])[^。！？；：\r\n]{0,20}"
+    r"(?:做法|安排|方案|版本|记录|说法|要求)[。！])", re.I)
+
+
+def owner_retraction(text):
+    return OWNER_RETRACTION.fullmatch(text) and not (
+        MAYBE.search(text) or GRANT.search(text) or REPORTED.search(text) or QUALIFIED.search(text))
+
+
+def after_closed_reference(text):
+    # Admit just an independent, final owner retraction after a closed quote.
+    # An attribution without a matching quote never establishes this boundary.
+    intro = REFERENCE_INTRO.match(text)
+    if not intro or QUALIFIED.search(intro[0]) or MAYBE.search(intro[0]) or re.search(r"[<>\x00\x60]|~~~", text):
+        return None
+    opening = QUOTE.match(text, intro.end())
+    closing = opening and QUOTE.search(text, opening.end())
+    if not closing or closing[0] != QUOTE_END.get(opening[0]):
+        return None
+    end = REFERENCE_END.match(text, closing.end())
+    if not end:
+        return None
+    # A validated closed quotation supplies a sentence boundary even when
+    # the following historical note starts with "That" rather than "I".
+    index, sentence = list(segments(text, reference_stop=end.start(1)))[-1]
+    start = text.rfind(sentence)
+    if start < end.end() or not owner_retraction(text[start:]):
+        return None
+    description = text[end.end():start].strip()
+    if end[1] == "，" and not description:
+        return None
+    if description and (len(description) > 120 or not HISTORICAL.fullmatch(description) or QUOTE.search(description)
+                        or QUALIFIED.search(description) or REPORTED.search(description) or MAYBE.search(description)):
+        return None
+    return index, sentence
+
 
 def owned_scope(text):
     """Return (switch match, in-scope owner text, original sentence offset).
@@ -85,6 +143,9 @@ def owned_scope(text):
         first = text.splitlines()[0]
         direct = SWITCH.match(first)
         return (direct, "", 0) if direct and not MAYBE.search(first) else (None, "", 0)
+    if accepted := after_closed_reference(text):
+        index, sentence = accepted
+        return None, sentence, index - 1
     latest = None
     cursor, end = 0, len(text)
     for i, span in segments(text):
@@ -108,9 +169,10 @@ def owned_scope(text):
 
 
 
-def extract(text):
+def extract(text, *, owner=False):
     if opaque(text):
         return
+    retraction = owner and owner_retraction(text)
     for index, sentence in segments(text):
         if not 2 <= len(sentence) <= 240:
             continue
@@ -124,7 +186,7 @@ def extract(text):
             continue
         fmt = next(((op, m.groups()) for op, rx in FORMATS if (m := rx.fullmatch(shape))), None)
         uncertain = bool(MAYBE.search(shape))
-        if fmt or (uncertain and re.search(r"output format|(?:输出|导出|交付)格式", shape, re.I)):
+        if retraction or fmt or (uncertain and re.search(r"output format|(?:输出|导出|交付)格式", shape, re.I)):
             kind = "decision"
         else:
             kind = next((k for k, r in (("acceptance", ACCEPT), ("constraint", LIMIT), ("pending", PENDING),
@@ -134,7 +196,7 @@ def extract(text):
 
 
 def collect(state, text, turn, source_offset=0):
-    for index, kind, sentence, fmt, uncertain in extract(text):
+    for index, kind, sentence, fmt, uncertain in extract(text, owner=True):
         facts = state.setdefault("naturalFacts", [])
         ref = f"{turn}#{index + source_offset}"
         if any(f["source"] == ref for f in facts):

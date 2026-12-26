@@ -11,6 +11,18 @@ const ban = /(?:\b(?:do not|don't|must not|never|only after|only if|only use|mus
 const accept = /\b(?:the task is complete when|done when|(?:acceptance|success) criteri(?:a|on)|consider .{1,70} complete (?:when|only if)|only counts as (?:done|complete) (?:when|if))\b|才算(?:完成|通过)|验收(?:条件|标准)(?:是|为|[:：])|完成标准(?:是|为|[:：])/iu
 const pending = /^(?:(?:we|i) (?:still )?need\b|(?:we are |we're )?still (?:waiting for|missing)\b|still missing\b|to be (?:confirmed|determined)\b|还(?:缺|差|待|需(?:要)?确认)|尚(?:缺|待)|待(?:确认|决定|补充))/iu
 const decision = /^(?:we(?:'ve| have)? decided\b|i(?:'ve| have)? decided\b|let's (?:use|choose|go with)\b|(?:我们|我)(?:已)?决定|就(?:用|定)|决定(?:用|选择|采用))/iu
+const retraction = /^(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) [a-z0-9][a-z0-9 ’'-]{0,90} (?:request|instruction|requirement)|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[\p{L}\p{N}]{1,60}(?:的)?(?:要求|请求|指示|指令)|[\p{L}\p{N}]{1,40}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?(?:[，,] *(?:别|不要|不用|不再)[\p{L}\p{N}]{1,40})?)[。.!！]?$/iu
+const qualified = /\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|permission|approval|authorization|allow|permit|example|suppose|hypothetical)\b|如果|假如|假设|若|要是|除非|前提|条件|只有|仅当|一旦|等到|才(?:能|可以)|[之以][前后]|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话/iu
+const referenceIntro = /^(?:(?:the|a|an|this|that|my|our|last|earlier|previous|old)(?: [a-z][a-z0-9’'-]*){0,9} (?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*/iu
+const quote = /["“”「」『』‘]|(?<![a-z0-9])['’]|['’](?![a-z0-9])/iu
+const quoteEnd = new Map([['"','"'],["'","'"],['“','”'],['‘','’'],['「','」'],['『','』']])
+const referenceEnd = /^[ \t]*([.!。！;；，]|\r?\n)\s*/u
+const historical = /^(?:(?:that|this|it) (?:was|describes?|described|applied to|referred to) [^.!?;:\r\n]*\b(?:old|earlier|prior|former|original|previous|last|past)\b[^.!?;:\r\n]*[.!]|(?:那|这)(?:只是|是|说的是|指的是)[^。！？；：\r\n]{0,40}(?:时|旧版|此前|先前|上一[版轮次]|前一[版轮次])[^。！？；：\r\n]{0,20}(?:做法|安排|方案|版本|记录|说法|要求)[。！])$/iu
+
+const ownerRetraction = text => retraction.test(text) && !(
+  uncertain.test(text) || givenPermission.test(text) || reportedText(text) || qualified.test(text))
+const retractionFact = { kind:'decision', status:'stated' }
+
 const format = /^[a-z0-9][a-z0-9._+-]{0,31}$/iu
 const norm = s => s?.toLowerCase()
 function fmt(text) {
@@ -44,23 +56,29 @@ function classify(text) {
 
 // Do not split on decimals, commas, semicolons or a line break inside a
 // conditional. Unsupported continuations remain a single candidate, not a ban.
-export function naturalRows(text) {
-  if (!text || text.length > 8192 || reportedText(text)) return []
+export function naturalRows(text, { owner = false } = {}) {
+  if (!text || text.length > 8192) return []
+  if (reportedText(text)) {
+    const row = owner ? ownerRetractionAfterReference(text) : null
+    return row ? [row] : []
+  }
   if (foldedCondition(text)) {
     const parsed = classify(text)
     return [{ line:0, clause:0, text, ...(parsed ? { ...parsed, status:'candidate' } : {}) }]
   }
   const rows = []
+  const withdrawal = owner && ownerRetraction(text)
   for (const {line,clause,segment} of sourceSpans(text)) {
     const sentence = segment.trim().replace(/[。.!！?？;；]+$/u,'')
     if (!sentence) continue
-    const parsed = classify(sentence)
+    const parsed = withdrawal ? retractionFact : classify(sentence)
     rows.push({line,clause,text:sentence,...(parsed ?? {}), ...(/[?？]$/u.test(segment.trim()) && parsed ? {status:'candidate'} : {})})
   }
   return rows
 }
 
-function* sourceSpans(text) {
+function* sourceSpans(text, referenceStop = -1) {
+  let lineStart = 0
   for (const [line,raw] of text.split(/\r?\n/u).entries()) {
     const segments = []
     let start = 0
@@ -74,7 +92,7 @@ function* sourceSpans(text) {
       const head = /^(?:for reference|for instance|according to|here is|please|help|i|we|our|the|it|new|switch|only|before|after|until|unless|once|when|if|never|do|don't|must|change|use|withdraw|remove|cancel|still|acceptance)\b/iu
       const abbrev = /(?:\b(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|fig|no)|\b[a-z]|(?:\b[a-z]\.)+[a-z])$/iu
       const attached = ban.test(prefix) && !accept.test(next) && /^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)/iu.test(next)
-      if (attached || qualifier.test(next) || match[0] === '.' && next && (abbrev.test(prefix) || !(head.test(next) || switchGoal.test(next)))) continue
+      if (attached || qualifier.test(next) || match[0] === '.' && lineStart + match.index !== referenceStop && next && (abbrev.test(prefix) || !(head.test(next) || switchGoal.test(next)))) continue
       segments.push(raw.slice(start, end))
       start = end
     }
@@ -82,6 +100,7 @@ function* sourceSpans(text) {
     for (const [clause,segment] of segments.entries()) {
       yield {line,clause,segment}
     }
+    lineStart += raw.length + (text[lineStart + raw.length] === '\r' ? 2 : 1)
   }
 }
 
@@ -98,6 +117,32 @@ export function beforeReference(text) {
     if (switchGoal.test(segment.trim()) && !uncertain.test(segment)) switched = true
   }
   return ''
+}
+
+function ownerRetractionAfterReference(text) {
+  // Only the final owner retraction can be recovered. Keep its positions in
+  // the original message and keep the attributed material out of the card.
+  if (/[<>\x00\x60]|~~~/u.test(text)) return null
+  const intro = referenceIntro.exec(text)
+  if (!intro || qualified.test(intro[0]) || uncertain.test(intro[0])) return null
+  const afterIntro = text.slice(intro[0].length)
+  const opening = quote.exec(afterIntro)
+  if (!opening || opening.index !== 0) return null
+  const closing = quote.exec(afterIntro.slice(1))
+  if (!closing || closing[0] !== quoteEnd.get(opening[0])) return null
+  const afterQuote = intro[0].length + closing.index + 2
+  const end = referenceEnd.exec(text.slice(afterQuote))
+  if (!end) return null
+  const afterReference = afterQuote + end[0].length
+  const referenceStop = afterQuote + end[0].indexOf(end[1])
+  const {line,clause,segment} = Array.from(sourceSpans(text, referenceStop)).at(-1)
+  const start = text.lastIndexOf(segment.trimStart())
+  if (start < afterReference || !ownerRetraction(text.slice(start))) return null
+  const description = text.slice(afterReference,start).trim()
+  if (end[1] === '，' && !description) return null
+  if (description && (description.length > 120 || !historical.test(description) || quote.test(description) || qualified.test(description) ||
+      reportedText(description) || uncertain.test(description))) return null
+  return { line, clause, text:segment.trim().replace(/[。.!！]+$/u,''), ...retractionFact }
 }
 
 // Only match a replacement when the owner names the active value. An unmatched
