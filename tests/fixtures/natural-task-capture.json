@@ -1978,6 +1978,126 @@
         "不要发送简报",
         "制作地图"
       ]
+    },
+    {
+      "name": "direct-decision-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "我决定让封面写着交付日期。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我决定让封面写着交付日期",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "direct-pending-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "还缺一张写着交付日期的封面。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "text": "还缺一张写着交付日期的封面",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "direct-acceptance-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "验收标准是封面写着交付日期。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "acceptance",
+          "text": "验收标准是封面写着交付日期",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "indirect-prohibition-with-acceptance-and-exception",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "不要发送简报，验收标准是目录完整。旧清单写着“加封面”。补充一个例外：简报可以发给本组同事。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "unquoted-report-after-neutral-prefix",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "今天下雨。工作日志写着不要发送简报。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "制作地图"
+      ]
+    },
+    {
+      "name": "unquoted-report-with-decision-in-body",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "项目记录写着我决定重新绘制地图。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "我决定重新绘制地图",
+        "制作地图"
+      ]
     }
   ]
 }

@@ -7,12 +7,12 @@ const attributedQuote = /(?:写着|写道|记载|说道)\s*[:：]?\s*['‘“"�
 export const prohibition = /^(?:不要|不得|禁止|严禁|不能|切勿|不许|务必不要|不(?:改|碰|部署|上传|联网|发布|操作|打开|创建)|never\b|do not\b|don't\b|must not\b)/iu
 export function reportedText(text) {
   if (marker.test(text) || attributedQuote.test(text)) return true
-  if (!referenceIntro.test(text)) return false
-  if (!prohibition.test(text) && !goal.test(text)) return true
-  // A direct instruction can describe desired wording. Check later clauses separately.
+  if (!/(?:写着|写道|记载|说道)/u.test(text)) return false
+  // Check each clause. Only the introduction can establish that a direct
+  // instruction describes desired wording, never a command inside the report.
   for (const {segment} of sourceSpans(text)) {
-    const span = segment.trimStart()
-    if (referenceIntro.test(span) && !prohibition.test(span) && !goal.test(span)) return true
+    const intro = referenceIntro.exec(segment.trimStart())?.[0]
+    if (intro && !prohibition.test(intro) && !classify(intro)) return true
   }
   return false
 }
@@ -141,7 +141,7 @@ export function beforeReference(text) {
       if (prefix && referenceIntro.test(segment.trimStart()) && attributedQuote.test(text.slice(start))) {
         const rows = naturalRows(prefix)
         // Never detach a prohibition from a possible exception after a quotation.
-        if (rows.some(row => row.kind === 'constraint')) {
+        if (ban.test(prefix) || rows.some(row => prohibition.test(row.text))) {
           const reference = text.slice(start).trimStart()
           const end = closedReferenceEnd(reference)
           if (!end || !/^[\s.!。！]*$/u.test(reference.slice(end))) return ''

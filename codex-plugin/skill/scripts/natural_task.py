@@ -176,9 +176,9 @@ def owned_scope(text):
         pos = text.find(span, cursor)
         cursor = pos + len(span)
         m = SWITCH.match(span)
-        # A goal or restriction can describe wording to put on a document.
+        # Any owner fact can describe wording to put on a document.
         intro = REFERENCE_INTRO.match(span)
-        direct = LIMIT.match(span) or GOAL.match(span)
+        direct = intro and any(rule.match(span) for rule in (LIMIT, GOAL, DECISION, PENDING, ACCEPT))
         attributed = intro and (not direct or QUOTE.match(text[pos + intro.end():].lstrip()))
         if OPAQUE.search(span) or REPORTED.search(span) or attributed:
             # The first attributed span starts a non-owner suffix. A genuine
