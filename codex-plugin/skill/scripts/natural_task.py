@@ -277,6 +277,9 @@ def after_closed_reference(text, closing):
     return rows
 
 
+# A goal label can also mark a boundary inside an unfinished reference.
+# It cannot, by itself, authorize a switch or supply a new goal.
+GOAL_LABEL = re.compile(r"^(?:目标|本轮目标|任务目标|goal|objective)\s*[:：]\s*\S", re.I)
 UNCERTAIN_SWITCH = object()
 
 
@@ -319,7 +322,7 @@ def owned_scope(text):
                 # Neither replay the old scope nor archive it on this evidence.
                 for line in reference.splitlines()[1:]:
                     for _, clause in segments(line):
-                        boundary = SWITCH.match(clause)
+                        boundary = SWITCH.match(clause) or GOAL_LABEL.match(clause)
                         if boundary and not MAYBE.search(clause):
                             return UNCERTAIN_SWITCH, []
             if quoted:

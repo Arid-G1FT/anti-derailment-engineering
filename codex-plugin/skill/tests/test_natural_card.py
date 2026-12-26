@@ -83,6 +83,11 @@ class SpontaneousCard(unittest.TestCase):
             "旧清单写着加封面。\n新任务：整理目录。",
             "旧清单写着加封面。\n先暂停。新任务：整理目录。",
             "旧清单写着“加封面\n新任务：整理目录。",
+            "旧清单写着“加封面\n目标：整理目录。",
+            "旧清单写着“加封面\n先暂停；目标：整理目录。",
+            "旧清单写着“加封面\n本轮目标：整理目录。",
+            'The old notebook says "Use a cover page.\nGoal: Draft a different note.',
+            'The old notebook says "Use a cover page.\nObjective: Draft a different note.',
             'The old notebook says "Use a cover page.\nNew task: Draft a different note.',
         ]):
             name = f"multiline-switch-{i}"
@@ -97,6 +102,15 @@ class SpontaneousCard(unittest.TestCase):
             self.assertNotIn("Draft a different note", card)
             self.event(name, "UserPromptSubmit", turn_id="fresh", prompt="New task: Prepare a fresh summary.")
             self.assertIn("fresh summary", self.event(name, "UserPromptSubmit", prompt="guard card"))
+
+    def test_shared_examples_closed_quote_is_not_a_scope_change(self):
+        name = "historical-goal"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="initial", prompt="Please prepare the inventory.")
+        self.event(name, "UserPromptSubmit", turn_id="history", prompt="旧清单写着“加封面\n目标：整理目录。”")
+        card = self.event(name, "UserPromptSubmit", prompt="guard card")
+        self.assertIn("inventory", card)
+        self.assertNotIn("整理目录", card)
 
     def test_shared_examples_uncertain_reference_preserves_prior_task_for_confirmation(self):
         name = "unconfirmed"
