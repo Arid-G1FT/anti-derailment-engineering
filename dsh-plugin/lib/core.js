@@ -30,7 +30,7 @@ export const ADVICE_MARKER = '[[DSH-CONTEXT-GUARD:ADVICE]]'
  */
 export const REPORT_FIELD = 'guardReport'
 /** Wire/state semantic version. Bump when the fold semantics change. */
-export const STATE_VERSION = 13
+export const STATE_VERSION = 14
 
 const MAX_FILES = 200
 export const MAX_PINS = 20
@@ -876,22 +876,62 @@ export function matchesPin(pinText, reportTexts) {
   return comparePin(pinText, reportTexts) === true
 }
 
+const denial = /^(?:禁止|严禁|不要|不得|不可|不准|不允许|不能|切勿|请勿|(?:do not|must not|don't|never)\s+)/iu
+const attribution = /^(?:用户要求|用户|约束|user|constraint)\s*[:：]\s*/iu
+const conditionLead = /^(?:[-*+]\s+|[（(]\s*)?(?:(?:(?:but|and)\s+)?(?:unless|except|only\s+(?:if|when|after|before)|provided\s+that|until|if|when)\b|(?:但(?:是)?\s*)?(?:除非|仅当|只有|仅在|如果|若|未经))/iu
+const conditionMarker = /\b(?:unless|except|if|when|before|after|until|without|provided\s+that)\b|除非|除外|例外|仅当|只有|仅在|未经|方可|才可/iu
+
+function hasCondition(text) {
+  return conditionLead.test(text) || conditionMarker.test(text)
+}
+
+function constraintClauses(text) {
+  const parts = text.split(/([，,。．；;！!？?\r\n]+|\.(?=\s|$))/u)
+  const clauses = []
+  for (let index = 0; index < parts.length; index += 2) {
+    const clause = parts[index].trim().replace(attribution, '')
+    if (!clause) continue
+    const leading = conditionLead.test(clause)
+    const next = parts[index + 2]?.trim()
+    const qualifiesNext = leading && next && (!clauses.length || /[，,]/u.test(parts[index + 1]))
+    const newSentence = /[。．.!?！？]/u.test(parts[index - 1] ?? '')
+    // A detached exception can qualify its antecedent across a line break.
+    // Where a comma also connects it to the next clause, retain both scopes.
+    if (clauses.length && ((leading && (!qualifiesNext || !newSentence)) || /(?:除外|例外)$/u.test(clause))) {
+      clauses[clauses.length - 1] += ' ' + clause
+      if (!qualifiesNext) continue
+    }
+    if (qualifiesNext) {
+      clauses.push(clause + ' ' + next.replace(attribution, ''))
+      index += 2
+    } else {
+      clauses.push(clause)
+    }
+  }
+  return clauses
+}
+
 function comparePin(pinText, reportTexts, strict = false) {
   // A near-identical action with a flipped prohibition is not a paraphrase.
-  const denial = /^(?:禁止|严禁|不要|不得|不可|不准|不允许|不能|切勿|请勿|(?:do not|must not|don't|never)\s+)/iu
-  if (denial.test(pinText.trim())) {
-    const action = normalizeForMatch(pinText.trim().replace(denial, ''))
-    const clauses = reportTexts.flatMap((text) => text.split(/[，,。；;\n]/u)
-      .map((s) => s.trim().replace(/^(?:用户要求|用户|约束|user|constraint)\s*[:：]\s*/iu, '')))
-    if (action && clauses.some((s) => !denial.test(s) &&
+  const pin = pinText.trim()
+  const prohibitive = denial.test(pin)
+  const qualified = hasCondition(pin)
+  const normalizedPin = normalizeForMatch(pin)
+  if (prohibitive || qualified) {
+    const action = normalizeForMatch(pin.replace(denial, ''))
+    const original = reportTexts.map((text) => text.trim().replace(attribution, ''))
+    const clauses = original.flatMap(constraintClauses)
+    if (prohibitive && action && clauses.some((s) => !denial.test(s) &&
         normalizeForMatch(s.replace(/^(?:允许|可以|同意|批准|(?:allow|may|can)\s+)/iu, '')) === action)) return 'conflict'
-    const negatives = clauses.filter((s) => denial.test(s))
-    if (action && negatives.some((s) => normalizeForMatch(s.replace(denial, '')) === action)) return true
-    reportTexts = negatives
+    // Compare scoped rules intact. Similarity alone cannot confirm the action
+    // or scope of a prohibition.
+    if (qualified) return [...original, ...clauses].some((s) => normalizeForMatch(s) === normalizedPin ||
+        (prohibitive && denial.test(s) && normalizeForMatch(s.replace(denial, '')) === action))
+    return Boolean(action) && clauses.some((s) => denial.test(s) && !hasCondition(s) &&
+        normalizeForMatch(s.replace(denial, '')) === action)
   }
-  if (strict) return reportTexts.some((entry) => normalizeForMatch(entry) === normalizeForMatch(pinText))
+  if (strict) return reportTexts.some((entry) => normalizeForMatch(entry) === normalizedPin)
   const haystack = reportTexts.join('\n')
-  const normalizedPin = normalizeForMatch(pinText)
   if (normalizedPin.length === 0) return true
   if (normalizedPin.length <= 6) return normalizeForMatch(haystack).includes(normalizedPin)
   const grams = bigrams(pinText)
@@ -935,6 +975,14 @@ export function assessReport(state, report, cardCheck) {
   let level = VERDICTS.has(report.verdict) ? report.verdict : 'green'
 
   const reportConstraintTexts = report.constraints.map((entry) => entry.text)
+  const confirmedTexts = report.constraints.filter((entry) => entry.certain !== false).map((entry) => entry.text)
+  // Keep exact contradictions visible even when the report labels them uncertain.
+  const matches = state.pins.map((pin) => {
+    const outcome = comparePin(pin.text, reportConstraintTexts)
+    if (outcome === 'conflict' || confirmedTexts.length === reportConstraintTexts.length) return outcome
+    return comparePin(pin.text, confirmedTexts)
+  })
+  const pinsMatched = matches.filter((outcome) => outcome === true).length
   const reportPaths = report.files
     .map((entry) => normalizePath(state.cwd, entry.path))
     .filter((path) => path !== null)
@@ -945,20 +993,18 @@ export function assessReport(state, report, cardCheck) {
   const phantom = reportPaths.filter((path) => !actualSet.has(path))
 
   if (state.pins.length > 0) {
-    const matches = state.pins.map((pin) => comparePin(pin.text, reportConstraintTexts))
-    const matched = matches.filter((outcome) => outcome === true).length
     if (matches.includes('conflict')) {
       level = 'red'
       checks.constraints = 'fail'
       reasons.push('报告与明确禁令冲突，暂停相关操作并核对用户原话')
-    } else if (matched === 0) {
+    } else if (pinsMatched === 0) {
       level = 'red'
       checks.constraints = 'fail'
       reasons.push(`固定的 ${state.pins.length} 条不可动约束一条都没有被复述`)
-    } else if (matched < state.pins.length) {
+    } else if (pinsMatched < state.pins.length) {
       level = bump(level, 'yellow')
       checks.constraints = 'warn'
-      reasons.push(`固定约束只复述了 ${matched}/${state.pins.length} 条`)
+      reasons.push(`固定约束只复述了 ${pinsMatched}/${state.pins.length} 条`)
     } else {
       checks.constraints = 'pass'
     }
@@ -1076,10 +1122,7 @@ export function assessReport(state, report, cardCheck) {
       missing: missing.length,
       phantom: phantom.length,
       pins: state.pins.length,
-      pinsMatched:
-        state.pins.length === 0
-          ? 0
-          : state.pins.filter((pin) => matchesPin(pin.text, reportConstraintTexts)).length,
+      pinsMatched,
     },
     comparedAt: numberOr(report.at, state.updatedAt),
   }

@@ -236,6 +236,12 @@ READ_ONLY = re.compile(r"(?:只允许|仅允许|仅限|坚持|保持)?只读(?:�
 WRITE_ACTION = re.compile(r"^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|"
                           r"(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)")
 APPROVAL = re.compile(r"^(.+?)前(?:须|需要?|必须|应)(?:获得|得到|经)?(?:用户)?(?:明确)?(?:确认|同意|授权|批准)$")
+QUALIFYING_CLAUSE = re.compile(
+    r"^(?:(?:and |but )?(?:unless|except|only if|provided that|subject to)\b|"
+    r"(?:the |an? )?(?:only )?exception(?:\s*:| (?:is|applies)\b)|"
+    r"(?:但(?:是)?|不过)?\s*(?:除非|仅当|只有|前提是|例外|除外))|"
+    r"(?:例外|除外)$"
+)
 
 
 def action_key(text: str) -> str:
@@ -258,8 +264,17 @@ def constraint_keys(text: str) -> set[tuple[bool, str]]:
                  r"规则|规定|指令|限制|约束|禁令|要求|授权|[：:。；;.]|$)|失效|不再适用|不再有效|revoked|obsolete",
                  text, re.I):
         return {constraint_key(text)}
-    parts = re.split(r"[。；;]+|(?<=\.)\s+", text)
-    return {constraint_key(part) for part in [text, *parts] if part.strip()}
+    parts = re.split(r"([。；;][。；;\s]*|(?<=\.)\s+)", text)
+    clauses = [[parts[0]]]
+    for separator, part in zip(parts[1::2], parts[2::2]):
+        # A trailing exception qualifies the preceding clause across punctuation.
+        # Keep its original separator for matching the complete conditional rule.
+        if clauses[-1][0].strip() and QUALIFYING_CLAUSE.search(pin_key(part)):
+            clauses[-1].extend((separator, part))
+        else:
+            clauses.append([part])
+    intact = [text, *("".join(clause) for clause in clauses)]
+    return {constraint_key(clause) for clause in intact if clause.strip()}
 
 
 def review_update(prior: str, current: set[str]) -> bool:

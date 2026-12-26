@@ -17,7 +17,7 @@ import recovery
 import runtime_status
 from guard import FILE_LIST_LABEL, git_changed_files, normalize_path, recall_counts, run_git
 
-POLICY_VERSION = 6
+POLICY_VERSION = 7
 DB_TIMEOUT = 0.25
 PIN_KINDS = ("constraint", "critical", "objective", "progress", "decision")
 TASK_FACT_KINDS = ("objective", "progress", "decision")

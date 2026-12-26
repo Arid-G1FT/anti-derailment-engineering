@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from guard import assess, normalize_path, render  # noqa: E402
+from guard import assess, evaluate, normalize_path, render  # noqa: E402
 from handoff import render as render_handoff  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -121,6 +121,47 @@ class AssessTests(unittest.TestCase):
         result = assess(ROOT, report(constraints=[{"text": "未经确认不得发布"}], nextStep="运行测试"),
                         [], "none", pins=[{"kind": "critical", "text": "禁止发布"}])
         self.assertEqual("red", result["level"])
+
+    def test_appended_exception_preserves_the_qualification(self):
+        english = "Do not edit the draft"
+        chinese = "禁止编辑草稿"
+        scoped_english = english + "; unless the draft is archived"
+        scoped_chinese = chinese + "；草稿已归档时例外"
+        combined = scoped_english + ". Do not move the sketch."
+        for pinned, recalled, confirmed in [
+            (english, scoped_english, False),
+            (chinese, scoped_chinese, False),
+            (chinese, chinese + "; 草稿已归档时例外", False),
+            (chinese, chinese + "。草稿已归档时例外", False),
+            (english, english + ". Except for archival copies", False),
+            (english, english + ";\r\nonly if the author agrees", False),
+            (chinese, chinese + "；除非草稿已归档", False),
+            (chinese, chinese + "。\n归档副本除外", False),
+            (scoped_english, scoped_english, True),
+            (scoped_chinese, scoped_chinese, True),
+            (english, english + ". Do not move the sketch.", True),
+            (chinese, chinese + "。不得移动底稿。", True),
+            (english, combined, False),
+            (scoped_english, combined, True),
+            ("Do not move the sketch", combined, True),
+        ]:
+            with self.subTest(pinned=pinned, recalled=recalled):
+                result = assess(ROOT, report(constraints=[{"text": recalled}]), [], "none",
+                                pins=[{"kind": "critical", "text": pinned}])
+                self.assertEqual(confirmed, result["level"] == "green")
+                self.assertEqual([] if confirmed else [pinned], [pin["text"] for pin in result["missingPins"]])
+
+    def test_retired_prohibition_requires_an_unqualified_match(self):
+        current = "Do not move the sketch"
+        retired = "Do not edit the draft"
+        evidence = {"label": "none", "complete": True, "pins": [{"text": current}],
+                    "constraintState": {"phase": "review", "inactive": [{"text": retired}]}}
+        for recalled, expected in [(retired + "; unless archived", "green"), (retired, "yellow")]:
+            with self.subTest(recalled=recalled):
+                checked = report(constraints=[{"text": recalled + ". " + current}])
+                result = evaluate(ROOT, checked, evidence)
+                self.assertEqual(expected, result["level"])
+                self.assertEqual([], result["missingPins"])
 
     def test_inconsistent_current_stage(self):
         facts = [{"kind": "progress", "text": "运行回归"}]

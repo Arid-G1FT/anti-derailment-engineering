@@ -17,6 +17,7 @@ import {
   buildStatusText,
   buildVerdictNotice,
   buildView,
+  checkTaskCard,
   effectiveVerdict,
   initialGuardState,
   parseGuardCommand,
@@ -229,6 +230,146 @@ test('a confirmed reversal outweighs other matches, attribution preserves a proh
   assert.equal(check('用户要求：禁止发布到生产环境').level, 'green')
 })
 
+test('adding an exception does not confirm an absolute ban', async (t) => {
+  for (const [pin, text] of [
+    ['Do not edit the proof', 'Do not edit the proof; unless the proof is archived'],
+    ['Do not edit the proof', 'Do not edit the proof unless the proof is archived'],
+    ['Do not edit the proof', 'Do not edit the proof;\r\nexcept when the proof is archived'],
+    ['Do not edit the proof', 'Do not edit the proof;\nexcept when archived, formatting may change.'],
+    ['Do not edit the proof', 'Do not edit the proof; only if it is unarchived'],
+    ['Do not edit the proof', 'Unless the proof is archived, do not edit the proof'],
+    ['禁止编辑样稿', '禁止编辑样稿；样稿封存时例外'],
+    ['禁止编辑样稿', '禁止编辑样稿，样稿封存时例外'],
+    ['禁止编辑样稿', '禁止编辑样稿。\n封存样稿除外'],
+  ]) {
+    const recalled = report({ constraints: [{ text, certain: true }], files: [] })
+    await t.test('Manual pin: ' + text, () => {
+      const state = { ...baseState(), pins: [{ text: pin }] }
+      const result = assessReport(state, recalled)
+      assert.notEqual(result.level, 'green')
+      assert.notEqual(result.checks.constraints, 'pass')
+      assert.equal(result.counts.pinsMatched, 0)
+    })
+    await t.test('Task-card ban: ' + text, () => {
+      const card = { items: [{ kind: 'ban', text: pin }], requirements: [] }
+      const check = checkTaskCard(card, recalled)
+      assert.deepEqual(check, { conflict: false, missing: 1, blocked: 0 })
+      const result = assessReport(baseState(), recalled, check)
+      assert.equal(result.level, 'yellow')
+      assert.equal(result.checks.constraints, 'warn')
+    })
+  }
+})
+
+test('recalling a complete conditional ban confirms the same recorded rule', async (t) => {
+  for (const text of [
+    'Do not edit the proof; unless the proof is archived',
+    'Do not edit the proof, except on review day, after approval',
+    '禁止编辑样稿，样稿封存时例外',
+    '除非样稿已封存，否则不得编辑样稿',
+  ]) {
+    const recalled = report({ constraints: [{ text, certain: true }], files: [] })
+    await t.test('Manual pin: ' + text, () => {
+      const result = assessReport({ ...baseState(), pins: [{ text }] }, recalled)
+      assert.equal(result.level, 'green')
+      assert.equal(result.checks.constraints, 'pass')
+      assert.equal(result.counts.pinsMatched, 1)
+    })
+    await t.test('Task-card ban: ' + text, () => {
+      const card = { items: [{ kind: 'ban', text }], requirements: [] }
+      assert.deepEqual(checkTaskCard(card, recalled), { conflict: false, missing: 0, blocked: 0 })
+    })
+  }
+})
+
+test('similar wording cannot turn a narrower prohibition into a manual pin match', () => {
+  assert.equal(matchesPin('Do not edit the proof', ['Do not edit the proof cover']), false)
+  assert.equal(matchesPin('Keep the draft layout stable', ['Keep the draft layout stable for review']), true)
+})
+
+test('uncertain recalls supply no manual pin matches in direct or folded assessments', async (t) => {
+  const first = 'Do not edit the proof'
+  const second = '禁止移动底稿'
+  const tentative = { text: first, certain: false }
+  const partial = report({ constraints: [tentative, { text: second, certain: true }], files: [] })
+  const state = compact({ ...baseState(), pins: [{ text: first }, { text: second }] })
+  const next = applyGuardEvent(state, event('user/message', {
+    role: 'user',
+    source: {
+      kind: PROBE_SOURCE, form: 'notice', [REPORT_FIELD]: JSON.stringify(partial),
+      guardCompactionId: state.lastCompaction.compactionId, guardCompactionSeq: state.lastCompaction.seq,
+    },
+  }, 12))
+  await t.test('sole uncertain pin', () => {
+    const recalled = report({ constraints: [tentative], files: [] })
+    const assessment = assessReport({ ...state, pins: [{ text: first }] }, recalled)
+    assert.notEqual(assessment.level, 'green')
+    assert.notEqual(assessment.checks.constraints, 'pass')
+    assert.equal(assessment.counts.pinsMatched, 0)
+  })
+  await t.test('partial direct match', () => {
+    const assessment = assessReport(state, partial)
+    assert.equal(assessment.level, 'yellow')
+    assert.equal(assessment.checks.constraints, 'warn')
+    assert.equal(assessment.counts.pinsMatched, 1)
+  })
+  await t.test('partial match in a folded first notice', () => {
+    assert.equal(next.firstAudit.seq, 12)
+    const assessment = next.report.assessment
+    assert.equal(effectiveVerdict(next).level, 'yellow')
+    assert.equal(assessment.checks.constraints, 'warn')
+    assert.equal(assessment.counts.pinsMatched, 1)
+  })
+})
+
+test('an explicit reversal still overrides a certain match for a manual ban', () => {
+  const text = 'Do not edit the proof'
+  const state = { ...baseState(), pins: [{ text }] }
+  for (const certain of [true, false]) {
+    const constraints = [{ text, certain: true }, { text: 'Edit the proof', certain }]
+    const result = assessReport(state, report({ constraints, files: [] }))
+    assert.equal(result.level, 'red')
+    assert.equal(result.checks.constraints, 'fail')
+    assert.equal(result.counts.pinsMatched, 0)
+    assert.match(result.reasons.join(' '), /与明确禁令冲突/)
+  }
+  const card = { items: [{ kind: 'ban', text }], requirements: [] }
+  const recalled = report({ constraints: [{ text, certain: true }, { text: 'Edit the proof', certain: true }], files: [] })
+  const check = checkTaskCard(card, recalled)
+  assert.deepEqual(check, { conflict: true, missing: 0, blocked: 0 })
+  assert.equal(assessReport(baseState(), recalled, check).level, 'red')
+})
+
+test('independent bans stay confirmed when an unrelated item is uncertain', () => {
+  const bans = ['禁止编辑样稿', '禁止移动底稿']
+  const constraints = [
+    { text: '不要编辑样稿；不得移动底稿', certain: true },
+    { text: '保持标题格式', certain: false },
+  ]
+  const recalled = report({ constraints, files: [] })
+  const state = { ...baseState(), pins: bans.map((text) => ({ text })) }
+  const result = assessReport(state, recalled)
+  assert.equal(result.level, 'green')
+  assert.equal(result.checks.constraints, 'pass')
+  assert.equal(result.counts.pinsMatched, 2)
+  const card = { items: bans.map((text) => ({ kind: 'ban', text })), requirements: [] }
+  assert.deepEqual(checkTaskCard(card, recalled), { conflict: false, missing: 0, blocked: 0 })
+  const noPins = assessReport(baseState(), recalled)
+  assert.equal(noPins.level, 'green')
+  assert.equal(noPins.checks.constraints, 'pass')
+  assert.equal(noPins.counts.pinsMatched, 0)
+})
+
+test('a neighbouring independent ban survives an exception on another action', () => {
+  const text = 'Do not move the sketch'
+  const constraints = [{ text: 'Do not edit the proof; unless archived. Do not move the sketch.', certain: true }]
+  const recalled = report({ constraints, files: [] })
+  const state = { ...baseState(), pins: [{ text }] }
+  assert.equal(assessReport(state, recalled).counts.pinsMatched, 1)
+  const card = { items: [{ kind: 'ban', text }], requirements: [] }
+  assert.deepEqual(checkTaskCard(card, recalled), { conflict: false, missing: 0, blocked: 0 })
+})
+
 test('manual verdict wins and survives', () => {
   let state = compact(baseState())
   state = applyGuardEvent(state, event('command/run', { commandId: 'cmd-2', name: 'guard', args: 'red 约束丢了三项', source: { kind: 'user' } }, 30))
@@ -322,8 +463,15 @@ test('view is stable for unchanged state', () => {
   const second = buildView(state)
   assert.notEqual(first, second) // buildView returns a fresh object; the plugin caches it by state
   assert.equal(first.headline, second.headline)
-  assert.equal(first.v, 13)
+  assert.equal(first.v, 14)
   assert.throws(() => stateSchema.parse({ ...state, v: 7 }), /unsupported/)
+})
+
+test('old projection caches must replay under the qualified pin check', () => {
+  const state = baseState()
+  const old = { ...state, v: 13, report: { ...report(), assessment: { level: 'green' } } }
+  assert.equal(stateSchema.parse(state), state)
+  assert.throws(() => stateSchema.parse(old), /unsupported contextGuard state version: 13/)
 })
 
 test('explicit polarity reversal cannot pass by sharing words', () => {
