@@ -277,6 +277,9 @@ def after_closed_reference(text, closing):
     return rows
 
 
+UNCERTAIN_SWITCH = object()
+
+
 def owned_scope(text):
     """Return the latest explicit switch and (owner text, original sentence offset) pairs.
 
@@ -313,12 +316,12 @@ def owned_scope(text):
             closing = reference_closing_quote(reference) if quoted else None
             if not latest and intro and not closing:
                 # A new task on a later line could be the user's own switch.
-                # Retire stale goals, but do not import an ambiguous objective.
+                # Neither replay the old scope nor archive it on this evidence.
                 for line in reference.splitlines()[1:]:
                     for _, clause in segments(line):
                         boundary = SWITCH.match(clause)
                         if boundary and not MAYBE.search(clause):
-                            return boundary, []
+                            return UNCERTAIN_SWITCH, []
             if quoted:
                 tail = reference[closing.end():].lstrip(" \r\n\t.!。！;；，").rstrip() if closing else ""
                 recovered = after_closed_reference(reference, closing) if tail else []

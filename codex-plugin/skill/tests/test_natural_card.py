@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import codex_hook
@@ -96,6 +97,41 @@ class SpontaneousCard(unittest.TestCase):
             self.assertNotIn("Draft a different note", card)
             self.event(name, "UserPromptSubmit", turn_id="fresh", prompt="New task: Prepare a fresh summary.")
             self.assertIn("fresh summary", self.event(name, "UserPromptSubmit", prompt="guard card"))
+
+    def test_shared_examples_uncertain_reference_preserves_prior_task_for_confirmation(self):
+        name = "unconfirmed"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="initial", prompt="New task: Draft the release note.")
+        self.event(name, "UserPromptSubmit", turn_id="ban", prompt="Do not send the brief.")
+        before = session_state.load(name, self.root, self.store)
+        ref = 'The old notebook says "Use a cover page.\nNew task: Draft a different note.'
+        notice = self.event(name, "UserPromptSubmit", turn_id="unclear", prompt=ref)
+        self.assertIn("继续原任务", notice)
+        suspended = session_state.load(name, self.root, self.store)
+        for key in ("naturalFacts", "contextHints", "taskRequests", "pins", "archivedAudits"):
+            self.assertEqual(before.get(key), suspended.get(key), key)
+        for q in ["guard card", "guard pack", "guard find brief", "guard check"]:
+            card = self.event(name, "UserPromptSubmit", prompt=q)
+            self.assertNotIn("release note", card)
+            self.assertNotIn("send the brief", card)
+        self.event(name, "UserPromptSubmit", turn_id="extra", prompt="Please prepare a different note.")
+        with patch.object(codex_hook.context_card, "branch", return_value="different"):
+            self.event(name, "UserPromptSubmit", turn_id="other", prompt="resume previous task")
+        self.assertNotIn("release note", self.event(name, "UserPromptSubmit", prompt="guard card"))
+        self.event(name, "UserPromptSubmit", turn_id="resume", prompt="继续原任务")
+        self.event(name, "UserPromptSubmit", turn_id="unclear", prompt=ref)
+        card = self.event(name, "UserPromptSubmit", prompt="guard card")
+        self.assertIn("release note", card)
+        self.assertIn("Do not send the brief", card)
+        self.assertNotIn("different note", card)
+        self.event(name, "UserPromptSubmit", turn_id="second", prompt=ref)
+        self.event(name, "UserPromptSubmit", turn_id="resume", prompt="继续原任务")
+        self.assertNotIn("release note", self.event(name, "UserPromptSubmit", prompt="guard card"))
+        self.event(name, "UserPromptSubmit", turn_id="switch", prompt="New task: Draft a postcard.")
+        self.event(name, "UserPromptSubmit", turn_id="late", prompt="resume previous task")
+        card = self.event(name, "UserPromptSubmit", prompt="guard card")
+        self.assertIn("postcard", card)
+        self.assertNotIn("release note", card)
 
     def test_shared_examples(self):
         for case in CASES:

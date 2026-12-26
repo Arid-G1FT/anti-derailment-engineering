@@ -23,7 +23,10 @@ export function reportedText(text) {
       // object independently of which verb the owner used to request it.
       const copy = content && /写着\s*(?=['‘])/u.exec(content)
       const wording = copy && content.slice(copy.index + copy[0].length)
-      if (wording && literalWording.test(wording) && /['’]的[\p{L}\p{N}]/u.test(wording)) continue
+      if (wording && literalWording.test(wording) && (
+        /['’]的[\p{L}\p{N}]/u.test(wording) ||
+        /^(?:请)?(?:让|使|令)(?:封面|封底|扉页|首页|标题页|海报|卡片|横幅|标签|包装|页眉|页脚)(?:上)?写着/u.test(content)
+      )) continue
       if (attributedQuote.test(span)) return true
       continue
     }
