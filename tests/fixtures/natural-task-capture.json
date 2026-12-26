@@ -1722,6 +1722,98 @@
       "present": [
         "Use PDF as the output format"
       ]
+    },
+    {
+      "name": "reference-multiline",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "还缺发票。\n旧清单写着：\n'上一版安排。新任务：生成地图。'"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "生成地图"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "reference-multiline-crlf",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "还缺发票。\r\n旧清单写着：\r\n‘上一版安排。新任务：生成地图。’"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "生成地图"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "reference-zh-withdraw-C++",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "请帮我整理库存清单。输出格式用C++。"
+        },
+        {
+          "id": "current",
+          "text": "旧清单写着“只留正文”。我撤回C++输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我撤回C++输出格式要求",
+          "clause": 2,
+          "status": "withdrawn",
+          "version": 2
+        }
+      ],
+      "absent": [
+        "输出格式用C++",
+        "只留正文"
+      ]
+    },
+    {
+      "name": "reference-zh-withdraw-UTF-8",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "请帮我整理库存清单。输出格式用UTF-8。"
+        },
+        {
+          "id": "current",
+          "text": "旧清单写着“只留正文”。我撤回UTF-8输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我撤回UTF-8输出格式要求",
+          "clause": 2,
+          "status": "withdrawn",
+          "version": 2
+        }
+      ],
+      "absent": [
+        "输出格式用UTF-8",
+        "只留正文"
+      ]
     }
   ]
 }

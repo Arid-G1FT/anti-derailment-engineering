@@ -3,7 +3,7 @@
 const marker = /(?:^\s*(?:>|~~~|\x60{3}|["“「『])|\b(?:example|quoted?|quotation|hypothetical|said|says|told|writes|wrote|instructed|according to|for reference|replied|suppose|for instance)\b|(?:例如|比如|举例|假如|引用|转述|示例|有人说|他说|她说|文档写着|文档写道|引述|据称|原话|范例)|[“「『”」』]|")/imu
 // A quoted reference can begin after an ordinary owner sentence. Catch
 // its attribution before parsing any apparent task switches inside it.
-const attributedQuote = /(?:写着|写道|记载|说道)[ \t]*[:：]?[ \t]*['‘]/u
+const attributedQuote = /(?:写着|写道|记载|说道)\s*[:：]?\s*['‘“"「『]/u
 export const reportedText = text => marker.test(text) || referenceIntro.test(text) || attributedQuote.test(text)
 export const uncertain = /\b(?:perhaps|maybe|might|possibly|could we|not sure|consider(?:ing)?)\b|或许|可能|也许|不确定|要不|考虑|[?？]/iu
 export const foldedCondition = text => /\r?\n/u.test(text) && /(?:[,，;；][ \t]*$|^[ \t]*(?:until\b|unless\b|if\b|except\b|but\b|only (?:if|when)\b|如果|只有|除非|直到|但是|仅在|在.+之[前后]))/imu.test(text)
@@ -22,11 +22,14 @@ const quoteEnd = new Map([['"','"'],["'","'"],['“','”'],['‘','’'],['「'
 const referenceEnd = /^[ \t]*([.!。！;；，]|\r?\n)\s*/u
 const historical = /^(?:(?:that|this|it) (?:was|describes?|described|applied to|referred to) [^.!?;:\r\n]*\b(?:old|earlier|prior|former|original|previous|last|past)\b[^.!?;:\r\n]*[.!]|(?:那|这)(?:只是|是|说的是|指的是)[^。！？；：\r\n]{0,40}(?:时|旧版|此前|先前|上一[版轮次]|前一[版轮次])[^。！？；：\r\n]{0,20}(?:做法|安排|方案|版本|记录|说法|要求)[。！])$/iu
 
-const ownerRetraction = text => retraction.test(text) && !(
+const ownerRetraction = text => (retraction.test(text) || retractedFormat(text.replace(/[。.!！]$/u,''))) && !(
   uncertain.test(text) || givenPermission.test(text) || reportedText(text) || qualified.test(text))
-function retractionFact(text) {
-  const name = /^(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) ([a-z][a-z0-9+-]{0,15}) output format (?:requirement|request|instruction)$/iu.exec(text) ??
+function retractedFormat(text) {
+  return /^(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) ([a-z][a-z0-9+-]{0,15}) output format (?:requirement|request|instruction)$/iu.exec(text) ??
     /^我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)([a-z][a-z0-9+-]{0,15})(?:输出|交付|导出)格式(?:的)?(?:要求|请求|指示|指令)$/iu.exec(text)
+}
+function retractionFact(text) {
+  const name = retractedFormat(text)
   return { kind:'decision', status:'stated', ...(name ? {edit:{op:'withdraw',before:name[1].toLowerCase()}} : {}) }
 }
 
@@ -123,7 +126,7 @@ export function beforeReference(text) {
       if (switched) return prefix
       // A known task update before the quote is still the owner's. Neither
       // interpret the quoted suffix nor change scope for unknown prefixes.
-      if (prefix && attributedQuote.test(segment)) {
+      if (prefix && referenceIntro.test(segment.trimStart()) && attributedQuote.test(text.slice(start))) {
         const rows = naturalRows(prefix)
         if (rows.length && rows.every(row => row.kind && !row.startsTask)) return prefix
       }

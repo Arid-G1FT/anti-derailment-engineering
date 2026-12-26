@@ -104,7 +104,8 @@ OWNER_FORMAT = re.compile(
 
 
 def owner_retraction(text):
-    return OWNER_RETRACTION.fullmatch(text) and not (
+    statement = re.sub(r"[。.!！]$", "", text)
+    return (OWNER_RETRACTION.fullmatch(text) or OWNER_FORMAT.fullmatch(statement)) and not (
         MAYBE.search(text) or GRANT.search(text) or REPORTED.search(text) or QUALIFIED.search(text))
 
 
