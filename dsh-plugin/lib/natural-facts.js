@@ -4,7 +4,7 @@ const marker = /(?:^\s*(?:>|~~~|\x60{3}|["“「『])|\b(?:example|quoted?|quota
 // A quoted reference can begin after an ordinary owner sentence. Catch
 // its attribution before parsing any apparent task switches inside it.
 const attributedQuote = /(?:写着|写道|记载|说道)\s*[:：]?\s*['‘“"「『]/u
-const literalWording = /^(?:'[^'‘’。！？；;!?\r\n]+'|‘[^'‘’。！？；;!?\r\n]+’)[^'‘’]*$/u
+const literalWording = /^(?:(?:'[^'‘’。！？；;!?\r\n]+'|‘[^'‘’。！？；;!?\r\n]+’)[^'‘’]*)+$/u
 export const prohibition = /^(?:不要|不得|禁止|严禁|不能|切勿|不许|务必不要|不(?:改|碰|部署|上传|联网|发布|操作|打开|创建)|never\b|do not\b|don't\b|must not\b)/iu
 export function reportedText(text) {
   if (marker.test(text)) return true
@@ -143,6 +143,9 @@ export function beforeReference(text, { scopeOnly = false } = {}) {
     cursor = start + segment.length
     if (reportedText(segment)) {
       const prefix = text.slice(0,start).trimEnd()
+      // A section label such as "For reference:" starts a separate block.
+      // It does not need a closing quotation mark.
+      if (switchEnd && !referenceIntro.test(segment.trimStart())) return prefix
       if (!scopeOnly) {
         const reference = text.slice(start).trimStart()
         const end = closedReferenceEnd(reference)

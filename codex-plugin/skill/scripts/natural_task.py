@@ -87,7 +87,7 @@ REFERENCE_INTRO = re.compile(
     r"(?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*", re.I)
 QUOTE = re.compile(r'''["“”「」『』‘]|(?<![a-z0-9])['’]|['’](?![a-z0-9])''', re.I)
 QUOTE_END = {'"': '"', "'": "'", '“': '”', '‘': '’', '「': '」', '『': '』'}
-LITERAL_WORDING = re.compile(r"(?:'[^'‘’。！？；;!?\r\n]+'|‘[^'‘’。！？；;!?\r\n]+’)[^'‘’]*$")
+LITERAL_WORDING = re.compile(r"(?:(?:'[^'‘’。！？；;!?\r\n]+'|‘[^'‘’。！？；;!?\r\n]+’)[^'‘’]*)+")
 REFERENCE_END = re.compile(r"[ \t]*([.!。！;；，]|\r?\n)\s*")
 HISTORICAL = re.compile(
     r"(?:(?:that|this|it) (?:was|describes?|described|applied to|referred to) "
@@ -197,7 +197,7 @@ def owned_scope(text):
             # switch earlier in this same message remains effective; a switch
             # mentioned later in the reference cannot rotate the task.
             end = pos
-            if latest:
+            if latest and intro:
                 # A suffix may withdraw a fact stated after the switch. Keep
                 # the standalone switch but not possibly superseded updates.
                 closing = reference_closing_quote(text[pos:])

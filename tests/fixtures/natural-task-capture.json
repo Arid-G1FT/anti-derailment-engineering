@@ -2279,6 +2279,77 @@
         "整理目录",
         "还缺发票"
       ]
+    },
+    {
+      "name": "explicit-marker-after-switched-ban",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nFor reference: Previous release notes used three paragraphs."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Previous release notes",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "two-inline-labels-in-owner-goal",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张同时写着'封面'和'目录'的卡片。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "text": "请帮我生成一张同时写着'封面'和'目录'的卡片",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": [],
+      "present": [
+        "请帮我生成一张同时写着'封面'和'目录'的卡片"
+      ]
+    },
+    {
+      "name": "multiple-inline-labels-in-owner-goal",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张写着‘封面’、‘目录’和'索引'的卡片。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "text": "请帮我生成一张写着‘封面’、‘目录’和'索引'的卡片",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": [],
+      "present": [
+        "请帮我生成一张写着‘封面’、‘目录’和'索引'的卡片"
+      ]
     }
   ]
 }
