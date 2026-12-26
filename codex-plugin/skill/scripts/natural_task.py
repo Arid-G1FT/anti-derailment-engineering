@@ -73,15 +73,15 @@ REPORTED = re.compile(r"\b(?:said|says|told|writes|wrote|quoted?|quotation|instr
 
 OWNER_RETRACTION = re.compile(
     r"(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) "
-    r"[a-z0-9][a-z0-9 ’'-]{0,90} (?:request|instruction|requirement)"
+    r"[a-z0-9][a-z0-9 ’'+-]{0,90} (?:request|instruction|requirement)"
     r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[^\W_]{1,60}(?:的)?(?:要求|请求|指示|指令)"
-    r"|[^\W_说称提问写否没不]{1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
+    r"|[^\W_说称提问写否没不别勿请莫]{1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
     r"(?:[，,] *(?:别|不要|不用|不再)[^\W_]{1,40})?)[。.!！]?", re.I)
 QUALIFIED = re.compile(
     r"\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|"
     r"permission|approval|authorization|allow|permit|example|suppose|hypothetical)\b|"
     r"如果|假如|假设|若|要是|除非|前提|条件|只有|仅当|一旦|等到|才(?:能|可以)|[之以][前后]|"
-    r"并非|他人|转告|表示|告诉|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话", re.I)
+    r"并非|认为|以为|误解|误会|觉得|主张|猜测|理解|断定|他人|转告|表示|告诉|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话", re.I)
 REFERENCE_INTRO = re.compile(
     r"^(?:(?:the|a|an|this|that|my|our|last|earlier|previous|old)(?: [a-z][a-z0-9’'-]*){0,9} "
     r"(?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*", re.I)
@@ -121,7 +121,7 @@ def after_closed_reference(text):
     # A full stop may be inside the quotation. Count the quoted prefix
     # once, then read the independent owner sentence from the original tail.
     end = REFERENCE_END.match(text, closing.end())
-    if not end and text[closing.start() - 1] not in ".!。！":
+    if not end and text[closing.start() - 1] not in ".!?。！？":
         return None
     boundary = end.end() if end else closing.end()
     tail = list(segments(text[boundary:]))

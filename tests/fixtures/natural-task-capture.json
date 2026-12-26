@@ -1588,6 +1588,140 @@
         "不要发送地图",
         "撤回PDF"
       ]
+    },
+    {
+      "name": "quotation-boundary-format",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use C++ as the output format."
+        },
+        {
+          "id": "new",
+          "text": "The report says 'Use CSV'. I withdraw the C++ output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I withdraw the C++ output format requirement",
+          "clause": 2,
+          "status": "withdrawn",
+          "version": 2
+        }
+      ],
+      "absent": [
+        "Use C++ as the output format",
+        "Use CSV"
+      ],
+      "present": []
+    },
+    {
+      "name": "quotation-boundary-no-implicit",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "旧清单写着“只留正文”。别认为附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "quotation-boundary-question",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "The notebook says “Do we need a map?” I take back the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I take back the map request",
+          "status": "stated",
+          "clause": 2
+        }
+      ],
+      "absent": [
+        "Do we need"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "quotation-boundary-inline-zh",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "还缺发票。旧清单写着'上一版安排。新任务：生成地图。'。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "生成地图"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "quotation-boundary-middle-zh",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "还缺发票。旧清单写着'不要发送地图'。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送地图"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "quotation-boundary-negation",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "new",
+          "text": "旧清单写着“保留正文”。请勿误解封面这次我撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "我撤掉"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
     }
   ]
 }
