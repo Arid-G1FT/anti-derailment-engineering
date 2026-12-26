@@ -111,7 +111,7 @@ export function naturalRows(text, { owner = false } = {}) {
     const { prefix, row, withdrawn } = referenceParts(text)
     // Keep source locations intact when a withdrawal affects only one clause.
     const rows = prefix ? naturalRows(prefix, { owner:true }).filter(r =>
-      !withdrawn || r.startsTask || !norm(r.text).includes(withdrawn)) : []
+      !withdrawn || r.startsTask || !withdrawn.test(norm(r.text))) : []
     if (row) rows.push(row)
     return rows
   }
@@ -161,15 +161,26 @@ function* sourceSpans(text) {
 export function beforeReference(text, options) {
   const { prefix, withdrawn } = referenceParts(text, options)
   if (!withdrawn) return prefix
-  // Legacy items cite whole lines. Omit an affected line rather than splice
-  // its text into a new instruction. The natural rows retain other clauses.
-  return prefix.split(/\r?\n/u).map(line => norm(line).includes(withdrawn) ? '' : line).join('\n')
+  // Keep independent leading bans from a mixed line. Never join disjoint
+  // clauses or detach a condition from its prohibition.
+  return prefix.split(/\r?\n/u).map(line => {
+    if (!withdrawn.test(norm(line))) return line
+    if (uncertain.test(line)) return ''
+    let end = 0
+    for (const {segment} of sourceSpans(line)) {
+      if (!prohibition.test(segment.trimStart()) || withdrawn.test(norm(segment))) break
+      end += segment.length
+    }
+    return line.slice(0,end)
+  }).join('\n')
 }
 
 function withdrawnItem(row) {
   if (row?.kind !== 'decision' || row.edit) return
   const match = retraction.exec(row.text)?.groups
-  return norm((match?.item || match?.object || match?.topic)?.replace(/^(?:这份|这张|原来的|原有的)/u,''))
+  const item = norm((match?.item || match?.object || match?.topic)?.replace(/^(?:这份|这张|原来的|原有的)/u,''))
+  // No ASCII word fragments: "map" and "roadmap" are different items.
+  if (item) return new RegExp('(?<![a-z0-9_])' + item.replace(/[.*+?^$()|[\]{}\\]/gu, '\\$&') + '(?![a-z0-9_])', 'u')
 }
 
 function referenceParts(text, { scopeOnly = false } = {}) {

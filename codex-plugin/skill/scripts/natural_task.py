@@ -173,7 +173,9 @@ def withdrawn_item(sentence):
     if not match:
         return ""
     item = match["item"] or match["object"] or match["topic"]
-    return re.sub(r"^(?:这份|这张|原来的|原有的)", "", item).casefold()
+    item = re.sub(r"^(?:这份|这张|原来的|原有的)", "", item).casefold()
+    # Do not retire "roadmap" when the user withdraws "map".
+    return item and re.compile(r"(?<![a-z0-9_])" + re.escape(item) + r"(?![a-z0-9_])")
 
 
 def direct_check(span, intro):
@@ -272,11 +274,11 @@ def owned_scope(text):
         # Only preserve an existing owner update, never unrelated narrative.
         if len(list(extract(prefix, owner=True))) != len(list(segments(prefix))):
             return switch, extra
-    if withdrawn and withdrawn in prefix.casefold():
+    if withdrawn and withdrawn.search(prefix.casefold()):
         # Remove only affected sentences. Retain positions from the original
         # source, even when the withdrawn item is between unrelated facts.
         kept = [(span, offset + index - 1) for index, span in segments(prefix)
-                if (switch and index == 1) or withdrawn not in span.casefold()]
+                if (switch and index == 1) or not withdrawn.search(span.casefold())]
         return switch, kept + extra
     return switch, [(prefix, offset), *extra]
 

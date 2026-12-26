@@ -3182,6 +3182,96 @@
         "附页这次我也撤掉，别放了",
         "还缺收据"
       ]
+    },
+    {
+      "name": "overlapping-deliverable-0",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the roadmap to customers.\nPlease prepare the map.\nThe old notebook says \"Use a cover page\". I take back the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the roadmap to customers"
+        }
+      ],
+      "absent": [
+        "Use a cover page",
+        "inventory",
+        "Please prepare the map"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send the roadmap to customers",
+        "I take back the map request"
+      ]
+    },
+    {
+      "name": "overlapping-deliverable-1",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send mapping notes to customers.\nPlease prepare the map.\nThe old notebook says \"Use a cover page\". I take back the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send mapping notes to customers"
+        }
+      ],
+      "absent": [
+        "Use a cover page",
+        "inventory",
+        "Please prepare the map"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send mapping notes to customers",
+        "I take back the map request"
+      ]
+    },
+    {
+      "name": "overlapping-deliverable-2",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the final appendix to customers.\nPlease prepare the app.\nThe old notebook says \"Use a cover page\". I take back the app request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the final appendix to customers"
+        }
+      ],
+      "absent": [
+        "Use a cover page",
+        "inventory",
+        "Please prepare the app"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send the final appendix to customers",
+        "I take back the app request"
+      ]
     }
   ]
 }
