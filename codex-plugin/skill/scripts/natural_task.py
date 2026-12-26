@@ -176,9 +176,10 @@ def owned_scope(text):
         pos = text.find(span, cursor)
         cursor = pos + len(span)
         m = SWITCH.match(span)
-        # A direct restriction can use a writing verb without reporting speech.
+        # A goal or restriction can describe wording to put on a document.
         intro = REFERENCE_INTRO.match(span)
-        attributed = intro and (not LIMIT.match(span) or QUOTE.match(text[pos + intro.end():].lstrip()))
+        direct = LIMIT.match(span) or GOAL.match(span)
+        attributed = intro and (not direct or QUOTE.match(text[pos + intro.end():].lstrip()))
         if OPAQUE.search(span) or REPORTED.search(span) or attributed:
             # The first attributed span starts a non-owner suffix. A genuine
             # switch earlier in this same message remains effective; a switch

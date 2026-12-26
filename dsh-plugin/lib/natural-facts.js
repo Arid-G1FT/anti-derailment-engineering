@@ -8,11 +8,11 @@ export const prohibition = /^(?:不要|不得|禁止|严禁|不能|切勿|不许
 export function reportedText(text) {
   if (marker.test(text) || attributedQuote.test(text)) return true
   if (!referenceIntro.test(text)) return false
-  if (!prohibition.test(text)) return true
-  // A direct ban can contain a writing verb. Still check later clauses for attribution.
+  if (!prohibition.test(text) && !goal.test(text)) return true
+  // A direct instruction can describe desired wording. Check later clauses separately.
   for (const {segment} of sourceSpans(text)) {
     const span = segment.trimStart()
-    if (!prohibition.test(span) && referenceIntro.test(span)) return true
+    if (referenceIntro.test(span) && !prohibition.test(span) && !goal.test(span)) return true
   }
   return false
 }
@@ -140,6 +140,12 @@ export function beforeReference(text) {
       // interpret the quoted suffix nor change scope for unknown prefixes.
       if (prefix && referenceIntro.test(segment.trimStart()) && attributedQuote.test(text.slice(start))) {
         const rows = naturalRows(prefix)
+        // Never detach a prohibition from a possible exception after a quotation.
+        if (rows.some(row => row.kind === 'constraint')) {
+          const reference = text.slice(start).trimStart()
+          const end = closedReferenceEnd(reference)
+          if (!end || !/^[\s.!。！]*$/u.test(reference.slice(end))) return ''
+        }
         if (rows.length && rows.every(row => row.kind && !row.startsTask)) return prefix
       }
       return ''
@@ -158,9 +164,7 @@ function firstUnescapedQuote(text) {
   return null
 }
 
-function ownerRetractionAfterReference(text) {
-  // Only the final owner retraction can be recovered. Keep its positions in
-  // the original message and keep the attributed material out of the card.
+function closedReferenceEnd(text) {
   if (/[<>\x00\x60]|~~~/u.test(text)) return null
   const intro = referenceIntro.exec(text)
   if (!intro || qualified.test(intro[0]) || uncertain.test(intro[0])) return null
@@ -169,7 +173,14 @@ function ownerRetractionAfterReference(text) {
   if (!opening || opening.index !== 0) return null
   const closing = firstUnescapedQuote(afterIntro.slice(1))
   if (!closing || closing[0] !== quoteEnd.get(opening[0])) return null
-  const afterQuote = intro[0].length + closing.index + 2
+  return intro[0].length + closing.index + 2
+}
+
+function ownerRetractionAfterReference(text) {
+  // Only the final owner retraction can be recovered. Keep its positions in
+  // the original message and keep the attributed material out of the card.
+  const afterQuote = closedReferenceEnd(text)
+  if (!afterQuote) return null
   const end = referenceEnd.exec(text.slice(afterQuote))
   if (!end && !/[。.!！?？]/u.test(text[afterQuote-2])) return null
   const afterReference = afterQuote + (end?.[0].length ?? 0)

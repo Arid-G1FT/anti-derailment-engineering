@@ -1920,6 +1920,64 @@
       "absent": [
         "Use 3D as the output format"
       ]
+    },
+    {
+      "name": "direct-request-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张写着交付日期的封面。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "text": "请帮我生成一张写着交付日期的封面",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "exception-after-attribution",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "不要发送简报。旧清单写着“加封面”。补充一个例外：简报可以发给本组同事。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "unquoted-report-after-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "工作日志写着不要发送简报。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送简报",
+        "制作地图"
+      ]
     }
   ]
 }
