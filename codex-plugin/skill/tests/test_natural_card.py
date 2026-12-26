@@ -159,6 +159,18 @@ class SpontaneousCard(unittest.TestCase):
         self.assertEqual(decision("after", "proof.txt"), "deny")
         self.assertIsNone(decision("old-rule", "note.txt"))
 
+    def test_shared_examples_current_file_rule_before_old_unquoted_note(self):
+        name = "current-limit"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="goal", prompt="Please prepare the inventory.")
+        self.event(name, "UserPromptSubmit", turn_id="new-rule",
+                   prompt="Do not edit proof.txt.\n旧清单写着加封面。")
+        self.event(name, "SessionStart", source="compact")
+        attempt = dict(hook_event_name="PreToolUse", session_id=name, cwd=str(self.root),
+                       tool_name="Edit", tool_input={"file_path": "proof.txt"}, tool_use_id="check")
+        outcome = codex_hook.handle(attempt, self.store).get("hookSpecificOutput", {})
+        self.assertEqual(outcome.get("permissionDecision"), "deny")
+
     def test_shared_examples(self):
         for case in CASES:
             name = case["name"]

@@ -334,8 +334,10 @@ def owned_scope(text):
                 # Unknown qualifications may change any preceding instruction.
                 elif not closing or (tail and not independent_followup(tail)):
                     end = latest[3] if latest else 0
-            elif not latest:
+            elif not latest and not intro:
                 end = 0
+            # An unquoted report still has a known start. Validate the
+            # owner's complete preceding clauses below, never its body.
             break
         if m and not MAYBE.search(span):
             latest = m, pos, i - 1, cursor

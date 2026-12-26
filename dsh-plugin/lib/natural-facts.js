@@ -260,6 +260,13 @@ export function referenceParts(text, { scopeOnly = false } = {}) {
           const unownedLine = end
             ? Boolean(tail && /\r?\n\s*\S/u.test(reference.slice(end)))
             : Boolean(intro && /\r?\n\s*\S/u.test(reference))
+          // A clear, unquoted attribution starts after independent owner
+          // clauses. Nothing in the report may become part of those rows.
+          if (prefix && intro && !switchEnd && !unownedLine &&
+              !quoteEnd.has(reference.slice(intro.length).trimStart()[0])) {
+            const rows = naturalRows(prefix)
+            if (rows.length && rows.every(r => r.kind && !r.startsTask)) return { prefix, extra }
+          }
           return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', extra, unownedLine }
         }
       }

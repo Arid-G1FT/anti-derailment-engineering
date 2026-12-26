@@ -5215,6 +5215,87 @@
         "请帮我准备地图",
         "加封面"
       ]
+    },
+    {
+      "name": "keep-direct-rule-before-unquoted-reference-mixed",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "rule",
+          "text": "Do not edit proof.txt.\n旧清单写着加封面。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Do not edit proof.txt"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "keep-direct-rule-before-unquoted-reference-english",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "rule",
+          "text": "Do not send the proof.\nThe old notebook says use three paragraphs."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Do not send the proof"
+      ],
+      "absent": [
+        "three paragraphs"
+      ]
+    },
+    {
+      "name": "keep-direct-rule-before-unquoted-reference-chinese",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "rule",
+          "text": "不要发送简报。\n旧清单写着加封面。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "keep-direct-rule-before-unquoted-reference-several",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "rule",
+          "text": "Do not send the proof.\nDo not edit note.txt.\n旧清单写着加封面。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Do not send the proof",
+        "Do not edit note.txt"
+      ],
+      "absent": [
+        "加封面"
+      ]
     }
   ]
 }
