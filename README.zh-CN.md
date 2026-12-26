@@ -1,19 +1,19 @@
-# 上下文交接哨兵
+# 防脱轨工程 · 中文使用指南
 
-[English](README.en.md) · [中文](README.zh-CN.md)
+[防脱轨工程](README.md) · [English](README.en.md) · [中文](README.zh-CN.md) · [Architecture](docs/how-it-works.md)
 
 [本地公测候选 · 插件版本 Codex 0.2.0 / DSH 0.4.20 · Quick start](docs/ctx-guard-beta.md)
 
-> **已在 DSH 插件市场上架**（[市场页面](https://awesome-dsh-plugin.com/p/Arid-G1FT/ctx-handoff-sentinel--dsh-plugin/)，分类 `session`）：
+> **DSH 市场旧名条目**（[市场页面](https://awesome-dsh-plugin.com/p/Arid-G1FT/ctx-handoff-sentinel--dsh-plugin/)，分类 `session`）：
 >
 > ```sh
 > # 把 desktop 换成你自己的 profile 名
-> dsh plugin --profile desktop add github:Arid-G1FT/ctx-handoff-sentinel#path:/dsh-plugin
+> dsh plugin --profile desktop add github:Arid-G1FT/anti-derailment-engineering#path:/dsh-plugin
 > ```
 >
-> 也可以打开 DSH → **插件 → 发现**，搜索 `ctx-handoff-sentinel` / 「交接哨兵」一键安装；装完完全重启 DSH。
+> 市场条目仍可能显示旧名称。请核对来源和版本。安装后完全重启 DSH。
 
-在上下文开始腐烂之前，判断**这段对话还能不能自证**——而不是靠轮数、占用率或压缩次数猜。
+一次会话能否继续，取决于助手能否说清当前约束、已改文件和下一步验证方法。换会话之前，可以先用合成任务试一次核对。
 
 原生适配器与通用技能：
 
@@ -68,14 +68,16 @@ dsh plugin --profile desktop add link:"$PWD/dsh-plugin"
 克隆后跑一个安装脚本，它会自动把 `skill/` 放进对应目录（可只装一个，或两个都装）：
 
 ```sh
-git clone https://github.com/Arid-G1FT/ctx-handoff-sentinel.git
-cd ctx-handoff-sentinel
+git clone https://github.com/Arid-G1FT/anti-derailment-engineering.git
+cd anti-derailment-engineering
 
 # macOS / Linux
-./install.sh --both        # --claude / --codex 只装一个；--force 覆盖旧版
+sh ./install.sh --both        # --claude / --codex 只装一个；--force 覆盖旧版
+```
 
-# Windows（install.cmd 是 install.ps1 的包装，绕过执行策略）
-install.cmd -Force
+```powershell
+# Windows PowerShell，在仓库根目录中安装到 Codex
+.\install.cmd -Codex
 ```
 
 **不想用 git**：GitHub 页面 → **Code → Download ZIP** → 解压 → 在解压目录里跑同一个安装脚本。
@@ -120,11 +122,11 @@ skill 刻意让 A/B/C 答案**不进用户的对话**：模型写到临时文件
 | 硬矛盾 | 判定 |
 | --- | --- |
 | 报告承认记不清约束/规则 | 🔴 |
-| 漏报 ≥90% 的已写文件（且 ≥10 个） | 🔴 |
+| 漏报超过 90% 的已写文件，且至少漏报 10 个 | 🔴 |
 | 实际写入 ≥10 个文件，报告一个没列 | 🔴 |
 | 工作区改了 ≥3 个文件，报告一个没列（不足 10 个） | 🟡 |
 | 漏报超过一半（且 ≥2 个） | 🟡 |
-| 报告里 ≥3 个文件不在基线、且占报告一半以上 | 🟡 |
+| 报告里 ≥3 个文件不在基线，且超过报告数量的一半 | 🟡 |
 | 没有下一步，或没有可执行验证命令 | 🟡 |
 
 其余一律只记提示、不降级：少量漏报、git 看不到的 shell 写入、诚实说明的不确定项、原因写得短、没有固定约束时写「无」。完整规则与阈值见 [`skill/references/policy.md`](skill/references/policy.md)。
@@ -136,7 +138,7 @@ dsh-plugin/          DeepSeek Harness 插件（宿主 + 客户端 + 测试）
 skill/               通用 Agent Skill
   SKILL.md           触发条件、协议、输出契约
   scripts/guard.py   确定性证据核对
-  scripts/handoff.py 十段式交接单
+  scripts/handoff.py 七段式交接单
   references/        判定规则
   tests/             Python 单元测试
 docs/upgrading-dsh.md  DSH 升级维护清单
@@ -161,9 +163,9 @@ python -m unittest discover -s skill/tests -p "test_*.py"
 
 一句话版：把 `engines.dsh` 更新到实测过的版本 → 跑测试 → 重启 → `/guard check` 冒烟 → 折叠语义变了就升 `STATE_VERSION`。
 
-## 上架 DSH 插件市场
+## DSH 插件市场
 
-插件的市场条目和提交流程已经准备好，见 [`docs/publishing.md`](docs/publishing.md)。目前**还没上架**：市场要求仓库创建满 1 天，这个仓库要到 `2026-11-03 23:09`（本地时间）之后才能提 PR。
+仓库现名为 anti-derailment-engineering。旧名称可能仍显示在第三方市场。请查阅[来源和维护说明](docs/publishing.md)，并用 `/guard status` 核对本机插件。
 
 ## License
 

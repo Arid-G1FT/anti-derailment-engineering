@@ -5,6 +5,12 @@ The DSH plugin market does not have a "publish" button. The market app
 — generated from the **[awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)**
 repository. Getting listed means **one PR adding one YAML file** there.
 
+## Repository rename
+
+The project is now **Anti-Derailment Engineering** (防脱轨工程). The original listing, historical submission file and plugin identifier are preserved for existing users. The registry is maintained separately. A repository rename does not update that registry.
+
+For new source installs, use the [current plugin directory](https://github.com/Arid-G1FT/anti-derailment-engineering/tree/main/dsh-plugin). Verify the existing profile before adding a plugin. Do not create a duplicate listing from the historical checklist below. Coordinate any migration with the registry maintainers and check their current submission rules first.
+
 ## Historical registry submission checklist
 
 | Requirement | Status |
@@ -16,7 +22,7 @@ repository. Getting listed means **one PR adding one YAML file** there.
 | Repo at least **1 day old** | Historical eligibility date: `2026-11-03T15:09:14Z` |
 | Entry YAML prepared | ✅ [`market/Arid-G1FT__ctx-handoff-sentinel--dsh-plugin.yml`](../market/Arid-G1FT__ctx-handoff-sentinel--dsh-plugin.yml) |
 
-## Submit (after the repo turns 1 day old)
+## Original submission procedure (historical)
 
 1. Fork <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin>.
 2. Add exactly one file: `data/plugins/Arid-G1FT__ctx-handoff-sentinel--dsh-plugin.yml`.
@@ -51,7 +57,7 @@ Requirements from the contributing guide that matter here:
 2. The registry at <https://awesome-dsh-plugin.com/plugins.json> refreshes daily.
 3. The plugin appears in **插件 → 发现** in the market, installable with one click.
    Because the package is GitHub-hosted (no npm release), the install falls back to
-   the source path form: `dsh plugin --profile <profile> add github:Arid-G1FT/ctx-handoff-sentinel#path:/dsh-plugin`.
+   the source path form: `dsh plugin --profile <profile> add github:Arid-G1FT/anti-derailment-engineering#path:/dsh-plugin`.
 
 Verify after a day:
 
@@ -77,4 +83,4 @@ package name when the package is published.
 
 ## Release verification
 
-The original submission checklist is historical. The repository README records the DSH market listing; check the current registry and the exact installed revision independently before claiming an update or release. Local package builds and CI are not evidence of a clean native GUI install or distribution.
+The original submission checklist is historical. The plugin guide links to the DSH market listing; check the current registry and the exact installed revision independently before claiming an update or release. Local package builds and CI are not evidence of a clean native GUI install or distribution.

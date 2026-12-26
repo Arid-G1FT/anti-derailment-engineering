@@ -1,4 +1,4 @@
-# DSH Context Guard（上下文交接哨兵）
+# 防脱轨工程 · DSH Context Guard
 
 `/guard reconcile final` 可分别核对提交、合并、测试、独立验收、实际部署。见[证据要求与示例](../docs/final-delivery.md)。
 
@@ -49,11 +49,11 @@
 
 ## 安装
 
-**已上架 DSH 插件市场**（[市场页面](https://awesome-dsh-plugin.com/p/Arid-G1FT/ctx-handoff-sentinel--dsh-plugin/)），可以直接从市场条目安装：
+**DSH 市场旧名条目**（[市场页面](https://awesome-dsh-plugin.com/p/Arid-G1FT/ctx-handoff-sentinel--dsh-plugin/)），请核对安装来源。也可从新仓库地址安装。
 
 ```sh
 # 把 desktop 换成你自己的 profile 名
-dsh plugin --profile desktop add github:Arid-G1FT/ctx-handoff-sentinel#path:/dsh-plugin
+dsh plugin --profile desktop add github:Arid-G1FT/anti-derailment-engineering#path:/dsh-plugin
 ```
 
 也可以打开 DSH → **插件 → 发现**，搜索 `ctx-handoff-sentinel` / 「交接哨兵」一键安装。
@@ -272,8 +272,8 @@ node test/client.test.mjs    # 1 项：client bundle 加载并注册输入框上
 node test/scenario-report.mjs # 可读的效果回放
 ```
 
-> 本机 `node` 不在 PATH；用 DSH 自带运行时执行：
-> `C:\Users\21243\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe test/core.test.mjs`
+> Windows 如果找不到 `node`，请在 PowerShell 中用 DSH 自带的 Node 可执行文件运行测试。先核对安装路径。
+> `& "$HOME\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe" test/core.test.mjs`
 
 ## 版本兼容与维护
 

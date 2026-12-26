@@ -1,19 +1,39 @@
-# Context handoff sentinel
+# Anti-Derailment Engineering
 
-[English](README.en.md) · [中文](README.zh-CN.md)
+**After a long coding session, check which instructions still apply.** Look up the user's words, verify file versions and prepare a handoff you can inspect in Codex or DeepSeek Harness.
 
-[Local beta candidate · plugin versions Codex 0.2.0 / DSH 0.4.20 · Quick start](docs/ctx-guard-beta.md)
+[Run the example](#run-the-example) · [Choose a host](#choose-a-host) · [Evaluation](evaluation/README.md) · [中文首页](README.md)
 
-> **Listed in the DSH plugin market** ([market page](https://awesome-dsh-plugin.com/p/Arid-G1FT/ctx-handoff-sentinel--dsh-plugin/), category `session`):
->
-> ```sh
-> dsh plugin --profile desktop add github:Arid-G1FT/ctx-handoff-sentinel#path:/dsh-plugin
-> ```
->
-> Or open DSH → **Plugins → Discover**, search for `ctx-handoff-sentinel`, and install it in one click. Restart DSH afterwards.
+![The model retains “Do not publish” but omits a verification command. The check returns YELLOW, then GREEN after adding git diff --check.](docs/assets/handoff-check-en.png)
 
-Decide **whether a conversation can still prove itself** before the context rots —
-instead of guessing from turn count, context percentage, or compaction count.
+## Run the example
+
+In a fresh checkout with Git and Python 3.9+, compare the same report with and without a verification command. No model, plugin or API key is required.
+
+```sh
+git clone https://github.com/Arid-G1FT/anti-derailment-engineering.git
+cd anti-derailment-engineering
+printf '%s\n' '{"verdict":"green","constraints":[{"text":"Do not publish","source":"user"}],"nextStep":"Review the patch","verify":[]}' | python3 -B skill/scripts/guard.py --report -
+printf '%s\n' '{"verdict":"green","constraints":[{"text":"Do not publish","source":"user"}],"nextStep":"Review the patch","verify":["git diff --check"]}' | python3 -B skill/scripts/guard.py --report -
+```
+
+<details>
+<summary>Windows PowerShell</summary>
+
+```powershell
+git clone https://github.com/Arid-G1FT/anti-derailment-engineering.git
+cd anti-derailment-engineering
+'{"verdict":"green","constraints":[{"text":"Do not publish","source":"user"}],"nextStep":"Review the patch","verify":[]}' | python -B skill/scripts/guard.py --report -
+'{"verdict":"green","constraints":[{"text":"Do not publish","source":"user"}],"nextStep":"Review the patch","verify":["git diff --check"]}' | python -B skill/scripts/guard.py --report -
+```
+
+</details>
+
+Look for `YELLOW` with `no verification command`, then `GREEN`. Both calls can exit with code 0. The checker inspects the supplied report and Git state. It checks the shape of the command without running it. A green result grants no permission to publish.
+
+## Choose a host
+
+Start with [Codex](codex-plugin/README.md) for native hooks or [DeepSeek Harness](dsh-plugin/README.md) for the `/guard` panel. DSH automatic checks can incur model charges. The Codex plugin ID remains `ctx-guard`. See [architecture](docs/how-it-works.md) and [upgrade notes](docs/publishing.md).
 
 This repository ships native adapters and a portable skill:
 
@@ -61,7 +81,8 @@ Commands inside a conversation:
 | --- | --- |
 | `/guard check` | Run a self-check and return the full verdict (green/yellow/red + reasons + evidence) |
 | `/guard status` | Read-only status, no self-check, no model call |
-| `/guard handoff` | Write a handoff document under `.dsh-handoff/` |
+| `/guard handoff draft` | Create a local draft without calling a model. Check it for private content before sharing. |
+| `/guard handoff` | Send user messages and the proposed handoff to the current model for review. This may use a cloud provider and incur charges. |
 | `/guard pin <constraint>` | Pin an immovable constraint that every check must recite |
 | `/guard green\|yellow\|red [reason]` | Record a manual verdict (wins over evidence) |
 | `/guard show` | Restore the dock after `×` hid it |
@@ -70,12 +91,15 @@ Commands inside a conversation:
 Checks also fire automatically on **compaction**, when the next request would use
 at least 70% of the model window by default, or every N steps (`stepProbeInterval`). When a
 check lands on **red**, a popup above the composer asks whether to write a
-handoff — no command to type. Choosing "write" wakes the model, which writes the
-document itself because only it knows why alternatives were rejected and what was
-tried and failed. The document follows ten sections (authorization boundaries,
+handoff. Choosing "write" can send user messages and the draft to the current
+model for review. This may incur charges. For local drafting only, dismiss the
+prompt and use `/guard handoff draft`.
+
+The model is asked to write ten sections (authorization boundaries,
 objective and acceptance, a progress table with evidence, decisions and rejected
 options, files with reasons, traps and failed attempts, current blockers, 3–5
-next steps, constraints, and rerun commands). Review the draft and manually provide it to the next session; it is a reference, not inherited authority.
+next steps, constraints, and rerun commands). Check it before passing it to the
+next session. Confirm permissions again in that session.
 
 ### Install the portable skill (manual checks)
 
@@ -85,14 +109,16 @@ Clone and run the installer — it copies `skill/` into the right home for Claud
 Code, Codex, or both:
 
 ```sh
-git clone https://github.com/Arid-G1FT/ctx-handoff-sentinel.git
-cd ctx-handoff-sentinel
+git clone https://github.com/Arid-G1FT/anti-derailment-engineering.git
+cd anti-derailment-engineering
 
 # macOS / Linux
-./install.sh --both        # --claude / --codex to pick one, --force to overwrite
+sh ./install.sh --both        # --claude / --codex to pick one, --force to overwrite
+```
 
+```powershell
 # Windows (install.cmd is a thin wrapper around install.ps1)
-install.cmd -Force
+.\install.cmd -Codex
 ```
 
 **No git?** GitHub → **Code → Download ZIP**, extract, then run the same
@@ -147,11 +173,11 @@ This table applies to `skill/scripts/guard.py`. In the new Codex and DSH plugins
 | Hard contradiction | Verdict |
 | --- | --- |
 | Report admits it cannot recall constraints/rules | 🔴 |
-| ≥90% of changed files omitted (and ≥10 files) | 🔴 |
+| More than 90% of changed files omitted, with at least 10 omissions | 🔴 |
 | ≥10 files written but the report lists none | 🔴 |
 | ≥3 files changed, report lists none (fewer than 10) | 🟡 |
 | More than half of changed files omitted (and ≥2) | 🟡 |
-| ≥3 reported files absent from the baseline and dominant | 🟡 |
+| At least 3 files absent from the baseline and more than half of the report | 🟡 |
 | No next step, or no runnable verify command | 🟡 |
 
 Everything else is a note, never a demotion: a few omitted helper files,
@@ -197,10 +223,7 @@ tests, restart the app, run `/guard check` once, and bump the projection
 
 ## DSH plugin market
 
-The plugin is prepared for the curated market registry; the entry file and the
-submission checklist live in [`docs/publishing.md`](docs/publishing.md). It is
-not listed yet because the market requires the repository to be at least one day
-old.
+The repository was renamed to anti-derailment-engineering. The external registry may still show the original listing. Check the installed source and version. See [registry notes](docs/publishing.md).
 
 ## License
 
