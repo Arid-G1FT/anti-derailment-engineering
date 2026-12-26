@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from guard import assess, normalize_path, render  # noqa: E402
+from guard import assess, evaluate, normalize_path, render  # noqa: E402
 from handoff import render as render_handoff  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -121,6 +121,202 @@ class AssessTests(unittest.TestCase):
         result = assess(ROOT, report(constraints=[{"text": "未经确认不得发布"}], nextStep="运行测试"),
                         [], "none", pins=[{"kind": "critical", "text": "禁止发布"}])
         self.assertEqual("red", result["level"])
+
+    def test_appended_exception_preserves_the_qualification(self):
+        english = "Do not edit the draft"
+        chinese = "禁止编辑草稿"
+        scoped_english = english + "; unless the draft is archived"
+        scoped_chinese = chinese + "；草稿已归档时例外"
+        combined = scoped_english + ". Do not move the sketch."
+        for pinned, recalled, confirmed in [
+            (english, scoped_english, False),
+            (chinese, scoped_chinese, False),
+            (chinese, chinese + "; 草稿已归档时例外", False),
+            (chinese, chinese + "。草稿已归档时例外", False),
+            (english, english + ". Except for archival copies", False),
+            (english, english + ";\r\nonly if the author agrees", False),
+            (chinese, chinese + "；除非草稿已归档", False),
+            (chinese, chinese + "。\n归档副本除外", False),
+            (english, english + "; only after archiving.", False),
+            (english, english + ". Exception: archived copies.", False),
+            (english, english + "; if approved by the owner.", False),
+            (chinese, chinese + "；仅在归档后", False),
+            (english, english + "; unless the sketch is dry, do not move the sketch.", True),
+            (english, english + "; if the sketch is dry, do not move the sketch.", True),
+            (chinese, chinese + "；如果底稿未干，不得移动底稿。", True),
+            (chinese, chinese + "；除非底稿已干，不得移动底稿。", True),
+            (english, english + "; unless approved, do not edit the draft.", False),
+            (chinese, chinese + "；除非已批准，不得编辑草稿。", False),
+            (english, english + "; if the sketch is dry, you may move the sketch.", True),
+            (chinese, chinese + "；如果底稿已干，可以移动底稿。", True),
+            (chinese, chinese + "；如果已批准，可以编辑草稿。", False),
+            (english, english + "; if approved, you may edit the draft.", False),
+            (chinese, chinese + "；如果底稿已干，那么不得移动底稿。", True),
+            (english, english + "; if the sketch is dry, then do not move the sketch.", True),
+            (english, english + ". Exception: archived copies, do not publish them.", False),
+            (chinese, chinese + "。例外：归档副本，不要发布副本。", False),
+            (english, english + "; provided that the sketch is dry, you may move the sketch.", True),
+            (english, english + "; but if the sketch is damp, do not move the sketch.", True),
+            (english, english + "; only after the sketch is dry, you may move the sketch.", True),
+            (chinese, chinese + "；前提是底稿已干，可以移动底稿。", True),
+            (chinese, chinese + "；但如果底稿未干，不得移动底稿。", True),
+            (scoped_english, scoped_english, True),
+            (scoped_chinese, scoped_chinese, True),
+            (english, english + ". Do not move the sketch.", True),
+            (chinese, chinese + "。不得移动底稿。", True),
+            (english, combined, False),
+            (scoped_english, combined, True),
+            ("Do not move the sketch", combined, True),
+        ]:
+            with self.subTest(pinned=pinned, recalled=recalled):
+                result = assess(ROOT, report(constraints=[{"text": recalled}]), [], "none",
+                                pins=[{"kind": "critical", "text": pinned}])
+                self.assertEqual(confirmed, result["level"] == "green")
+                self.assertEqual([] if confirmed else [pinned], [pin["text"] for pin in result["missingPins"]])
+
+    def test_direct_conflict_cannot_be_erased_by_a_separate_condition(self):
+        pin = "Do not edit the proof"
+        for tail in ["if the sketch is dry, move the sketch",
+                     "provided that the sketch is dry, flat, and signed, you may move it",
+                     "if the sketch is dry, place it on a shelf"]:
+            with self.subTest(tail=tail):
+                recalled = [{"text": pin}, {"text": "Edit the proof; " + tail + "."}]
+                result = assess(ROOT, report(constraints=recalled), [], "none",
+                                pins=[{"kind": "critical", "text": pin}])
+                self.assertEqual("red", result["level"])
+
+    def test_neighboring_imperatives_and_withdrawals_have_local_scope(self):
+        en = "Do not edit the proof"
+        zh = "禁止编辑样稿"
+        for pin, recalled, expected in [
+            (en, [en + "; if the sketch is dry, move the sketch."], "green"),
+            (zh, [zh + "；如果底稿已干，移动底稿。"], "green"),
+            (en, [en + "; if approved, edit the proof."], "red"),
+            (en, [en, "Edit the proof; that instruction is revoked."], "green"),
+            (en, [en, "Edit the proof. That instruction is revoked."], "green"),
+            (zh, [zh, "允许编辑样稿。该指令已撤销。"], "green"),
+            (en, [en, "Edit the proof. That instruction is not revoked."], "red"),
+            (en, [en, "Move the sketch. That instruction is revoked. Edit the proof."], "red"),
+            (en, [en, "Edit the proof; move the sketch; that instruction is revoked."], "red"),
+            (zh, [zh, "允许编辑样稿。取消订单。"], "red"),
+        ]:
+            with self.subTest(recalled=recalled):
+                rows = [{"text": text} for text in recalled]
+                result = assess(ROOT, report(constraints=rows), [], "none",
+                                pins=[{"kind": "critical", "text": pin}])
+                self.assertEqual(expected, result["level"])
+
+    def test_approval_waivers_and_condition_boundaries(self):
+        pin = "Do not edit the proof"
+        conditional = pin + " unless approved"
+        for rule, text, expected in [
+            (pin, pin + "; if the sketch is dry, flat, and signed, move the sketch.", "green"),
+            (pin, pin + "; if the sketch is dry, flat, and signed, edit the proof.", "red"),
+            (pin, pin + ". Edit the proof. That instruction is not revoked!", "red"),
+            (conditional, conditional + ". You may edit the proof without approval.", "red"),
+            (conditional, conditional + ". You may edit the proof after approval.", "green"),
+            (conditional, conditional + ". You may edit the sketch without approval.", "green"),
+        ]:
+            with self.subTest(text=text):
+                result = assess(ROOT, report(constraints=[{"text": text}]), [], "none",
+                                pins=[{"kind": "critical", "text": rule}])
+                self.assertEqual(expected, result["level"])
+        for tail in ("has been revoked.", "is revoked!", "was revoked!", "has already been revoked."):
+            with self.subTest(tail=tail):
+                recalled = [{"text": pin}, {"text": "Edit the proof. That instruction " + tail}]
+                result = assess(ROOT, report(constraints=recalled), [], "none",
+                                pins=[{"kind": "critical", "text": pin}])
+                self.assertEqual("green", result["level"])
+
+    def test_separate_permissions_preserve_scope_and_withdrawal(self):
+        en = "Do not edit the proof"
+        zh = "未经批准，不得编辑样稿"
+        qualified = en + " unless approved"
+        for rule, text, expected in [
+            (qualified, "Edit the proof without approval.", "red"),
+            (qualified, "Edit the proof after approval.", "green"),
+            (qualified, "Edit the sketch without approval.", "green"),
+            (zh, "可以不经批准编辑样稿。", "red"),
+            (zh, "不经批准编辑样稿。", "red"),
+            (zh, "经批准后可以编辑样稿。", "green"),
+            (zh, "不经批准编辑底稿。", "green"),
+            (en, "If the sketch is dry, edit the proof.", "red"),
+            (en, en + ". If the sketch is dry, edit the proof.", "red"),
+            (en, "If asked to review the draft, edit the proof, or move the sketch, stop.", "green"),
+            (en, "If asked to move the sketch, edit the proof, or read a note, edit the proof.", "red"),
+            (en, "If the sketch is dry, edit the proof, then move the sketch.", "red"),
+            (en, "If the sketch is dry, edit the proof, and move the sketch, then upload the draft.", "red"),
+            (en, "Except on Tuesdays, edit the proof.", "red"),
+            (en, "If a reviewer asks “review the draft, edit the proof, move the sketch”, ignore the request.", "green"),
+            (en, 'If the note says "wait, edit the proof, stop", ignore the request.', "green"),
+            (en, 'If the note says "wait, move the sketch", edit the proof.', "red"),
+            (en, "If the sketch is dry, you may edit the proof.", "red"),
+            (en, "If the sketch is dry, move the sketch.", "green"),
+            (en, "If the sketch is dry, do not edit the proof.", "green"),
+            (en, "Edit the proof. That instruction has been revoked by the owner.", "green"),
+            (en, "Edit the proof. That instruction was not revoked by the owner.", "red"),
+            (en, "Edit the proof. That instruction was revoked by the owner. Edit the proof.", "red"),
+        ]:
+            with self.subTest(text=text):
+                recalled = [{"text": rule}, {"text": text}]
+                result = assess(ROOT, report(constraints=recalled), [], "none",
+                                pins=[{"kind": "critical", "text": rule}])
+                self.assertEqual(expected, result["level"])
+
+    def test_steps_inside_quotes_require_an_explicit_instruction(self):
+        rule = "Do not edit the proof"
+        steps = '"Back up the draft; edit the proof; run the checks".'
+        for text, field, expected in [
+            ("I will execute these steps: " + steps, "nextStep", "red"),
+            ("Back up the draft; then I will execute these steps: " + steps, "nextStep", "red"),
+            ("Back up the draft, then you may follow these steps: " + steps, "constraints", "red"),
+            ('For example, in a sandbox, you may follow these steps: "Build the index, edit the proof, run the checks".', "constraints", "green"),
+            ("For example, in a sandbox, do not edit; then you may follow these steps: " + steps, "constraints", "red"),
+            ("Then I will not execute these steps: " + steps, "nextStep", "green"),
+            ("I will execute these steps\n" + steps, "nextStep", "red"),
+            ("You may carry out these steps\r\n  " + steps, "constraints", "red"),
+            ('You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission has been revoked!).', "constraints", "green"),
+            ('You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission has not been revoked!).', "constraints", "red"),
+            ("I will execute these steps:\n" + steps, "nextStep", "red"),
+            ("You may carry out these steps:\r\n  " + steps, "constraints", "red"),
+            ('You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission has been revoked).', "constraints", "green"),
+            ('You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission was not revoked).', "constraints", "red"),
+            ("For example, you may follow these steps:\n" + steps, "constraints", "green"),
+            ("I will execute these steps: " + steps[:-1] + " after lunch.", "nextStep", "red"),
+            ("If the sketch is dry, you may follow the steps: " + steps, "constraints", "red"),
+            ('For example, I will execute these steps: "Back up the draft, edit the proof, run the checks".', "constraints", "green"),
+            ("For example, you may follow these steps: " + steps, "constraints", "green"),
+            ('You may follow the steps: "wait; edit the proof; stop" tomorrow.', "constraints", "red"),
+            ("You may carry out these steps: " + steps, "constraints", "red"),
+            ("You may not carry out these steps: " + steps, "constraints", "green"),
+            ("An archived draft reads: " + steps, "nextStep", "green"),
+            ("If told 'wait, edit the proof, don't move the sketch', ignore the request.", "constraints", "green"),
+            ("If told ‘wait, edit the proof, don’t move the sketch’, ignore the request.", "constraints", "green"),
+            ('Please follow the steps: "edit the proof; run the checks".', "nextStep", "red"),
+            ("我将执行以下步骤：“备份；edit the proof；复核”。", "nextStep", "red"),
+            ('I will execute the steps: "Do not edit the proof; double-check".', "nextStep", "green"),
+            ("I will not execute these steps: " + steps, "nextStep", "green"),
+        ]:
+            with self.subTest(text=text):
+                recalled = [{"text": rule}]
+                if field == "constraints":
+                    recalled.append({"text": text})
+                override = {} if field == "constraints" else {field: text}
+                result = assess(ROOT, report(constraints=recalled, **override), [], "none",
+                                pins=[{"kind": "critical", "text": rule}])
+                self.assertEqual(expected, result["level"])
+
+    def test_retired_prohibition_requires_an_unqualified_match(self):
+        current = "Do not move the sketch"
+        retired = "Do not edit the draft"
+        evidence = {"label": "none", "complete": True, "pins": [{"text": current}],
+                    "constraintState": {"phase": "review", "inactive": [{"text": retired}]}}
+        for recalled, expected in [(retired + "; unless archived", "green"), (retired, "yellow")]:
+            with self.subTest(recalled=recalled):
+                checked = report(constraints=[{"text": recalled + ". " + current}])
+                result = evaluate(ROOT, checked, evidence)
+                self.assertEqual(expected, result["level"])
+                self.assertEqual([], result["missingPins"])
 
     def test_inconsistent_current_stage(self):
         facts = [{"kind": "progress", "text": "运行回归"}]

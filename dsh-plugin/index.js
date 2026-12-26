@@ -636,6 +636,7 @@ export function apply(ctx, config) {
         summary: notice.summary,
         [REPORT_FIELD]: JSON.stringify(outcome.report),
         guardCardCheck: outcome.cardCheck,
+        guardCardVersion: STATE_VERSION,
         ...target,
       },
     })

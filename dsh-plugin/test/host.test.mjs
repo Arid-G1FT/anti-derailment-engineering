@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { projectScope } from '../lib/project-scope.js'
 import { inspectHandoff } from '../lib/handoff-check.js'
 import { apply } from '../index.js'
-import { PROBE_MARKER, PROBE_SOURCE, REPORT_FIELD, initialGuardState } from '../lib/core.js'
+import { PROBE_MARKER, PROBE_SOURCE, REPORT_FIELD, STATE_VERSION, initialGuardState } from '../lib/core.js'
 
 function createHarness(cwd, options = {}) {
   const state = initialGuardState({ id: 'session-test', cwd })
@@ -1991,6 +1991,7 @@ test('background probe runs in a fork child and folds only the verdict', async (
   assert.equal(injected.role, 'user')
   assert.equal(injected.source.kind, PROBE_SOURCE)
   assert.equal(typeof injected.source[REPORT_FIELD], 'string')
+  assert.equal(injected.source.guardCardVersion, STATE_VERSION)
   assert.match(injected.content[0].text, /后台自检完成/)
   assert.ok(!injected.content[0].text.includes('DSH_GUARD_JSON'), 'the machine report stays out of the visible text')
 

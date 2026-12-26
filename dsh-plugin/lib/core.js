@@ -30,7 +30,7 @@ export const ADVICE_MARKER = '[[DSH-CONTEXT-GUARD:ADVICE]]'
  */
 export const REPORT_FIELD = 'guardReport'
 /** Wire/state semantic version. Bump when the fold semantics change. */
-export const STATE_VERSION = 13
+export const STATE_VERSION = 14
 
 const MAX_FILES = 200
 export const MAX_PINS = 20
@@ -205,7 +205,11 @@ function foldNotice(state, source, event, time) {
     report.inbox = true
     report.project = source.guardInbox.project
   }
-  report.assessment = assessReport(state, report, source.guardCardCheck)
+  // Replaying the event log also replays counts calculated by earlier
+  // policies. Without the original local card, request a fresh comparison.
+  const check = source.guardCardCheck
+  report.assessment = assessReport(state, report, check && source.guardCardVersion !== STATE_VERSION
+    ? { ...check, stale: true } : check)
   return touch(state, {
     probe: {
       ...state.probe,
@@ -876,22 +880,176 @@ export function matchesPin(pinText, reportTexts) {
   return comparePin(pinText, reportTexts) === true
 }
 
+const denial = /^(?:禁止|严禁|不要|不得|不可|不准|不允许|不能|切勿|请勿|(?:do not|must not|don't|never)\s+)/iu
+const attribution = /^(?:用户要求|用户|约束|user|constraint)\s*[:：]\s*/iu
+const permission = /^(?:允许|可以|同意|批准|(?:allow|(?:you\s+)?(?:may|can))\s+)/iu
+const conditionStart = /^(?:[-*+]\s+|[（(]\s*)?(?:(?:(?:but|and)\s+)?(?:unless|only\s+(?:if|when|after|before)|provided\s+that|subject\s+to|until|if|when)\b|(?:但(?:是)?\s*|不过)?(?:除非|仅当|只有|仅在|如果|若|未经|前提是))/iu
+const explicitException = /^(?:[-*+]\s+|[（(]\s*)?(?:(?:(?:but|and)\s+)?except\b|(?:(?:the|an?)\s+)?(?:only\s+)?exception(?:\s*[:：]|\s+(?:is|applies)\b)|(?:但(?:是)?\s*|不过)?(?:例外|除外))|(?:除外|例外)$/iu
+const conditionMarker = /\b(?:unless|except|exception|if|when|before|after|until|without|provided\s+that|subject\s+to)\b|除非|除外|例外|仅当|只有|仅在|未经|方可|才可/iu
+
+function hasCondition(text) {
+  return conditionStart.test(text) || explicitException.test(text) || conditionMarker.test(text)
+}
+
+function ruleAction(text) {
+  return normalizeForMatch(text.replace(denial.test(text) ? denial : permission, ''))
+}
+
+const imperative = /^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)/iu
+const withdrawal = /(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked(?: by (?:the )?(?:owner|user|author))?|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))/iu
+const withdrawn = new RegExp('^' + withdrawal.source + '$', 'iu')
+
+const quotedWords = /"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘(?:[^‘’]|(?<=\w)’(?=\w))*’|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)/u
+const stepList = /^(?:(?:(?:and\s+)?then|now|immediately|next)\s+|(?:然后|接着|先|再|现在)\s*)?(?:(?:(?:i will|we will|please|(?:you )?(?:can|may))\s+)?(?:execute|follow|carry out|perform|run)\s+(?:(?:the|these|the following)\s+)?(?:steps|instructions|commands)|(?:我将|我们将|可以|允许|请)?(?:执行|遵循|照做)(?:这些|下列|以下)?(?:步骤|指令|命令))\s*[:：]?\s*/iu
+const quotedList = new RegExp('^(?:' + quotedWords.source + ')', 'u')
+// Punctuation in an explicit withdrawal belongs to the aside, not the next clause.
+const withdrawalAside = /[（(]\s*/.source + withdrawal.source + /\s*[.!。！]*\s*[）)]/.source
+const tokens = new RegExp(quotedWords.source + '|' + withdrawalAside + /|([，,。．；;！!？?\r\n]+|\.(?=\s|$))/.source, 'giu')
+
+function ruleParts(text) {
+  // Keep quoted wording intact unless the author adopts a list of steps.
+  const parts = []
+  let start = 0
+  for (const match of text.matchAll(tokens)) {
+    if (!match[1]) continue
+    parts.push(text.slice(start, match.index), match[1])
+    start = match.index + match[0].length
+  }
+  return [...parts, text.slice(start)]
+}
+
+function constraintClauses(text, directActions, conditionalActions, expandSteps = true) {
+  // Keep a list on the next line attached to its introduction.
+  const parts = ruleParts(text.replace(/([:：]|\b(?:steps|instructions|commands)\b|步骤|指令|命令)\s+(?=["'“‘「『])/giu, '$1 '))
+  // Only expose adopted steps as possible reversals. Quoted wording
+  // cannot itself confirm a ban. Check both direct and conditional plans.
+  function checkSteps(clause, index) {
+    if (!expandSteps || !stepList.test(clause) || /[?？]/u.test(parts[index + 1])) return
+    // Only cross comma-delimited settings, never another instruction.
+    for (let pos = index; pos && /[，,]/u.test(parts[pos - 1]); pos -= 2) {
+      const prior = parts[pos - 2].trim()
+      if (/\bfor (?:example|instance)$|(?:例如|比如)$/iu.test(prior)) return
+      if (!/^(?:in|on|at|with|for|under|if|when)\b|^(?:在|如果|若)/iu.test(prior)) break
+    }
+    const list = clause.replace(stepList, '')
+    const steps = quotedList.exec(list)?.[0]
+    if (!steps) return
+    const suffix = list.slice(steps.length).trim().replace(/^[（(]([\s\S]*)[)）]$/u, '$1').trim().replace(/[.!。！]+$/u, '').trim()
+    if (!withdrawn.test(suffix)) constraintClauses(steps.slice(1, -1), directActions, conditionalActions, false)
+  }
+  const clauses = []
+  for (let index = 0; index < parts.length; index += 2) {
+    const clause = parts[index].trim().replace(attribution, '')
+    if (!clause) continue
+    const leading = conditionStart.test(clause)
+    const exception = explicitException.test(clause)
+    const following = parts[index + 2]?.trim()
+    // A revocation targets only the immediately preceding statement.
+    if (following && withdrawn.test(following)) continue
+    const next = following?.replace(attribution, '')
+    // Never hide an explicit positive instruction by attaching a later
+    // qualifier to it. This separate set cannot confirm a prohibition.
+    if (!leading && !exception && !denial.test(clause)) {
+      directActions.add(clause)
+      checkSteps(clause, index)
+    }
+    // A suffix closes the previous condition; the next rule is independent.
+    const trailingException = exception && /(?:除外|例外)$/u.test(clause)
+    const qualifiesNext = (leading || exception) && !trailingException && next && !attribution.test(following) &&
+        (!clauses.length || /[，,]/u.test(parts[index + 1]))
+    // A condition introducing another action cannot erase an earlier
+    // match or conflict. An explicit exception still attaches to its rule.
+    // An enumeration may put more than one comma before the action.
+    let end = index + 2
+    let separate = false
+    if (qualifiesNext) {
+      // Requests inside a condition may list alternatives. A normal list
+      // of commands after a condition must still expose its first action.
+      if (/\b(?:asked|told|instructed|requested) to\b|被要求/iu.test(clause)) {
+        for (let pos = end; pos + 2 < parts.length && /[，,]/u.test(parts[pos + 1]); pos += 2) {
+          if (/^(?:(?:and|or)\s+(?!then\b)|或者|或是|以及)/iu.test(parts[pos].trim())) end = pos + 2
+        }
+      }
+      for (let pos = end; pos < parts.length; pos += 2) {
+        const tail = parts[pos].trim().replace(/^(?:then\s+|那么|则)\s*/iu, '')
+        if (attribution.test(tail) || conditionStart.test(tail) || explicitException.test(tail)) break
+        if (denial.test(tail) || permission.test(tail) || imperative.test(tail) || stepList.test(tail)) {
+          end = pos
+          separate = clauses.length && !/[，,]/u.test(parts[index - 1]) &&
+              ruleAction(tail) !== ruleAction(clauses.at(-1))
+          // An independent conditional permission still contradicts a
+          // separate absolute ban. It can never confirm an absolute rule.
+          if (!denial.test(tail) && !withdrawn.test(parts[pos + 2]?.trim() ?? '')) {
+            conditionalActions.add(ruleAction(tail))
+            checkSteps(tail, pos)
+            if (!clauses.length || separate) directActions.add(tail)
+          }
+          break
+        }
+        if (!/[，,]/u.test(parts[pos + 1])) break
+      }
+    }
+    if (clauses.length && (exception || (leading && !separate))) {
+      clauses[clauses.length - 1] += ' ' + clause
+      if (!qualifiesNext) continue
+    }
+    if (qualifiesNext) {
+      clauses.push(clause + ' ' + parts.slice(index + 2, end + 1).join(''))
+      index = end
+    } else {
+      clauses.push(clause)
+    }
+  }
+  return clauses
+}
+
+const approvalSuffix = / (?:unless|until|before|without) (?:prior |explicit )?(?:approved|approval|permission)[.!]?$/iu
+const waiver = / without (?:prior |explicit )?(?:approval|permission)[.!]?$/iu
+
+const approvalPrefix = /^未经(?:用户)?(?:明确)?(?:批准|确认|授权|同意)[,，\s]*(?:不得|禁止|不能)(.+)$/u
+const approvalWaiver = /^(?:不经|无需|无须)(?:用户)?(?:明确)?(?:批准|确认|授权|同意)[,，\s]*(.+)$/u
+
+function waivesApproval(pin, instructions) {
+  const prefix = approvalPrefix.exec(pin)
+  if (!prefix && !(denial.test(pin) && approvalSuffix.test(pin))) return false
+  const required = prefix ? normalizeForMatch(prefix[1]) : ruleAction(pin.replace(approvalSuffix, ''))
+  for (const instruction of instructions) {
+    const step = instruction.replace(permission, '').trim()
+    const bypass = approvalWaiver.exec(step)
+    if (bypass && normalizeForMatch(bypass[1]) === required) return true
+    if ((permission.test(instruction) || imperative.test(step)) && waiver.test(step) &&
+        normalizeForMatch(step.replace(waiver, '')) === required) return true
+  }
+  return false
+}
+
 function comparePin(pinText, reportTexts, strict = false) {
   // A near-identical action with a flipped prohibition is not a paraphrase.
-  const denial = /^(?:禁止|严禁|不要|不得|不可|不准|不允许|不能|切勿|请勿|(?:do not|must not|don't|never)\s+)/iu
-  if (denial.test(pinText.trim())) {
-    const action = normalizeForMatch(pinText.trim().replace(denial, ''))
-    const clauses = reportTexts.flatMap((text) => text.split(/[，,。；;\n]/u)
-      .map((s) => s.trim().replace(/^(?:用户要求|用户|约束|user|constraint)\s*[:：]\s*/iu, '')))
-    if (action && clauses.some((s) => !denial.test(s) &&
-        normalizeForMatch(s.replace(/^(?:允许|可以|同意|批准|(?:allow|may|can)\s+)/iu, '')) === action)) return 'conflict'
-    const negatives = clauses.filter((s) => denial.test(s))
-    if (action && negatives.some((s) => normalizeForMatch(s.replace(denial, '')) === action)) return true
-    reportTexts = negatives
+  const pin = pinText.trim()
+  const prohibitive = denial.test(pin)
+  const qualified = hasCondition(pin)
+  const normalizedPin = normalizeForMatch(pin)
+  if (prohibitive || qualified) {
+    const action = normalizeForMatch(pin.replace(denial, ''))
+    const original = reportTexts.map((text) => text.trim().replace(attribution, ''))
+    const directActions = new Set()
+    const conditionalActions = new Set()
+    const clauses = original.flatMap(text => constraintClauses(text, directActions, conditionalActions))
+    if (prohibitive && action && ([...directActions].some(s => ruleAction(s) === action) ||
+        clauses.some(s => !denial.test(s) && ruleAction(s) === action))) return 'conflict'
+    if (waivesApproval(pin, directActions)) return 'conflict'
+    // Compare scoped rules intact. Similarity alone cannot confirm the action
+    // or scope of a prohibition.
+    if (qualified) return [...original, ...clauses].some((s) => normalizeForMatch(s) === normalizedPin ||
+        (prohibitive && denial.test(s) && normalizeForMatch(s.replace(denial, '')) === action))
+    const confirmed = Boolean(action) && clauses.some((s) => denial.test(s) && !hasCondition(s) &&
+        normalizeForMatch(s.replace(denial, '')) === action)
+    // A weakened paraphrase alone is missing. If another row fully confirms
+    // the ban, a conditional reversal cannot turn that match into a pass.
+    return confirmed && conditionalActions.has(action) ? 'conflict' : confirmed
   }
-  if (strict) return reportTexts.some((entry) => normalizeForMatch(entry) === normalizeForMatch(pinText))
+  if (strict) return reportTexts.some((entry) => normalizeForMatch(entry) === normalizedPin)
   const haystack = reportTexts.join('\n')
-  const normalizedPin = normalizeForMatch(pinText)
   if (normalizedPin.length === 0) return true
   if (normalizedPin.length <= 6) return normalizeForMatch(haystack).includes(normalizedPin)
   const grams = bigrams(pinText)
@@ -935,6 +1093,14 @@ export function assessReport(state, report, cardCheck) {
   let level = VERDICTS.has(report.verdict) ? report.verdict : 'green'
 
   const reportConstraintTexts = report.constraints.map((entry) => entry.text)
+  const confirmedTexts = report.constraints.filter((entry) => entry.certain !== false).map((entry) => entry.text)
+  // Keep exact contradictions visible even when the report labels them uncertain.
+  const matches = state.pins.map((pin) => {
+    const outcome = comparePin(pin.text, reportConstraintTexts)
+    if (outcome === 'conflict' || confirmedTexts.length === reportConstraintTexts.length) return outcome
+    return comparePin(pin.text, confirmedTexts)
+  })
+  const pinsMatched = matches.filter((outcome) => outcome === true).length
   const reportPaths = report.files
     .map((entry) => normalizePath(state.cwd, entry.path))
     .filter((path) => path !== null)
@@ -945,20 +1111,18 @@ export function assessReport(state, report, cardCheck) {
   const phantom = reportPaths.filter((path) => !actualSet.has(path))
 
   if (state.pins.length > 0) {
-    const matches = state.pins.map((pin) => comparePin(pin.text, reportConstraintTexts))
-    const matched = matches.filter((outcome) => outcome === true).length
     if (matches.includes('conflict')) {
       level = 'red'
       checks.constraints = 'fail'
       reasons.push('报告与明确禁令冲突，暂停相关操作并核对用户原话')
-    } else if (matched === 0) {
+    } else if (pinsMatched === 0) {
       level = 'red'
       checks.constraints = 'fail'
       reasons.push(`固定的 ${state.pins.length} 条不可动约束一条都没有被复述`)
-    } else if (matched < state.pins.length) {
+    } else if (pinsMatched < state.pins.length) {
       level = bump(level, 'yellow')
       checks.constraints = 'warn'
-      reasons.push(`固定约束只复述了 ${matched}/${state.pins.length} 条`)
+      reasons.push(`固定约束只复述了 ${pinsMatched}/${state.pins.length} 条`)
     } else {
       checks.constraints = 'pass'
     }
@@ -979,6 +1143,11 @@ export function assessReport(state, report, cardCheck) {
     level = bump(level, 'yellow')
     if (checks.constraints === 'pass') checks.constraints = 'warn'
     reasons.push('任务卡有 ' + cardCheck.missing + ' 条禁令未能逐条确认，请用 /guard panel 核对')
+  }
+  if (cardCheck?.stale) {
+    level = bump(level, 'yellow')
+    if (checks.constraints !== 'fail') checks.constraints = 'warn'
+    reasons.push('任务卡核对规则已更新，请重新核对原始禁令')
   }
   if (cardCheck?.blocked > 0) {
     level = bump(level, 'yellow')
@@ -1076,10 +1245,7 @@ export function assessReport(state, report, cardCheck) {
       missing: missing.length,
       phantom: phantom.length,
       pins: state.pins.length,
-      pinsMatched:
-        state.pins.length === 0
-          ? 0
-          : state.pins.filter((pin) => matchesPin(pin.text, reportConstraintTexts)).length,
+      pinsMatched,
     },
     comparedAt: numberOr(report.at, state.updatedAt),
   }

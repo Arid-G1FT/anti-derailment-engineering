@@ -143,7 +143,7 @@ class PhaseTests(unittest.TestCase):
         sessions.save_assessment("test", self.root, {"phase": "实施", "version": 42}, result, state_dir=self.store)
         state = sessions.load("test", self.root, self.store)
         last = sessions.status(state, self.store)["lastAssessment"]
-        self.assertEqual(last["policyVersion"], 6)
+        self.assertEqual(last["policyVersion"], 7)
         self.assertEqual(last["recoveryCounts"]["legacyMixed"], 2)
         self.assertNotIn("retained", last["recoveryCounts"])
         self.assertEqual(last["contentReads"], dict(verified=0, unverified=10, full=0, partial=0, cumulative=0, crossVersion=0, unknown=10))
@@ -152,7 +152,7 @@ class PhaseTests(unittest.TestCase):
         for label in ("首报匹配 1", "主动回忆无法核验", "旧版来源未区分 2", "路径重新识别 3", "不可核验 4"):
             self.assertIn(label, shown)
         self.assertNotIn("PRIVATE", shown + str(last))
-        state["lastAssessment"]["policyVersion"] = 5
+        state["lastAssessment"]["policyVersion"] = 6
         del state["lastAssessment"]["result"]["recovery"]
         old = sessions.status(state, self.store)["lastAssessment"]
         self.assertFalse(old["current"])

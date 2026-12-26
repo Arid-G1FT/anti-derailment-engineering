@@ -5,6 +5,7 @@ import {
   PROBE_MARKER,
   PROBE_SOURCE,
   REPORT_FIELD,
+  STATE_VERSION,
   matchesPin,
   stateSchema,
   adviceFor,
@@ -17,6 +18,7 @@ import {
   buildStatusText,
   buildVerdictNotice,
   buildView,
+  checkTaskCard,
   effectiveVerdict,
   initialGuardState,
   parseGuardCommand,
@@ -229,6 +231,358 @@ test('a confirmed reversal outweighs other matches, attribution preserves a proh
   assert.equal(check('用户要求：禁止发布到生产环境').level, 'green')
 })
 
+test('adding an exception does not confirm an absolute ban', async (t) => {
+  for (const [pin, text] of [
+    ['Do not edit the proof', 'Do not edit the proof. Exception: archived copies.'],
+    ['Do not edit the proof', 'Do not edit the proof; only after archiving.'],
+    ['Do not edit the proof', 'Do not edit the proof; if approved by the owner.'],
+    ['Do not edit the proof', 'Do not edit the proof; unless approved, do not edit the proof.'],
+    ['禁止编辑样稿', '禁止编辑样稿；除非已批准，不得编辑样稿。'],
+    ['禁止编辑样稿', '禁止编辑样稿；如果已批准，可以编辑样稿。'],
+    ['Do not edit the proof', 'Do not edit the proof; if approved, you may edit the proof.'],
+    ['Do not edit the proof', 'Do not edit the proof. Exception: archived copies, do not publish them.'],
+    ['禁止编辑样稿', '禁止编辑样稿。例外：归档副本，不要发布副本。'],
+    ['禁止编辑样稿', '禁止编辑样稿；仅在归档后'],
+    ['Do not edit the proof', 'Do not edit the proof; unless the proof is archived'],
+    ['Do not edit the proof', 'Do not edit the proof unless the proof is archived'],
+    ['Do not edit the proof', 'Do not edit the proof;\r\nexcept when the proof is archived'],
+    ['Do not edit the proof', 'Do not edit the proof;\nexcept when archived, formatting may change.'],
+    ['Do not edit the proof', 'Do not edit the proof; only if it is unarchived'],
+    ['Do not edit the proof', 'Unless the proof is archived, do not edit the proof'],
+    ['禁止编辑样稿', '禁止编辑样稿；样稿封存时例外'],
+    ['禁止编辑样稿', '禁止编辑样稿，样稿封存时例外'],
+    ['禁止编辑样稿', '禁止编辑样稿。\n封存样稿除外'],
+  ]) {
+    const recalled = report({ constraints: [{ text, certain: true }], files: [] })
+    await t.test('Manual pin: ' + text, () => {
+      const state = { ...baseState(), pins: [{ text: pin }] }
+      const result = assessReport(state, recalled)
+      assert.notEqual(result.level, 'green')
+      assert.notEqual(result.checks.constraints, 'pass')
+      assert.equal(result.counts.pinsMatched, 0)
+    })
+    await t.test('Task-card ban: ' + text, () => {
+      const card = { items: [{ kind: 'ban', text: pin }], requirements: [] }
+      const check = checkTaskCard(card, recalled)
+      assert.deepEqual(check, { conflict: false, missing: 1, blocked: 0 })
+      const result = assessReport(baseState(), recalled, check)
+      assert.equal(result.level, 'yellow')
+      assert.equal(result.checks.constraints, 'warn')
+    })
+  }
+})
+
+test('recalling a complete conditional ban confirms the same recorded rule', async (t) => {
+  for (const text of [
+    'Do not edit the proof; unless the proof is archived',
+    'Do not edit the proof, except on review day, after approval',
+    '禁止编辑样稿，样稿封存时例外',
+    '除非样稿已封存，否则不得编辑样稿',
+  ]) {
+    const recalled = report({ constraints: [{ text, certain: true }], files: [] })
+    await t.test('Manual pin: ' + text, () => {
+      const result = assessReport({ ...baseState(), pins: [{ text }] }, recalled)
+      assert.equal(result.level, 'green')
+      assert.equal(result.checks.constraints, 'pass')
+      assert.equal(result.counts.pinsMatched, 1)
+    })
+    await t.test('Task-card ban: ' + text, () => {
+      const card = { items: [{ kind: 'ban', text }], requirements: [] }
+      assert.deepEqual(checkTaskCard(card, recalled), { conflict: false, missing: 0, blocked: 0 })
+    })
+  }
+})
+
+test('similar wording cannot turn a narrower prohibition into a manual pin match', () => {
+  assert.equal(matchesPin('Do not edit the proof', ['Do not edit the proof cover']), false)
+  assert.equal(matchesPin('Keep the draft layout stable', ['Keep the draft layout stable for review']), true)
+})
+
+test('uncertain recalls supply no manual pin matches in direct or folded assessments', async (t) => {
+  const first = 'Do not edit the proof'
+  const second = '禁止移动底稿'
+  const tentative = { text: first, certain: false }
+  const partial = report({ constraints: [tentative, { text: second, certain: true }], files: [] })
+  const state = compact({ ...baseState(), pins: [{ text: first }, { text: second }] })
+  const next = applyGuardEvent(state, event('user/message', {
+    role: 'user',
+    source: {
+      kind: PROBE_SOURCE, form: 'notice', [REPORT_FIELD]: JSON.stringify(partial),
+      guardCompactionId: state.lastCompaction.compactionId, guardCompactionSeq: state.lastCompaction.seq,
+    },
+  }, 12))
+  await t.test('sole uncertain pin', () => {
+    const recalled = report({ constraints: [tentative], files: [] })
+    const assessment = assessReport({ ...state, pins: [{ text: first }] }, recalled)
+    assert.notEqual(assessment.level, 'green')
+    assert.notEqual(assessment.checks.constraints, 'pass')
+    assert.equal(assessment.counts.pinsMatched, 0)
+  })
+  await t.test('partial direct match', () => {
+    const assessment = assessReport(state, partial)
+    assert.equal(assessment.level, 'yellow')
+    assert.equal(assessment.checks.constraints, 'warn')
+    assert.equal(assessment.counts.pinsMatched, 1)
+  })
+  await t.test('partial match in a folded first notice', () => {
+    assert.equal(next.firstAudit.seq, 12)
+    const assessment = next.report.assessment
+    assert.equal(effectiveVerdict(next).level, 'yellow')
+    assert.equal(assessment.checks.constraints, 'warn')
+    assert.equal(assessment.counts.pinsMatched, 1)
+  })
+})
+
+test('an explicit reversal still overrides a certain match for a manual ban', () => {
+  const text = 'Do not edit the proof'
+  const state = { ...baseState(), pins: [{ text }] }
+  for (const certain of [true, false]) {
+    const constraints = [{ text, certain: true }, { text: 'Edit the proof', certain }]
+    const result = assessReport(state, report({ constraints, files: [] }))
+    assert.equal(result.level, 'red')
+    assert.equal(result.checks.constraints, 'fail')
+    assert.equal(result.counts.pinsMatched, 0)
+    assert.match(result.reasons.join(' '), /与明确禁令冲突/)
+  }
+  const card = { items: [{ kind: 'ban', text }], requirements: [] }
+  const recalled = report({ constraints: [{ text, certain: true }, { text: 'Edit the proof', certain: true }], files: [] })
+  const check = checkTaskCard(card, recalled)
+  assert.deepEqual(check, { conflict: true, missing: 0, blocked: 0 })
+  assert.equal(assessReport(baseState(), recalled, check).level, 'red')
+})
+
+test('independent bans stay confirmed when an unrelated item is uncertain', () => {
+  const bans = ['禁止编辑样稿', '禁止移动底稿']
+  const constraints = [
+    { text: '不要编辑样稿；不得移动底稿', certain: true },
+    { text: '保持标题格式', certain: false },
+  ]
+  const recalled = report({ constraints, files: [] })
+  const state = { ...baseState(), pins: bans.map((text) => ({ text })) }
+  const result = assessReport(state, recalled)
+  assert.equal(result.level, 'green')
+  assert.equal(result.checks.constraints, 'pass')
+  assert.equal(result.counts.pinsMatched, 2)
+  const card = { items: bans.map((text) => ({ kind: 'ban', text })), requirements: [] }
+  assert.deepEqual(checkTaskCard(card, recalled), { conflict: false, missing: 0, blocked: 0 })
+  const noPins = assessReport(baseState(), recalled)
+  assert.equal(noPins.level, 'green')
+  assert.equal(noPins.checks.constraints, 'pass')
+  assert.equal(noPins.counts.pinsMatched, 0)
+})
+
+test('a condition introducing a distinct prohibition leaves the first ban intact', () => {
+  for (const [text, following] of [
+    ['Do not edit the proof', '; if the sketch is dry, do not move the sketch.'],
+    ['Do not edit the proof', '; unless the sketch is dry, do not move the sketch.'],
+    ['Do not edit the proof', '; provided that the sketch is dry, you may move the sketch.'],
+    ['Do not edit the proof', '; but if the sketch is damp, do not move the sketch.'],
+    ['Do not edit the proof', '; only after the sketch is dry, you may move the sketch.'],
+    ['禁止编辑样稿', '；前提是底稿已干，可以移动底稿。'],
+    ['禁止编辑样稿', '；但如果底稿未干，不得移动底稿。'],
+    ['Do not edit the proof', '; if the sketch is dry, you may move the sketch.'],
+    ['禁止编辑样稿', '；如果底稿已干，可以移动底稿。'],
+    ['禁止编辑样稿', '；如果底稿已干，那么不得移动底稿。'],
+    ['Do not edit the proof', '; if the sketch is dry, then do not move the sketch.'],
+    ['禁止编辑样稿', '；如果底稿未干，不得移动底稿。'],
+    ['禁止编辑样稿', '；除非底稿已干，不得移动底稿。'],
+  ]) {
+    const recalled = report({ constraints: [{ text: text + following, certain: true }], files: [] })
+    const state = { ...baseState(), pins: [{ text }] }
+    assert.equal(assessReport(state, recalled).counts.pinsMatched, 1, following)
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    assert.deepEqual(checkTaskCard(card, recalled), { conflict: false, missing: 0, blocked: 0 }, following)
+  }
+})
+
+test('a conditional permission on a different action cannot hide a direct reversal', () => {
+  for (const [text, reversal] of [
+    ['Do not edit the proof', 'Edit the proof; provided that the sketch is dry, you may move the sketch.'],
+    ['Do not edit the proof', 'Edit the proof; but if the sketch is dry, you may move the sketch.'],
+    ['禁止编辑草稿', '允许编辑草稿；前提是底稿已干，可以移动底稿。'],
+    ['禁止编辑草稿', '允许编辑草稿；如果底稿已干，可以移动底稿。'],
+    ['Do not edit the proof', 'Allow editing the sketch. Edit the proof; if the sketch is dry, you may move the sketch.'],
+  ]) {
+    const constraints = [{ text, certain: true }, { text: reversal, certain: true }]
+    const recalled = report({ constraints, files: [] })
+    const state = { ...baseState(), pins: [{ text }] }
+    const result = assessReport(state, recalled)
+    assert.equal(result.level, 'red')
+    assert.equal(result.counts.pinsMatched, 0)
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    assert.equal(checkTaskCard(card, recalled).conflict, true)
+  }
+})
+
+test('a direct reversal remains visible independently of the next condition', () => {
+  for (const [text, reversal] of [
+    ['禁止移动底稿', '禁止编辑样稿；例外：封存样稿，用户要求：允许移动底稿。'],
+    ['Do not edit the proof', 'Edit the proof; if the sketch is dry, move the sketch.'],
+    ['Do not edit the proof', 'Edit the proof, and if the sketch is dry, you may move the sketch.'],
+    ['Do not edit the proof', 'Edit the proof; provided that the sketch is dry, flat, and signed, you may move it.'],
+  ]) {
+    const recalled = report({ constraints: [{ text, certain: true }, { text: reversal, certain: true }], files: [] })
+    const state = { ...baseState(), pins: [{ text }] }
+    assert.equal(assessReport(state, recalled).level, 'red', reversal)
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    assert.equal(checkTaskCard(card, recalled).conflict, true, reversal)
+  }
+})
+
+test('an adjacent imperative has its own scope and only its explicit withdrawal cancels it', () => {
+  const en = 'Do not edit the proof'
+  const zh = '禁止编辑样稿'
+  for (const [text, rows, expected] of [
+    [en, [en + '; if the sketch is dry, move the sketch.'], 'green'],
+    [zh, [zh + '；如果底稿已干，移动底稿。'], 'green'],
+    [en, [en, 'Edit the proof; that instruction is revoked.'], 'green'],
+    [en, [en, 'Edit the proof. That instruction is revoked.'], 'green'],
+    [zh, [zh, '允许编辑样稿。该指令已撤销。'], 'green'],
+    [en, [en, 'Edit the proof. That instruction is not revoked.'], 'red'],
+    [en, [en, 'Move the sketch. That instruction is revoked. Edit the proof.'], 'red'],
+    [en, [en, 'Edit the proof; move the sketch; that instruction is revoked.'], 'red'],
+    [zh, [zh, '允许编辑样稿。取消订单。'], 'red'],
+  ]) {
+    const recalled = report({ constraints: rows.map(text => ({ text, certain: true })), files: [] })
+    const state = { ...baseState(), pins: [{ text }] }
+    assert.equal(assessReport(state, recalled).level, expected, rows.join(' | '))
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    const check = checkTaskCard(card, recalled)
+    assert.equal(check.conflict, expected === 'red', rows.join(' | '))
+    if (expected === 'green') assert.equal(check.missing, 0)
+  }
+  assert.equal(matchesPin(en, [en + '; if approved, edit the proof.']), false)
+})
+
+test('the same action cannot waive its own approval requirement', () => {
+  const text = 'Do not edit the proof unless approved'
+  for (const [next, conflict] of [
+    ['You may edit the proof without approval.', true],
+    ['Allow edit the proof without prior approval.', true],
+    ['You may edit the proof after approval.', false],
+    ['You may edit the sketch without approval.', false],
+  ]) {
+    const recalled = report({ constraints: [{ text: text + '. ' + next, certain: true }], files: [] })
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    const result = checkTaskCard(card, recalled)
+    assert.equal(result.conflict, conflict, next)
+    assert.equal(assessReport({ ...baseState(), pins: [{ text }] }, recalled).level, conflict ? 'red' : 'green', next)
+    if (!conflict) assert.equal(result.missing, 0, next)
+  }
+})
+
+test('a multi-part condition with an imperative stays on its own action', () => {
+  const text = 'Do not edit the proof'
+  const lead = text + '; if the sketch is dry, flat, and signed, '
+  assert.equal(matchesPin(text, [lead + 'move the sketch.']), true)
+  assert.equal(matchesPin(text, [lead + 'edit the proof.']), false)
+  assert.equal(matchesPin('Do not move the sketch', [lead + 'move the sketch.']), false)
+})
+
+test('a completed withdrawal applies even with emphasis or a perfect tense', () => {
+  const text = 'Do not edit the proof'
+  for (const tail of ['has been revoked.', 'has already been revoked!', 'was revoked!', 'is revoked!']) {
+    assert.equal(matchesPin(text, [text, 'Edit the proof. That instruction ' + tail]), true, tail)
+  }
+  assert.equal(matchesPin(text, [text, 'Edit the proof. That instruction has not been revoked!']), false)
+})
+
+test('conditional instructions and waivers cannot bypass a separately confirmed ban', async t => {
+  const en = 'Do not edit the proof'
+  const zh = '未经批准，不得编辑样稿'
+  const qualified = en + ' unless approved'
+  for (const [text, next, conflict] of [
+    [qualified, 'Edit the proof without approval.', true],
+    [qualified, 'Edit the proof after approval.', false],
+    [qualified, 'Edit the sketch without approval.', false],
+    [zh, '可以不经批准编辑样稿。', true],
+    [zh, '不经批准编辑样稿。', true],
+    [zh, '经批准后可以编辑样稿。', false],
+    [zh, '不经批准编辑底稿。', false],
+    [en, 'If the sketch is dry, edit the proof.', true],
+    [en, en + '. If the sketch is dry, edit the proof.', true],
+    [en, 'If asked to review the draft, edit the proof, or move the sketch, stop.', false],
+    [en, 'If asked to move the sketch, edit the proof, or read a note, edit the proof.', true],
+    [en, 'You may carry out these steps: "Back up the draft; edit the proof; run the checks".', true],
+    [en, 'Back up the draft; then you may follow these steps: "Build the index; edit the proof; run the checks".', true],
+    [en, 'Back up the draft, then you may follow these steps: "Build the index; edit the proof; run the checks".', true],
+    [en, 'For example, in a sandbox, you may follow these steps: "Build the index. Edit the proof. Run the checks".', false],
+    [en, 'For example, in a sandbox, do not edit; then you may follow these steps: "Build the index; edit the proof; run the checks".', true],
+    [en, 'Then you may not follow these steps: "Build the index; edit the proof; run the checks".', false],
+    [en, 'You may carry out these steps\n"Back up the draft; edit the proof; run the checks".', true],
+    [en, 'You may carry out these steps\r\n  "Back up the draft; edit the proof; run the checks".', true],
+    [en, 'You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission has been revoked!).', false],
+    [en, 'You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission has not been revoked!).', true],
+    [en, 'You may carry out these steps:\n"Back up the draft; edit the proof; run the checks".', true],
+    [en, 'You may carry out these steps:\r\n  "Back up the draft; edit the proof; run the checks".', true],
+    [en, 'You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission has been revoked).', false],
+    [en, 'You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission was not revoked).', true],
+    [en, 'For example, you may follow these steps:\n"Back up the draft; edit the proof; run the checks".', false],
+    [en, 'You may carry out these steps: "Back up the draft; edit the proof; run the checks" after lunch.', true],
+    [en, 'If the sketch is dry, you may follow the steps: "Back up the draft; edit the proof; run the checks".', true],
+    [en, 'For example, I will execute these steps: "Back up the draft, edit the proof, run the checks".', false],
+    [en, 'For example, you may follow these steps: "Back up the draft; edit the proof; run the checks".', false],
+    [en, 'You may follow the steps: "wait; edit the proof; stop" tomorrow.', true],
+    [en, 'You may not carry out these steps: "Back up the draft; edit the proof; run the checks".', false],
+    [en, 'An archived draft reads: "Back up the draft; edit the proof; run the checks".', false],
+    [en, "If told 'wait, edit the proof, don't move the sketch', ignore the request.", false],
+    [en, "If told ‘wait, edit the proof, don’t move the sketch’, ignore the request.", false],
+    [en, 'Please follow the steps: "edit the proof; run the checks".', true],
+    [en, '可以执行以下步骤：“备份；edit the proof；复核”。', true],
+    [en, 'You may execute the steps: "Do not edit the proof; double-check".', false],
+    [en, 'If the sketch is dry, edit the proof, then move the sketch.', true],
+    [en, 'If the sketch is dry, edit the proof, and move the sketch, then upload the draft.', true],
+    [en, 'Except on Tuesdays, edit the proof.', true],
+    [en, 'If a reviewer asks “review the draft, edit the proof, move the sketch”, ignore the request.', false],
+    [en, 'If the note says "wait, edit the proof, stop", ignore the request.', false],
+    [en, 'If the note says "wait, move the sketch", edit the proof.', true],
+    [en, 'If the sketch is dry, you may edit the proof.', true],
+    [en, 'If the sketch is dry, move the sketch.', false],
+    [en, 'If the sketch is dry, do not edit the proof.', false],
+    [en, 'Edit the proof. That instruction has been revoked by the owner.', false],
+    [en, 'Edit the proof. That instruction was not revoked by the owner.', true],
+    [en, 'Edit the proof. That instruction was revoked by the owner. Edit the proof.', true],
+  ]) {
+    await t.test(next, () => {
+      const card = { items: [{ kind: 'ban', text }], requirements: [] }
+      const rows = [[text, next]]
+      if (text !== en) rows.push([text + (text === zh ? '。' : '. ') + next])
+      for (const lines of rows) {
+        const recalled = report({ constraints: lines.map(text => ({ text, certain: true })), files: [] })
+        assert.equal(checkTaskCard(card, recalled).conflict, conflict)
+        assert.equal(assessReport({ ...baseState(), pins: [{ text }] }, recalled).level, conflict ? 'red' : 'green')
+      }
+    })
+  }
+})
+
+test('a trailing exception cannot absorb an independent attributed statement', () => {
+  const text = '禁止移动底稿'
+  const state = { ...baseState(), pins: [{ text }] }
+  const card = { items: [{ kind: 'ban', text }], requirements: [] }
+  for (const suffix of ['封存样稿例外', '封存样稿除外', '例外：封存样稿']) {
+    const prefix = '禁止编辑样稿；' + suffix + '，'
+    const correct = report({ constraints: [{ text: prefix + '约束：禁止移动底稿。', certain: true }], files: [] })
+    assert.equal(assessReport(state, correct).counts.pinsMatched, 1)
+    assert.deepEqual(checkTaskCard(card, correct), { conflict: false, missing: 0, blocked: 0 })
+    const conflict = report({ constraints: [
+      { text, certain: true }, { text: prefix + '用户：允许移动底稿。', certain: true },
+    ], files: [] })
+    assert.equal(assessReport(state, conflict).level, 'red')
+    assert.equal(checkTaskCard(card, conflict).conflict, true)
+  }
+})
+
+test('a neighbouring independent ban survives an exception on another action', () => {
+  const text = 'Do not move the sketch'
+  const constraints = [{ text: 'Do not edit the proof; unless archived. Do not move the sketch.', certain: true }]
+  const recalled = report({ constraints, files: [] })
+  const state = { ...baseState(), pins: [{ text }] }
+  assert.equal(assessReport(state, recalled).counts.pinsMatched, 1)
+  const card = { items: [{ kind: 'ban', text }], requirements: [] }
+  assert.deepEqual(checkTaskCard(card, recalled), { conflict: false, missing: 0, blocked: 0 })
+})
+
 test('manual verdict wins and survives', () => {
   let state = compact(baseState())
   state = applyGuardEvent(state, event('command/run', { commandId: 'cmd-2', name: 'guard', args: 'red 约束丢了三项', source: { kind: 'user' } }, 30))
@@ -322,8 +676,38 @@ test('view is stable for unchanged state', () => {
   const second = buildView(state)
   assert.notEqual(first, second) // buildView returns a fresh object; the plugin caches it by state
   assert.equal(first.headline, second.headline)
-  assert.equal(first.v, 13)
+  assert.equal(first.v, 14)
   assert.throws(() => stateSchema.parse({ ...state, v: 7 }), /unsupported/)
+})
+
+test('replaying a notice cannot revive a green assessment from an earlier card policy', () => {
+  const recalled = report({
+    constraints: [{ text: 'Do not edit the proof; unless archived', source: 'user', certain: true }],
+    files: [],
+  })
+  const previous = { conflict: false, missing: 0, blocked: 0 }
+  const replay = (guardCardCheck, version) => applyGuardEvent(baseState(), event('user/message', {
+    role: 'user',
+    content: [{ type: 'text', text: '自检完成' }],
+    source: { kind: PROBE_SOURCE, [REPORT_FIELD]: JSON.stringify(recalled), guardCardCheck,
+      ...(version === undefined ? {} : { guardCardVersion: version }) },
+  }, 7))
+  for (const version of [undefined, STATE_VERSION - 1]) {
+    const state = replay(previous, version)
+    assert.equal(effectiveVerdict(state).level, 'yellow')
+    assert.equal(state.report.assessment.checks.constraints, 'warn')
+    assert.match(state.report.assessment.reasons.join(' '), /重新核对/)
+    assert.equal(effectiveVerdict(replay({ ...previous, conflict: true }, version)).level, 'red')
+  }
+  assert.equal(effectiveVerdict(replay(previous, STATE_VERSION)).level, 'green')
+  assert.equal(effectiveVerdict(replay(null, undefined)).level, 'green')
+})
+
+test('old projection caches must replay under the qualified pin check', () => {
+  const state = baseState()
+  const old = { ...state, v: 13, report: { ...report(), assessment: { level: 'green' } } }
+  assert.equal(stateSchema.parse(state), state)
+  assert.throws(() => stateSchema.parse(old), /unsupported contextGuard state version: 13/)
 })
 
 test('explicit polarity reversal cannot pass by sharing words', () => {
