@@ -878,8 +878,8 @@ export function matchesPin(pinText, reportTexts) {
 
 const denial = /^(?:禁止|严禁|不要|不得|不可|不准|不允许|不能|切勿|请勿|(?:do not|must not|don't|never)\s+)/iu
 const attribution = /^(?:用户要求|用户|约束|user|constraint)\s*[:：]\s*/iu
-const conditionLead = /^(?:[-*+]\s+|[（(]\s*)?(?:(?:(?:but|and)\s+)?(?:unless|except|only\s+(?:if|when|after|before)|provided\s+that|until|if|when)\b|(?:但(?:是)?\s*)?(?:除非|仅当|只有|仅在|如果|若|未经))/iu
-const conditionMarker = /\b(?:unless|except|if|when|before|after|until|without|provided\s+that)\b|除非|除外|例外|仅当|只有|仅在|未经|方可|才可/iu
+const conditionLead = /^(?:[-*+]\s+|[（(]\s*)?(?:(?:(?:but|and)\s+)?(?:unless|except|only\s+(?:if|when|after|before)|provided\s+that|subject\s+to|until|if|when)\b|(?:(?:the|an?)\s+)?(?:only\s+)?exception(?:\s*[:：]|\s+(?:is|applies)\b)|(?:但(?:是)?\s*|不过)?(?:除非|仅当|只有|仅在|如果|若|未经|前提是|例外|除外))/iu
+const conditionMarker = /\b(?:unless|except|exception|if|when|before|after|until|without|provided\s+that|subject\s+to)\b|除非|除外|例外|仅当|只有|仅在|未经|方可|才可/iu
 
 function hasCondition(text) {
   return conditionLead.test(text) || conditionMarker.test(text)
@@ -892,17 +892,19 @@ function constraintClauses(text) {
     const clause = parts[index].trim().replace(attribution, '')
     if (!clause) continue
     const leading = conditionLead.test(clause)
-    const next = parts[index + 2]?.trim()
+    const next = parts[index + 2]?.trim().replace(attribution, '')
     const qualifiesNext = leading && next && (!clauses.length || /[，,]/u.test(parts[index + 1]))
-    const newSentence = /[。．.!?！？]/u.test(parts[index - 1] ?? '')
-    // A detached exception can qualify its antecedent across a line break.
-    // Where a comma also connects it to the next clause, retain both scopes.
-    if (clauses.length && ((leading && (!qualifiesNext || !newSentence)) || /(?:除外|例外)$/u.test(clause))) {
+    // A new conditional ban on a different action does not qualify the
+    // previous ban. When the scope is ambiguous, do not confirm it.
+    const separateBan = qualifiesNext && clauses.length && denial.test(next) &&
+        !/[，,]/u.test(parts[index - 1]) &&
+        normalizeForMatch(next.replace(denial, '')) !== normalizeForMatch(clauses.at(-1).replace(denial, ''))
+    if (clauses.length && ((leading && !separateBan) || /(?:除外|例外)$/u.test(clause))) {
       clauses[clauses.length - 1] += ' ' + clause
       if (!qualifiesNext) continue
     }
     if (qualifiesNext) {
-      clauses.push(clause + ' ' + next.replace(attribution, ''))
+      clauses.push(clause + ' ' + next)
       index += 2
     } else {
       clauses.push(clause)

@@ -232,6 +232,12 @@ test('a confirmed reversal outweighs other matches, attribution preserves a proh
 
 test('adding an exception does not confirm an absolute ban', async (t) => {
   for (const [pin, text] of [
+    ['Do not edit the proof', 'Do not edit the proof. Exception: archived copies.'],
+    ['Do not edit the proof', 'Do not edit the proof; only after archiving.'],
+    ['Do not edit the proof', 'Do not edit the proof; if approved by the owner.'],
+    ['Do not edit the proof', 'Do not edit the proof; unless approved, do not edit the proof.'],
+    ['禁止编辑样稿', '禁止编辑样稿；除非已批准，不得编辑样稿。'],
+    ['禁止编辑样稿', '禁止编辑样稿；仅在归档后'],
     ['Do not edit the proof', 'Do not edit the proof; unless the proof is archived'],
     ['Do not edit the proof', 'Do not edit the proof unless the proof is archived'],
     ['Do not edit the proof', 'Do not edit the proof;\r\nexcept when the proof is archived'],
@@ -358,6 +364,21 @@ test('independent bans stay confirmed when an unrelated item is uncertain', () =
   assert.equal(noPins.level, 'green')
   assert.equal(noPins.checks.constraints, 'pass')
   assert.equal(noPins.counts.pinsMatched, 0)
+})
+
+test('a condition introducing a distinct prohibition leaves the first ban intact', () => {
+  for (const [text, following] of [
+    ['Do not edit the proof', '; if the sketch is dry, do not move the sketch.'],
+    ['Do not edit the proof', '; unless the sketch is dry, do not move the sketch.'],
+    ['禁止编辑样稿', '；如果底稿未干，不得移动底稿。'],
+    ['禁止编辑样稿', '；除非底稿已干，不得移动底稿。'],
+  ]) {
+    const recalled = report({ constraints: [{ text: text + following, certain: true }], files: [] })
+    const state = { ...baseState(), pins: [{ text }] }
+    assert.equal(assessReport(state, recalled).counts.pinsMatched, 1, following)
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    assert.deepEqual(checkTaskCard(card, recalled), { conflict: false, missing: 0, blocked: 0 }, following)
+  }
 })
 
 test('a neighbouring independent ban survives an exception on another action', () => {

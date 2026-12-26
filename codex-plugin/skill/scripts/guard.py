@@ -237,9 +237,9 @@ WRITE_ACTION = re.compile(r"^(?:修改|编辑|写入|删除|覆盖|创建|部署
                           r"(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)")
 APPROVAL = re.compile(r"^(.+?)前(?:须|需要?|必须|应)(?:获得|得到|经)?(?:用户)?(?:明确)?(?:确认|同意|授权|批准)$")
 QUALIFYING_CLAUSE = re.compile(
-    r"^(?:(?:and |but )?(?:unless|except|only if|provided that|subject to)\b|"
+    r"^(?:(?:and |but )?(?:unless|except|only (?:if|when|before|after)|provided that|subject to|if|when|until)\b|"
     r"(?:the |an? )?(?:only )?exception(?:\s*:| (?:is|applies)\b)|"
-    r"(?:但(?:是)?|不过)?\s*(?:除非|仅当|只有|前提是|例外|除外))|"
+    r"(?:但(?:是)?|不过)?\s*(?:除非|仅当|只有|仅在|如果|若|未经|前提是|例外|除外))|"
     r"(?:例外|除外)$"
 )
 
@@ -269,7 +269,12 @@ def constraint_keys(text: str) -> set[tuple[bool, str]]:
     for separator, part in zip(parts[1::2], parts[2::2]):
         # A trailing exception qualifies the preceding clause across punctuation.
         # Keep its original separator for matching the complete conditional rule.
-        if clauses[-1][0].strip() and QUALIFYING_CLAUSE.search(pin_key(part)):
+        normalized = pin_key(part)
+        # A condition introducing a different prohibition belongs to that
+        # following action, not to the preceding independent prohibition.
+        following = constraint_key(normalized.partition(",")[2])
+        distinct = following[0] and following != constraint_key(clauses[-1][0])
+        if clauses[-1][0].strip() and QUALIFYING_CLAUSE.search(normalized) and not distinct:
             clauses[-1].extend((separator, part))
         else:
             clauses.append([part])
