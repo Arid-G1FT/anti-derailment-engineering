@@ -18,7 +18,10 @@ export function reportedText(text) {
       if (attributedQuote.test(span)) return true
       continue
     }
-    const condition = /^(?:只有|等到|必须)/u.test(intro) && accept.test(span)
+    // A complete standalone success condition can put its predicate last.
+    // Do not use that predicate to legitimize a separate command in a report.
+    const condition = accept.test(span) && (/^(?:只有|等到|必须)/u.test(intro) ||
+      (span.trimEnd() === text.trim() && /才算(?:完成|通过)[。.!！]?\s*$/u.test(span)))
     if (!prohibition.test(intro) && !classify(intro) && !condition) return true
     if (attributedQuote.test(span) && !literalWording.test(span.slice(intro.length))) return true
   }
@@ -143,11 +146,12 @@ export function beforeReference(text, { scopeOnly = false } = {}) {
     cursor = start + segment.length
     if (reportedText(segment)) {
       const prefix = text.slice(0,start).trimEnd()
-      // A section label such as "For reference:" starts a separate block.
-      // It does not need a closing quotation mark.
-      if (switchEnd && !referenceIntro.test(segment.trimStart())) return prefix
+      // An unquoted reference starts a separate block. There is no closing
+      // quote after which to consider a possible owner qualification.
+      const reference = text.slice(start).trimStart()
+      const intro = referenceIntro.exec(reference)?.[0]
+      if (switchEnd && (!intro || !quoteEnd.has(reference.slice(intro.length).trimStart()[0]))) return prefix
       if (!scopeOnly) {
-        const reference = text.slice(start).trimStart()
         const end = closedReferenceEnd(reference)
         if (!end || !/^[\s.!。！]*$/u.test(reference.slice(end))) {
           // Still keep a standalone task switch, without the intervening facts.

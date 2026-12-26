@@ -2350,6 +2350,50 @@
       "present": [
         "请帮我生成一张写着‘封面’、‘目录’和'索引'的卡片"
       ]
+    },
+    {
+      "name": "explicit-switch-restriction-before-unquoted-report-en",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\nThe old changelog says the previous note used three paragraphs."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "上一版共分三段",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
+    },
+    {
+      "name": "explicit-switch-restriction-before-unquoted-report-zh",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "New task: Draft the release note.\nDo not send it to customers.\n旧清单写着上一版共分三段。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "three paragraphs",
+        "上一版共分三段",
+        "Please prepare the inventory"
+      ],
+      "present": [
+        "Do not send it to customers"
+      ]
     }
   ]
 }

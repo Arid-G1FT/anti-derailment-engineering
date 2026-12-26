@@ -197,7 +197,7 @@ def owned_scope(text):
             # switch earlier in this same message remains effective; a switch
             # mentioned later in the reference cannot rotate the task.
             end = pos
-            if latest and intro:
+            if latest and quoted:
                 # A suffix may withdraw a fact stated after the switch. Keep
                 # the standalone switch but not possibly superseded updates.
                 closing = reference_closing_quote(text[pos:])
