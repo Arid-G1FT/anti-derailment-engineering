@@ -176,10 +176,13 @@ export function beforeReference(text, options) {
 }
 
 function withdrawnRequest(target, text) {
-  const match = target.exec(norm(text))
-  // Only a request is withdrawn by its object name. Evidence requirements,
-  // review results and restrictions are independent records.
-  return match && (match[0] === norm(text) || ((goal.test(text) || request.test(text)) && !ban.test(text)))
+  const value = norm(text)
+  if (target.exec(value)?.[0] === value) return true
+  if (ban.test(text) || !(goal.test(text) || request.test(text))) return false
+  // Match the request's object, not another deliverable that mentions it.
+  const object = value.replace(/^(?:(?:please|help me|i (?:would like|want|need) you to)\s+[a-z]+\s+|(?:帮我|请(?:你)?(?:帮我)?|我想请你|我需要你)(?:先)?(?:做|准备|生成|整理|编写|写|汇总|检查|修改|核对|修复|设计|更新|开发|实现))\s*/u, '')
+    .replace(/^(?:(?:the|an?|my|our)\s+|这份|这张|一份|一张)/u, '')
+  return target.exec(object)?.[0] === object
 }
 
 function withdrawnItem(row) {
@@ -227,7 +230,9 @@ function referenceParts(text, { scopeOnly = false } = {}) {
       const intro = referenceIntro.exec(reference)?.[0]
       if (switchEnd && (!intro || !quoteEnd.has(reference.slice(intro.length).trimStart()[0]))) return { prefix }
       let row, withdrawn
-      if (!scopeOnly) {
+      // Without a prior explicit switch, an ambiguous quoted tail must
+      // quarantine the former task in both the scope and capture paths.
+      if (!scopeOnly || !switchEnd) {
         const end = closedReferenceEnd(reference)
         const tail = end && reference.slice(end).replace(/^[\s.!。！;；，]+/u,'').trimEnd()
         if (tail) row = ownerAfterReference(text, text.length - reference.length + end)
@@ -273,12 +278,12 @@ function closedReferenceEnd(text) {
   if (/[<>\x00\x60]|~~~/u.test(text)) return null
   const intro = referenceIntro.exec(text)
   if (!intro || qualified.test(intro[0]) || uncertain.test(intro[0])) return null
-  const afterIntro = text.slice(intro[0].length)
+  const afterIntro = text.slice(intro[0].length).trimStart()
   const opening = quote.exec(afterIntro)
   if (!opening || opening.index !== 0 || !quoteEnd.has(opening[0])) return null
   const closing = matchingQuote(afterIntro.slice(1), quoteEnd.get(opening[0]))
   if (!closing || closing[0] !== quoteEnd.get(opening[0])) return null
-  return intro[0].length + closing.index + 2
+  return text.length - afterIntro.length + closing.index + 2
 }
 
 function ownerAfterReference(text, afterQuote) {

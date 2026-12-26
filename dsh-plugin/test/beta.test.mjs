@@ -871,6 +871,54 @@ test('natural task facts: an earlier delivery can still require an archive recei
   assert.equal((await h.execute('read u0-2')).kind, 'error')
 })
 
+test('natural task facts: withdrawing a deliverable keeps an ordinary request for its receipt', async t => {
+  for (const [text, receipt, withdrawn] of [
+    ['New task: Draft the release note.\nPlease prepare a receipt for the map.\nPlease prepare the map.\nThe old checklist says "Add a cover page".\nI withdraw the map request.', /Please prepare a receipt for the map/u, /Please prepare the map(?=[.\s]|$)/u],
+    ['新任务：整理目录。\n请帮我准备地图的签收回执。\n请帮我准备地图。\n旧清单写着“加封面”。\n我撤回地图的要求。', /请帮我准备地图的签收回执/u, /请帮我准备地图(?=[。\s]|$)/u],
+  ]) await t.test(String(receipt), async t => {
+    const h = harness(await project(t), { autoProbe: false })
+    t.after(h.close)
+    await h.user(text)
+    const panel = await h.execute('panel')
+    assert.match(panel.text, receipt)
+    assert.doesNotMatch(panel.text, withdrawn)
+    const source = await h.execute('read u0-2')
+    assert.equal(source.kind, 'success')
+    assert.match(source.text, receipt)
+    assert.doesNotMatch(source.text, withdrawn)
+  })
+})
+
+test('ambiguous reported switch retires the active task, while a normal update keeps it', async t => {
+  for (const text of [
+    'Please update the inventory.\nThe old notebook says "Use a cover page".\nNew task: Draft a different note.',
+    'Please update the inventory.\nThe old notebook says "Use a cover page.\nNew task: Draft a different note.',
+  ]) await t.test(text, async t => {
+    const h = harness(await project(t), { autoProbe: false })
+    t.after(h.close)
+    await h.user('Please prepare the inventory.')
+    await h.user(text)
+    const panel = await h.execute('panel')
+    assert.match(panel.text, /作用域待核验/u)
+    assert.match(panel.text, /历史参考：.*Please prepare the inventory/u)
+    const current = panel.text.split('上次已确认的任务')[0]
+    assert.doesNotMatch(current, /Please prepare the inventory|Please update the inventory|Draft a different note/u)
+    assert.doesNotMatch(panel.text, /Please update the inventory|Draft a different note/u)
+    const draft = await h.execute('handoff draft')
+    assert.match(draft.text, /待确认/u)
+    assert.doesNotMatch(draft.text, /Please prepare the inventory|Please update the inventory|Draft a different note/u)
+    await h.user('New task: Prepare a fresh summary.')
+    assert.match((await h.execute('panel')).text, /Prepare a fresh summary/u)
+  })
+  await t.test('ordinary continuation', async t => {
+    const h = harness(await project(t), { autoProbe: false })
+    t.after(h.close)
+    await h.user('Please prepare the inventory.')
+    await h.user('Please update the inventory.')
+    assert.match((await h.execute('panel')).text, /Please prepare the inventory/u)
+  })
+})
+
 test('natural task facts: the real /guard panel and /guard read handlers agree with the shared cases', async t => {
   const { cases } = JSON.parse(await readFile(new URL('../../tests/fixtures/natural-task-capture.json', import.meta.url), 'utf8'))
   for (const entry of cases) await t.test(entry.name, async t => {

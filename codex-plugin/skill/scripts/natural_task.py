@@ -219,9 +219,14 @@ def withdrawn_item(sentence):
 def withdrawn_request(target, span):
     # Match a request, not every reference to the same noun. An evidence
     # requirement, review result or prohibition is a separate record.
-    if not GOAL.match(span):
+    request = GOAL.match(span)
+    if not request:
         return target.fullmatch(span.casefold())
-    return target.search(span.casefold())
+    # A withdrawal names the requested object, not a noun in another
+    # deliverable such as "a receipt for the map" or "地图的签收回执".
+    obj = re.sub(r"^(?:(?:the|an?|my|our)\s+|这份|这张|一份|一张)", "",
+                 span[request.end():].strip().casefold())
+    return target.fullmatch(obj)
 
 
 def direct_check(span, intro):

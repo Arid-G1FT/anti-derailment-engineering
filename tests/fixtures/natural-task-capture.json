@@ -4911,6 +4911,106 @@
         "不要发送简报",
         "加封面"
       ]
+    },
+    {
+      "name": "scoped-undo-map-0-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nPlease prepare a receipt for the map.\nPlease prepare the map.\nThe old checklist says \"Add a cover page\".\nI withdraw the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "status": "stated",
+          "text": "Please prepare a receipt for the map"
+        }
+      ],
+      "present": [
+        "Please prepare a receipt for the map",
+        "I withdraw the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Add a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "scoped-undo-map-0-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nPlease prepare the map.\nPlease prepare a receipt for the map.\nThe old checklist says \"Add a cover page\".\nI withdraw the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "status": "stated",
+          "text": "Please prepare a receipt for the map"
+        }
+      ],
+      "present": [
+        "Please prepare a receipt for the map",
+        "I withdraw the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Add a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "scoped-undo-map-3-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n请帮我核对地图的签收回执。\n请帮我准备地图。\n旧清单写着“加封面”。\n我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "status": "stated",
+          "text": "请帮我核对地图的签收回执"
+        }
+      ],
+      "present": [
+        "请帮我核对地图的签收回执",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "Add a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "scoped-undo-map-3-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n请帮我准备地图。\n请帮我核对地图的签收回执。\n旧清单写着“加封面”。\n我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "status": "stated",
+          "text": "请帮我核对地图的签收回执"
+        }
+      ],
+      "present": [
+        "请帮我核对地图的签收回执",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "Add a cover page",
+        "加封面"
+      ]
     }
   ]
 }
