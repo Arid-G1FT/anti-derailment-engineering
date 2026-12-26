@@ -375,6 +375,11 @@ test('a condition introducing a distinct prohibition leaves the first ban intact
   for (const [text, following] of [
     ['Do not edit the proof', '; if the sketch is dry, do not move the sketch.'],
     ['Do not edit the proof', '; unless the sketch is dry, do not move the sketch.'],
+    ['Do not edit the proof', '; provided that the sketch is dry, you may move the sketch.'],
+    ['Do not edit the proof', '; but if the sketch is damp, do not move the sketch.'],
+    ['Do not edit the proof', '; only after the sketch is dry, you may move the sketch.'],
+    ['禁止编辑样稿', '；前提是底稿已干，可以移动底稿。'],
+    ['禁止编辑样稿', '；但如果底稿未干，不得移动底稿。'],
     ['Do not edit the proof', '; if the sketch is dry, you may move the sketch.'],
     ['禁止编辑样稿', '；如果底稿已干，可以移动底稿。'],
     ['禁止编辑样稿', '；如果底稿已干，那么不得移动底稿。'],
@@ -392,6 +397,9 @@ test('a condition introducing a distinct prohibition leaves the first ban intact
 
 test('a conditional permission on a different action cannot hide a direct reversal', () => {
   for (const [text, reversal] of [
+    ['Do not edit the proof', 'Edit the proof; provided that the sketch is dry, you may move the sketch.'],
+    ['Do not edit the proof', 'Edit the proof; but if the sketch is dry, you may move the sketch.'],
+    ['禁止编辑草稿', '允许编辑草稿；前提是底稿已干，可以移动底稿。'],
     ['禁止编辑草稿', '允许编辑草稿；如果底稿已干，可以移动底稿。'],
     ['Do not edit the proof', 'Allow editing the sketch. Edit the proof; if the sketch is dry, you may move the sketch.'],
   ]) {

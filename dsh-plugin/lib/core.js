@@ -883,12 +883,12 @@ export function matchesPin(pinText, reportTexts) {
 const denial = /^(?:禁止|严禁|不要|不得|不可|不准|不允许|不能|切勿|请勿|(?:do not|must not|don't|never)\s+)/iu
 const attribution = /^(?:用户要求|用户|约束|user|constraint)\s*[:：]\s*/iu
 const permission = /^(?:允许|可以|同意|批准|(?:allow|(?:you\s+)?(?:may|can))\s+)/iu
-const conditionStart = /^(?:(?:unless|if|when|until|only\s+if)\b|除非|如果|若|未经|仅当|只有|仅在)/iu
-const conditionLead = /^(?:[-*+]\s+|[（(]\s*)?(?:(?:(?:but|and)\s+)?(?:unless|except|only\s+(?:if|when|after|before)|provided\s+that|subject\s+to|until|if|when)\b|(?:(?:the|an?)\s+)?(?:only\s+)?exception(?:\s*[:：]|\s+(?:is|applies)\b)|(?:但(?:是)?\s*|不过)?(?:除非|仅当|只有|仅在|如果|若|未经|前提是|例外|除外))/iu
+const conditionStart = /^(?:[-*+]\s+|[（(]\s*)?(?:(?:(?:but|and)\s+)?(?:unless|only\s+(?:if|when|after|before)|provided\s+that|subject\s+to|until|if|when)\b|(?:但(?:是)?\s*|不过)?(?:除非|仅当|只有|仅在|如果|若|未经|前提是))/iu
+const explicitException = /^(?:[-*+]\s+|[（(]\s*)?(?:(?:(?:but|and)\s+)?except\b|(?:(?:the|an?)\s+)?(?:only\s+)?exception(?:\s*[:：]|\s+(?:is|applies)\b)|(?:但(?:是)?\s*|不过)?(?:例外|除外))|(?:除外|例外)$/iu
 const conditionMarker = /\b(?:unless|except|exception|if|when|before|after|until|without|provided\s+that|subject\s+to)\b|除非|除外|例外|仅当|只有|仅在|未经|方可|才可/iu
 
 function hasCondition(text) {
-  return conditionLead.test(text) || conditionMarker.test(text)
+  return conditionStart.test(text) || explicitException.test(text) || conditionMarker.test(text)
 }
 
 function ruleAction(text) {
@@ -901,16 +901,17 @@ function constraintClauses(text) {
   for (let index = 0; index < parts.length; index += 2) {
     const clause = parts[index].trim().replace(attribution, '')
     if (!clause) continue
-    const leading = conditionLead.test(clause)
+    const leading = conditionStart.test(clause)
+    const exception = explicitException.test(clause)
     const next = parts[index + 2]?.trim().replace(attribution, '')
-    const qualifiesNext = leading && next && (!clauses.length || /[，,]/u.test(parts[index + 1]))
+    const qualifiesNext = (leading || exception) && next && (!clauses.length || /[，,]/u.test(parts[index + 1]))
     // A condition introducing another action cannot erase an earlier
     // match or conflict. An explicit exception still attaches to its rule.
     const consequent = next?.replace(/^(?:then\s+|那么|则)\s*/iu, '')
-    const separate = qualifiesNext && clauses.length && conditionStart.test(clause) &&
+    const separate = qualifiesNext && clauses.length && leading &&
         !/[，,]/u.test(parts[index - 1]) && (denial.test(consequent) || permission.test(consequent)) &&
         ruleAction(consequent) !== ruleAction(clauses.at(-1))
-    if (clauses.length && ((leading && !separate) || /(?:除外|例外)$/u.test(clause))) {
+    if (clauses.length && (exception || (leading && !separate))) {
       clauses[clauses.length - 1] += ' ' + clause
       if (!qualifiesNext) continue
     }

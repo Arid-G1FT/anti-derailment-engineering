@@ -237,12 +237,14 @@ WRITE_ACTION = re.compile(r"^(?:修改|编辑|写入|删除|覆盖|创建|部署
                           r"(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)")
 APPROVAL = re.compile(r"^(.+?)前(?:须|需要?|必须|应)(?:获得|得到|经)?(?:用户)?(?:明确)?(?:确认|同意|授权|批准)$")
 PERMISSION = re.compile(r"^(?:可以|允许|同意|批准|(?:allow|(?:you )?(?:can|may))\s+)\s*(.+)$")
-CONDITION_START = re.compile(r"^(?:(?:unless|if|when|until|only if)\b|除非|如果|若|未经|仅当|只有|仅在)")
-QUALIFYING_CLAUSE = re.compile(
-    r"^(?:(?:and |but )?(?:unless|except|only (?:if|when|before|after)|provided that|subject to|if|when|until)\b|"
+CONDITION_START = re.compile(
+    r"^(?:[-*+] |[(]\s*)?(?:(?:and |but )?(?:unless|only (?:if|when|before|after)|provided that|subject to|if|when|until)\b|"
+    r"(?:但(?:是)?|不过)?\s*(?:除非|仅当|只有|仅在|如果|若|未经|前提是))"
+)
+EXPLICIT_EXCEPTION = re.compile(
+    r"^(?:[-*+] |[(]\s*)?(?:(?:and |but )?except\b|"
     r"(?:the |an? )?(?:only )?exception(?:\s*:| (?:is|applies)\b)|"
-    r"(?:但(?:是)?|不过)?\s*(?:除非|仅当|只有|仅在|如果|若|未经|前提是|例外|除外))|"
-    r"(?:例外|除外)$"
+    r"(?:但(?:是)?|不过)?\s*(?:例外|除外))|(?:例外|除外)$"
 )
 
 
@@ -276,9 +278,9 @@ def constraint_keys(text: str) -> set[tuple[bool, str]]:
         # such as "Exception: archived copies" still qualifies the first one.
         tail = re.sub(r"^(?:then\s+|那么|则)", "", normalized.partition(",")[2].strip()).strip()
         following = DENIAL.fullmatch(tail) or PERMISSION.fullmatch(tail)
-        distinct = (CONDITION_START.match(normalized) and following
-                    and action_key(following[1]) != constraint_key(clauses[-1][0])[1])
-        if clauses[-1][0].strip() and QUALIFYING_CLAUSE.search(normalized) and not distinct:
+        distinct = following and action_key(following[1]) != constraint_key(clauses[-1][0])[1]
+        attached = EXPLICIT_EXCEPTION.search(normalized) or (CONDITION_START.match(normalized) and not distinct)
+        if clauses[-1][0].strip() and attached:
             clauses[-1].extend((separator, part))
         else:
             clauses.append([part])
