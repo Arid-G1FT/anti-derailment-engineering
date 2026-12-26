@@ -1,5 +1,5 @@
 import { resumesTask, textOfContent } from './core.js'
-import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, beforeReference, prohibition, request } from './natural-facts.js'
+import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, beforeReference, referenceParts, prohibition, request } from './natural-facts.js'
 
 export const success = (text) => ({ kind: 'success', text })
 export const failure = (text) => ({ kind: 'error', text })
@@ -58,9 +58,11 @@ export function taskBoundary(text) {
 // Purpose-limited task boundary: the handoff auditor still uses taskBoundary.
 export function captureTaskBoundary(text, existing = false) {
   if (containsCredential(text) || text.length > 8192) return { kind:'unknown' }
-  text = beforeReference(text, { scopeOnly:true }) || text
+  const scope = referenceParts(text, { scopeOnly:true })
+  text = scope.prefix || text
   if (reportedText(text)) {
     if (existing && naturalRows(text, { owner:true }).length) return { kind:'same' }
+    if (scope.unownedLine) return { kind:'unknown' }
     // An explicitly quoted example is not a new instruction. Other mixed
     // messages may switch tasks; never leave the former scope active on a guess.
     const onlyQuotation = /^(?:(?:here is |here's )?(?:a |an )?(?:quote|quotation|example)\s*[:：]|(?:例如|举例|示例|引用)\s*[:：])/iu.test(text)

@@ -5011,6 +5011,210 @@
         "Add a cover page",
         "加封面"
       ]
+    },
+    {
+      "name": "en-reference-opener-next-line",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nPlease prepare the map.\nThe old notebook says:\n\"Use a cover page\".\nI withdraw the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "Do not send the brief",
+          "status": "stated"
+        },
+        {
+          "kind": "decision",
+          "text": "I withdraw the map request",
+          "status": "stated"
+        }
+      ],
+      "present": [
+        "Do not send the brief",
+        "I withdraw the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "en-withdraw-then-pending",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nPlease prepare the map.\nThe old notebook says \"Use a cover page\".\nI withdraw the map request.\nStill missing the receipt."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "Do not send the brief",
+          "status": "stated"
+        },
+        {
+          "kind": "decision",
+          "text": "I withdraw the map request",
+          "status": "stated"
+        },
+        {
+          "kind": "pending",
+          "text": "Still missing the receipt",
+          "status": "stated"
+        }
+      ],
+      "present": [
+        "Do not send the brief",
+        "I withdraw the map request",
+        "Still missing the receipt"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "en-pending-then-withdraw",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note. Do not send the brief. Please prepare the map. The old notebook says \"Use a cover page\". Still missing the receipt. I withdraw the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "Do not send the brief",
+          "status": "stated",
+          "clause": 2
+        },
+        {
+          "kind": "pending",
+          "text": "Still missing the receipt",
+          "status": "stated",
+          "clause": 5
+        },
+        {
+          "kind": "decision",
+          "text": "I withdraw the map request",
+          "status": "stated",
+          "clause": 6
+        }
+      ],
+      "present": [
+        "Do not send the brief",
+        "Still missing the receipt",
+        "I withdraw the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "zh-reference-opener-next-line",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n请帮我准备地图。\n旧清单写着：\n“加封面”。\n我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "不要发送简报",
+          "status": "stated"
+        },
+        {
+          "kind": "decision",
+          "text": "我撤回地图的要求",
+          "status": "stated"
+        }
+      ],
+      "present": [
+        "不要发送简报",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "加封面"
+      ]
+    },
+    {
+      "name": "zh-withdraw-then-pending",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n不要发送简报。\n请帮我准备地图。\n旧清单写着“加封面”。\n我撤回地图的要求。\n还缺签收回执。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "不要发送简报",
+          "status": "stated"
+        },
+        {
+          "kind": "decision",
+          "text": "我撤回地图的要求",
+          "status": "stated"
+        },
+        {
+          "kind": "pending",
+          "text": "还缺签收回执",
+          "status": "stated"
+        }
+      ],
+      "present": [
+        "不要发送简报",
+        "我撤回地图的要求",
+        "还缺签收回执"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "加封面"
+      ]
+    },
+    {
+      "name": "zh-pending-then-withdraw",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。请帮我准备地图。旧清单写着“加封面”。还缺签收回执。我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "不要发送简报",
+          "status": "stated",
+          "clause": 2
+        },
+        {
+          "kind": "pending",
+          "text": "还缺签收回执",
+          "status": "stated",
+          "clause": 5
+        },
+        {
+          "kind": "decision",
+          "text": "我撤回地图的要求",
+          "status": "stated",
+          "clause": 6
+        }
+      ],
+      "present": [
+        "不要发送简报",
+        "还缺签收回执",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "加封面"
+      ]
     }
   ]
 }

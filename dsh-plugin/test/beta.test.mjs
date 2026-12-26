@@ -891,6 +891,9 @@ test('natural task facts: withdrawing a deliverable keeps an ordinary request fo
 
 test('ambiguous reported switch retires the active task, while a normal update keeps it', async t => {
   for (const text of [
+    '旧清单写着“加封面”。\n新任务：整理目录。',
+    "测试日志写着'验收未通过'。\n新任务：整理目录。",
+    'The old notebook says "Use a cover page".\nNew task: Draft a different note.',
     'Please update the inventory.\nThe old notebook says "Use a cover page".\nNew task: Draft a different note.',
     'Please update the inventory.\nThe old notebook says "Use a cover page.\nNew task: Draft a different note.',
   ]) await t.test(text, async t => {
@@ -902,11 +905,11 @@ test('ambiguous reported switch retires the active task, while a normal update k
     assert.match(panel.text, /作用域待核验/u)
     assert.match(panel.text, /历史参考：.*Please prepare the inventory/u)
     const current = panel.text.split('上次已确认的任务')[0]
-    assert.doesNotMatch(current, /Please prepare the inventory|Please update the inventory|Draft a different note/u)
+    assert.doesNotMatch(current, /Please prepare the inventory|Please update the inventory|Draft a different note|整理目录/u)
     assert.doesNotMatch(panel.text, /Please update the inventory|Draft a different note/u)
     const draft = await h.execute('handoff draft')
     assert.match(draft.text, /待确认/u)
-    assert.doesNotMatch(draft.text, /Please prepare the inventory|Please update the inventory|Draft a different note/u)
+    assert.doesNotMatch(draft.text, /Please prepare the inventory|Please update the inventory|Draft a different note|整理目录/u)
     await h.user('New task: Prepare a fresh summary.')
     assert.match((await h.execute('panel')).text, /Prepare a fresh summary/u)
   })

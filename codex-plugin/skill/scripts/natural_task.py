@@ -145,7 +145,8 @@ def reference_closing_quote(text):
     intro = REFERENCE_INTRO.match(text)
     if not intro or QUALIFIED.search(intro[0]) or MAYBE.search(intro[0]) or re.search(r"[<>\x00\x60]|~~~", text):
         return None
-    opening = QUOTE.match(text, intro.end())
+    # Skip a line break after the attribution without shifting source offsets.
+    opening = QUOTE.match(text, len(text) - len(text[intro.end():].lstrip()))
     if not opening or opening[0] not in QUOTE_END:
         return None
     return matching_quote(text, opening.end())
@@ -238,34 +239,29 @@ def direct_check(span, intro):
     return LEGACY_CHECK.match(result)
 
 
-def after_closed_reference(text):
-    # Recover only an independent final owner sentence, never the quoted body.
-    closing = reference_closing_quote(text)
-    if not closing:
-        return None
-    # A full stop may be inside the quotation. Count the quoted prefix
-    # once, then read the independent owner sentence from the original tail.
+def after_closed_reference(text, closing):
+    # Only recover a sequence of explicit owner withdrawals and missing
+    # items. A qualification anywhere in that sequence invalidates the split.
     end = REFERENCE_END.match(text, closing.end())
     if not end and text[closing.start() - 1] not in ".!?。！？":
-        return None
-    boundary = end.end() if end else closing.end()
-    tail = list(segments(text[boundary:]))
-    if not tail:
-        return None
-    index, sentence = tail[-1]
-    start = text.rfind(sentence)
-    if not (owner_retraction(text[start:]) or standalone_pending(text[start:])):
-        return None
-    description = text[boundary:start].strip()
-    if end and end[1] == "，":
-        if not description:
-            return None
-        index -= 1  # The historical note belongs to the same sentence.
-    index += sum(1 for _ in segments(text[:closing.start()]))
-    if description and (len(description) > 120 or not HISTORICAL.fullmatch(description) or QUOTE.search(description)
-                        or QUALIFIED.search(description) or REPORTED.search(description) or MAYBE.search(description)):
-        return None
-    return index, sentence
+        return []
+    rest = text[end.end() if end else closing.end():].lstrip()
+    description = HISTORICAL.match(rest)
+    joined = bool(end and end[1] == "，")
+    if joined and not description:
+        return []
+    if description and (len(description[0]) > 120 or any(rule.search(description[0]) for rule in
+                        (QUOTE, QUALIFIED, REPORTED, MAYBE))):
+        return []
+    offset = sum(1 for _ in segments(text[:closing.start()])) - int(joined)
+    rows = []
+    for index, sentence in segments(rest):
+        if description and index == 1:
+            continue
+        if not (owner_retraction(sentence) or standalone_pending(sentence)):
+            return []
+        rows.append((offset + index, sentence))
+    return rows
 
 
 def owned_scope(text):
@@ -281,7 +277,7 @@ def owned_scope(text):
         direct = SWITCH.match(first)
         return (direct if direct and not MAYBE.search(first) else None), []
     latest = None
-    cursor, end, extra, withdrawn = 0, len(text), [], ""
+    cursor, end, extra, withdrawn = 0, len(text), [], []
     for i, span in segments(text):
         pos = text.find(span, cursor)
         cursor = pos + len(span)
@@ -304,11 +300,13 @@ def owned_scope(text):
                 reference = text[pos:]
                 closing = reference_closing_quote(reference)
                 tail = reference[closing.end():].lstrip(" \r\n\t.!。！;；，").rstrip() if closing else ""
-                recovered = after_closed_reference(reference) if tail else None
+                recovered = after_closed_reference(reference, closing) if tail else []
                 if recovered:
-                    index, sentence = recovered
-                    extra.append((sentence, i + index - 2))
-                    withdrawn = withdrawn_item(sentence)
+                    for index, sentence in recovered:
+                        extra.append((sentence, i + index - 2))
+                        target = withdrawn_item(sentence)
+                        if target:
+                            withdrawn.append(target)
                 # Unknown qualifications may change any preceding instruction.
                 elif not closing or (tail and not independent_followup(tail)):
                     end = latest[3] if latest else 0
@@ -325,11 +323,11 @@ def owned_scope(text):
         # Only preserve an existing owner update, never unrelated narrative.
         if len(list(extract(prefix, owner=True))) != len(list(segments(prefix))):
             return switch, extra
-    if withdrawn and withdrawn.search(prefix.casefold()):
+    if withdrawn:
         # Remove only affected sentences. Retain positions from the original
         # source, even when the withdrawn item is between unrelated facts.
         kept = [(span, offset + index - 1) for index, span in segments(prefix)
-                if (switch and index == 1) or not withdrawn_request(withdrawn, span)]
+                if (switch and index == 1) or not any(withdrawn_request(target, span) for target in withdrawn)]
         return switch, kept + extra
     return switch, [(prefix, offset), *extra]
 

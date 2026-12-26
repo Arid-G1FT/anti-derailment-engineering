@@ -109,11 +109,11 @@ export function naturalRows(text, { owner = false } = {}) {
   if (!text || text.length > 8192) return []
   if (reportedText(text)) {
     if (!owner) return []
-    const { prefix, row, withdrawn } = referenceParts(text)
+    const { prefix, extra = [], withdrawn = [] } = referenceParts(text)
     // Keep source locations intact when a withdrawal affects only one clause.
     const rows = prefix ? naturalRows(prefix, { owner:true }).filter(r =>
-      !withdrawn || r.startsTask || !withdrawnRequest(withdrawn, r.text)) : []
-    if (row) rows.push(row)
+      r.startsTask || !withdrawn.some(target => withdrawnRequest(target, r.text))) : []
+    rows.push(...extra)
     return rows
   }
   if (foldedCondition(text)) {
@@ -159,16 +159,16 @@ function* sourceSpans(text) {
 // On attributed input, the only safe scope transition is an explicit owner
 // switch before the reference starts. Knowing the scope does not by itself
 // permit storing the prefix: a later exception can qualify any kind of fact.
-export function beforeReference(text, options) {
-  const { prefix, withdrawn } = referenceParts(text, options)
-  if (!withdrawn) return prefix
+export function beforeReference(text) {
+  const { prefix, withdrawn } = referenceParts(text)
+  if (!withdrawn?.length) return prefix
   // Legacy records cite source lines. Keep the contiguous prefix before
   // a withdrawn clause, including requirements, without joining fragments.
   return prefix.split(/\r?\n/u).map(line => {
-    if (!withdrawn.test(norm(line))) return line
+    if (!withdrawn.some(target => target.test(norm(line)))) return line
     let end = 0
     for (const {segment} of sourceSpans(line)) {
-      if (withdrawnRequest(withdrawn, segment.trim().replace(/[。.!！?？;；]+$/u,''))) break
+      if (withdrawn.some(target => withdrawnRequest(target, segment.trim().replace(/[。.!！?？;；]+$/u,'')))) break
       end += segment.length
     }
     return line.slice(0,end)
@@ -218,7 +218,7 @@ function independentFollowup(text) {
   })
 }
 
-function referenceParts(text, { scopeOnly = false } = {}) {
+export function referenceParts(text, { scopeOnly = false } = {}) {
   if (text.length > 8192 || !reportedText(text)) return { prefix:'' }
   let cursor = 0, switchEnd = 0
   for (const {segment} of sourceSpans(text)) {
@@ -229,24 +229,28 @@ function referenceParts(text, { scopeOnly = false } = {}) {
       const reference = text.slice(start).trimStart()
       const intro = referenceIntro.exec(reference)?.[0]
       if (switchEnd && (!intro || !quoteEnd.has(reference.slice(intro.length).trimStart()[0]))) return { prefix }
-      let row, withdrawn
+      let extra = []
       // Without a prior explicit switch, an ambiguous quoted tail must
       // quarantine the former task in both the scope and capture paths.
       if (!scopeOnly || !switchEnd) {
         const end = closedReferenceEnd(reference)
         const tail = end && reference.slice(end).replace(/^[\s.!。！;；，]+/u,'').trimEnd()
-        if (tail) row = ownerAfterReference(text, text.length - reference.length + end)
-        withdrawn = withdrawnItem(row)
-        if (!end || (tail && !row?.kind && !independentFollowup(tail))) {
-          return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', row }
+        if (tail) extra = ownerAfterReference(text, text.length - reference.length + end)
+        if (!end || (tail && !extra.some(row => row.kind) && !independentFollowup(tail))) {
+          // A same-line reported log (including a switch lookalike) keeps
+          // its historical meaning. Material on a new line outside a closed
+          // quotation is not covered by that same-line exemption.
+          const unownedLine = Boolean(tail && /\r?\n\s*\S/u.test(reference.slice(end)))
+          return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', extra, unownedLine }
         }
       }
-      if (switchEnd) return { prefix, row, withdrawn }
+      const withdrawn = extra.map(withdrawnItem).filter(Boolean)
+      if (switchEnd) return { prefix, extra, withdrawn }
       if (prefix && intro && quoteEnd.has(reference.slice(intro.length).trimStart()[0])) {
         const rows = naturalRows(prefix)
-        if (rows.length && rows.every(r => r.kind && !r.startsTask)) return { prefix, row, withdrawn }
+        if (rows.length && rows.every(r => r.kind && !r.startsTask)) return { prefix, extra, withdrawn }
       }
-      return { prefix:'', row }
+      return { prefix:'', extra }
     }
     if (switchGoal.test(segment.trim()) && !uncertain.test(segment)) switchEnd = cursor
   }
@@ -287,34 +291,38 @@ function closedReferenceEnd(text) {
 }
 
 function ownerAfterReference(text, afterQuote) {
-  // Retain original positions even if an owner sentence precedes the quote.
   const end = referenceEnd.exec(text.slice(afterQuote))
-  if (!end && !/[。.!！?？]/u.test(text[afterQuote-2])) return null
+  if (!end && !/[。.!！?？]/u.test(text[afterQuote-2])) return []
   const afterReference = afterQuote + (end?.[0].length ?? 0)
-  const last = Array.from(sourceSpans(text.slice(afterReference))).at(-1)
-  if (!last) return null
-  const start = text.lastIndexOf(last.segment.trimStart())
-  const tail = text.slice(start)
-  // These clauses stay in the current scope. Emit only the source span.
-  const asserted = ownerRetraction(tail)
-  const missing = pending.test(tail) && !uncertain.test(tail) && !givenPermission.test(tail)
-    && !qualified.test(tail) && !reportedText(tail) && !quote.test(tail)
-    && !/[,，;；:：]|\b(?:to|instead|except|but)\b|但是|可以|例外|改为/iu.test(tail)
-  const nonAssertion = /^(?:(?:请勿|切勿|别|不要)(?:认为|以为|误解|误会)|[\p{L}\p{N}]{1,24}?强调)/u.exec(tail)
-  if (!missing && !asserted && (!nonAssertion || !ownerRetraction(tail.slice(nonAssertion[0].length), true))) return null
-  const description = text.slice(afterReference,start).trim()
+  const parts = Array.from(sourceSpans(text.slice(afterReference))).filter(r => r.segment.trim())
   const joined = end?.[1] === '，'
-  if (joined && !description) return null
-  // A quote ending with its own full stop is one boundary, including
-  // when the historical note starts with an unfamiliar sentence head.
-  const line = text.slice(0,start).split(/\r?\n/u).length - 1
+  const description = parts[0]?.segment.trim()
+  if (description && historical.test(description)) {
+    if (description.length > 120 || quote.test(description) || qualified.test(description) ||
+        reportedText(description) || uncertain.test(description)) return []
+    parts.shift()
+  } else if (joined) return []
+  // Keep the source line and clause of every owner statement. Unknown
+  // material could qualify the whole tail, so do not keep a partial list.
+  const lineOffset = text.slice(0,afterReference).split(/\r?\n/u).length - 1
   const quoteLines = text.slice(0,afterQuote-1).split(/\r?\n/u)
-  const sameLine = line === quoteLines.length - 1
-  const clause = last.clause + (sameLine ? Array.from(sourceSpans(quoteLines.at(-1))).length - Number(joined) : 0)
-  if (description && (description.length > 120 || !historical.test(description) || quote.test(description) || qualified.test(description) ||
-      reportedText(description) || uncertain.test(description))) return null
-  const sentence = last.segment.trim().replace(/[。.!！]+$/u,'')
-  return { line, clause, text:sentence, ...(asserted ? retractionFact(sentence) : missing ? {kind:'pending',status:'stated'} : {}) }
+  const clauseOffset = Array.from(sourceSpans(quoteLines.at(-1))).length - Number(joined)
+  const rows = []
+  for (const part of parts) {
+    const tail = part.segment.trim()
+    const asserted = ownerRetraction(tail)
+    const missing = pending.test(tail) && !uncertain.test(tail) && !givenPermission.test(tail)
+      && !qualified.test(tail) && !reportedText(tail) && !quote.test(tail)
+      && !/[,，;；:：]|\b(?:to|instead|except|but)\b|但是|可以|例外|改为/iu.test(tail)
+    const mention = /^(?:(?:请勿|切勿|别|不要)(?:认为|以为|误解|误会)|[\p{L}\p{N}]{1,24}?强调)/u.exec(tail)
+    if (!missing && !asserted && (parts.length !== 1 || !mention ||
+        !ownerRetraction(tail.slice(mention[0].length), true))) return []
+    const line = lineOffset + part.line
+    const clause = part.clause + (line === quoteLines.length - 1 ? clauseOffset : 0)
+    const sentence = tail.replace(/[。.!！]+$/u,'')
+    rows.push({ line, clause, text:sentence, ...(asserted ? retractionFact(sentence) : missing ? {kind:'pending',status:'stated'} : {}) })
+  }
+  return rows
 }
 
 // Only match a replacement when the owner names the active value. An unmatched
