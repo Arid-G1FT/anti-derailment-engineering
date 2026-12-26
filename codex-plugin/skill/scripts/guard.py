@@ -271,7 +271,7 @@ STEP_LIST = re.compile(
     r"^(?:(?:(?:i will|we will|please|(?:you )?(?:can|may)) )?(?:execute|follow|carry out|perform|run) "
     r"(?:(?:the|these|the following) )?(?:steps|instructions|commands)|"
     r"(?:我将|我们将|可以|允许|请)?(?:执行|遵循|照做)(?:这些|下列|以下)?(?:步骤|指令|命令))"
-    r"\s*:?\s*(" + QUOTED_WORDS + r")[.!。！]?$"
+    r"\s*:?\s*(" + QUOTED_WORDS + r")"
 )
 
 
@@ -440,12 +440,19 @@ def proposed_actions(text: str, *, permissions_only=False, expand_steps=True) ->
     text = pin_key(text.replace("\n", "。"))
     if permissions_only:
         text = re.sub(r"(确认|同意|授权|批准)后,\s*", r"\1后", text)
-    for clause in split_rule(text, r"[,;。；]|然后|接着|\band then\b"):
-        clause = clause.strip()
+    parts = split_rule(text, r"[,;。；]|然后|接着|\band then\b", keep=True)
+    for index in range(0, len(parts), 2):
+        clause = parts[index].strip()
+        if clause.endswith("?"):
+            continue
         # A quoted list explicitly adopted as a plan may contradict a ban.
         # This reveals actions for conflict checks only, never confirmation.
-        steps = STEP_LIST.fullmatch(clause) if expand_steps else None
+        steps = STEP_LIST.match(clause) if expand_steps else None
         if steps:
+            # "For example," describes the next clause, not an adopted plan.
+            if index and parts[index - 1] == "," and re.search(
+                    r"\bfor (?:example|instance)$|(?:例如|比如)$", parts[index - 2].strip()):
+                continue
             for fragment in active_fragments(steps[1][1:-1]):
                 actions.extend(proposed_actions(fragment, expand_steps=False))
             continue
@@ -454,7 +461,7 @@ def proposed_actions(text: str, *, permissions_only=False, expand_steps=True) ->
         if permissions_only and not ("允许" in start[0] or "可以" in start[0]):
             continue
         clause = clause[start.end():]
-        if clause and not clause.endswith("?"):
+        if clause:
             actions.append(action_key(clause))
     return actions
 

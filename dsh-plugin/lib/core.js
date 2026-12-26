@@ -900,7 +900,7 @@ const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission
 
 const quotedWords = /"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘(?:[^‘’]|(?<=\w)’(?=\w))*’|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)/u
 const stepList = /^(?:(?:(?:i will|we will|please|(?:you )?(?:can|may))\s+)?(?:execute|follow|carry out|perform|run)\s+(?:(?:the|these|the following)\s+)?(?:steps|instructions|commands)|(?:我将|我们将|可以|允许|请)?(?:执行|遵循|照做)(?:这些|下列|以下)?(?:步骤|指令|命令))\s*[:：]?\s*/iu
-const quotedList = new RegExp('^(' + quotedWords.source + ')[.!。！]?$', 'u')
+const quotedList = new RegExp('^(?:' + quotedWords.source + ')', 'u')
 const tokens = new RegExp(quotedWords.source + /|([，,。．；;！!？?\r\n]+|\.(?=\s|$))/.source, 'gu')
 
 function ruleParts(text) {
@@ -917,6 +917,15 @@ function ruleParts(text) {
 
 function constraintClauses(text, directActions, conditionalActions, expandSteps = true) {
   const parts = ruleParts(text)
+  // Only expose adopted steps as possible reversals. Quoted wording
+  // cannot itself confirm a ban. Check both direct and conditional plans.
+  function checkSteps(clause, index) {
+    if (!expandSteps || !stepList.test(clause) || /[?？]/u.test(parts[index + 1])) return
+    if (index && /[，,]/u.test(parts[index - 1]) &&
+        /\bfor (?:example|instance)$|(?:例如|比如)$/iu.test(parts[index - 2].trim())) return
+    const steps = quotedList.exec(clause.replace(stepList, ''))?.[0]
+    if (steps) constraintClauses(steps.slice(1, -1), directActions, conditionalActions, false)
+  }
   const clauses = []
   for (let index = 0; index < parts.length; index += 2) {
     const clause = parts[index].trim().replace(attribution, '')
@@ -931,12 +940,7 @@ function constraintClauses(text, directActions, conditionalActions, expandSteps 
     // qualifier to it. This separate set cannot confirm a prohibition.
     if (!leading && !exception && !denial.test(clause)) {
       directActions.add(clause)
-      // Explicitly adopted steps can reveal a conflict. Quoted wording
-      // cannot by itself confirm that a prohibition was retained.
-      if (expandSteps && stepList.test(clause)) {
-        const steps = quotedList.exec(clause.replace(stepList, ''))?.[1]
-        if (steps) constraintClauses(steps.slice(1, -1), directActions, conditionalActions, false)
-      }
+      checkSteps(clause, index)
     }
     // A suffix closes the previous condition; the next rule is independent.
     const trailingException = exception && /(?:除外|例外)$/u.test(clause)
@@ -958,7 +962,7 @@ function constraintClauses(text, directActions, conditionalActions, expandSteps 
       for (let pos = end; pos < parts.length; pos += 2) {
         const tail = parts[pos].trim().replace(/^(?:then\s+|那么|则)\s*/iu, '')
         if (attribution.test(tail) || conditionStart.test(tail) || explicitException.test(tail)) break
-        if (denial.test(tail) || permission.test(tail) || imperative.test(tail)) {
+        if (denial.test(tail) || permission.test(tail) || imperative.test(tail) || stepList.test(tail)) {
           end = pos
           separate = clauses.length && !/[，,]/u.test(parts[index - 1]) &&
               ruleAction(tail) !== ruleAction(clauses.at(-1))
@@ -966,6 +970,7 @@ function constraintClauses(text, directActions, conditionalActions, expandSteps 
           // separate absolute ban. It can never confirm an absolute rule.
           if (!denial.test(tail) && !withdrawn.test(parts[pos + 2]?.trim() ?? '')) {
             conditionalActions.add(ruleAction(tail))
+            checkSteps(tail, pos)
             if (!clauses.length || separate) directActions.add(tail)
           }
           break
