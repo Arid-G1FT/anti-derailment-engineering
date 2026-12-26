@@ -59,7 +59,7 @@ export function taskBoundary(text) {
 // Purpose-limited task boundary: the handoff auditor still uses taskBoundary.
 export function captureTaskBoundary(text, existing = false) {
   if (containsCredential(text) || text.length > 8192) return { kind:'unknown' }
-  text = beforeReference(text) || text
+  text = beforeReference(text, { scopeOnly:true }) || text
   if (reportedText(text)) {
     if (existing && naturalRows(text, { owner:true }).length) return { kind:'same' }
     // An explicitly quoted example is not a new instruction. Other mixed

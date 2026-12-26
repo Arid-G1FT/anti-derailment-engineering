@@ -4,15 +4,23 @@ const marker = /(?:^\s*(?:>|~~~|\x60{3}|["“「『])|\b(?:example|quoted?|quota
 // A quoted reference can begin after an ordinary owner sentence. Catch
 // its attribution before parsing any apparent task switches inside it.
 const attributedQuote = /(?:写着|写道|记载|说道)\s*[:：]?\s*['‘“"「『]/u
+const literalWording = /^(?:'[^'‘’。！？；;!?\r\n]+'|‘[^'‘’。！？；;!?\r\n]+’)[^'‘’]*$/u
 export const prohibition = /^(?:不要|不得|禁止|严禁|不能|切勿|不许|务必不要|不(?:改|碰|部署|上传|联网|发布|操作|打开|创建)|never\b|do not\b|don't\b|must not\b)/iu
 export function reportedText(text) {
-  if (marker.test(text) || attributedQuote.test(text)) return true
+  if (marker.test(text)) return true
   if (!/(?:写着|写道|记载|说道)/u.test(text)) return false
   // Check each clause. Only the introduction can establish that a direct
   // instruction describes desired wording, never a command inside the report.
   for (const {segment} of sourceSpans(text)) {
-    const intro = referenceIntro.exec(segment.trimStart())?.[0]
-    if (intro && !prohibition.test(intro) && !classify(intro)) return true
+    const span = segment.trimStart()
+    const intro = referenceIntro.exec(span)?.[0]
+    if (!intro) {
+      if (attributedQuote.test(span)) return true
+      continue
+    }
+    const condition = /^(?:只有|等到|必须)/u.test(intro) && accept.test(span)
+    if (!prohibition.test(intro) && !classify(intro) && !condition) return true
+    if (attributedQuote.test(span) && !literalWording.test(span.slice(intro.length))) return true
   }
   return false
 }
@@ -125,32 +133,34 @@ function* sourceSpans(text) {
 }
 
 // On attributed input, the only safe scope transition is an explicit owner
-// switch before the reference starts. Both scope observation and card reading
-// must see exactly that prefix, never the later quoted task or its facts.
-export function beforeReference(text) {
+// switch before the reference starts. Knowing the scope does not by itself
+// permit storing the prefix: a later exception can qualify any kind of fact.
+export function beforeReference(text, { scopeOnly = false } = {}) {
   if (!reportedText(text) || text.length > 8192) return ''
-  let cursor = 0, switched = false
+  let cursor = 0, switchEnd = 0
   for (const {segment} of sourceSpans(text)) {
     const start = text.indexOf(segment,cursor)
     cursor = start + segment.length
     if (reportedText(segment)) {
       const prefix = text.slice(0,start).trimEnd()
-      if (switched) return prefix
+      if (!scopeOnly) {
+        const reference = text.slice(start).trimStart()
+        const end = closedReferenceEnd(reference)
+        if (!end || !/^[\s.!。！]*$/u.test(reference.slice(end))) {
+          // Still keep a standalone task switch, without the intervening facts.
+          return switchEnd ? text.slice(0,switchEnd).trimEnd() : ''
+        }
+      }
+      if (switchEnd) return prefix
       // A known task update before the quote is still the owner's. Neither
       // interpret the quoted suffix nor change scope for unknown prefixes.
       if (prefix && referenceIntro.test(segment.trimStart()) && attributedQuote.test(text.slice(start))) {
         const rows = naturalRows(prefix)
-        // Never detach a prohibition from a possible exception after a quotation.
-        if (ban.test(prefix) || rows.some(row => prohibition.test(row.text))) {
-          const reference = text.slice(start).trimStart()
-          const end = closedReferenceEnd(reference)
-          if (!end || !/^[\s.!。！]*$/u.test(reference.slice(end))) return ''
-        }
         if (rows.length && rows.every(row => row.kind && !row.startsTask)) return prefix
       }
       return ''
     }
-    if (switchGoal.test(segment.trim()) && !uncertain.test(segment)) switched = true
+    if (switchGoal.test(segment.trim()) && !uncertain.test(segment)) switchEnd = cursor
   }
   return ''
 }

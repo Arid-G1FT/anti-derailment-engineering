@@ -87,6 +87,7 @@ REFERENCE_INTRO = re.compile(
     r"(?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*", re.I)
 QUOTE = re.compile(r'''["“”「」『』‘]|(?<![a-z0-9])['’]|['’](?![a-z0-9])''', re.I)
 QUOTE_END = {'"': '"', "'": "'", '“': '”', '‘': '’', '「': '」', '『': '』'}
+LITERAL_WORDING = re.compile(r"(?:'[^'‘’。！？；;!?\r\n]+'|‘[^'‘’。！？；;!?\r\n]+’)[^'‘’]*$")
 REFERENCE_END = re.compile(r"[ \t]*([.!。！;；，]|\r?\n)\s*")
 HISTORICAL = re.compile(
     r"(?:(?:that|this|it) (?:was|describes?|described|applied to|referred to) "
@@ -119,8 +120,7 @@ def first_unescaped_quote(text, start):
     return None
 
 
-def after_closed_reference(text):
-    # Admit just an independent, final owner retraction after a closed quote.
+def reference_closing_quote(text):
     # An attribution without a matching quote never establishes this boundary.
     intro = REFERENCE_INTRO.match(text)
     if not intro or QUALIFIED.search(intro[0]) or MAYBE.search(intro[0]) or re.search(r"[<>\x00\x60]|~~~", text):
@@ -128,6 +128,14 @@ def after_closed_reference(text):
     opening = QUOTE.match(text, intro.end())
     closing = opening and first_unescaped_quote(text, opening.end())
     if not closing or closing[0] != QUOTE_END.get(opening[0]):
+        return None
+    return closing
+
+
+def after_closed_reference(text):
+    # Admit just an independent, final owner retraction after a closed quote.
+    closing = reference_closing_quote(text)
+    if not closing:
         return None
     # A full stop may be inside the quotation. Count the quoted prefix
     # once, then read the independent owner sentence from the original tail.
@@ -179,19 +187,29 @@ def owned_scope(text):
         # Any owner fact can describe wording to put on a document.
         intro = REFERENCE_INTRO.match(span)
         direct = intro and any(rule.match(span) for rule in (LIMIT, GOAL, DECISION, PENDING, ACCEPT))
-        attributed = intro and (not direct or QUOTE.match(text[pos + intro.end():].lstrip()))
+        # A short, balanced piece of copy inside one owner clause is safe.
+        # Never scan across clause boundaries looking for the closing quote.
+        wording = span[intro.end():] if intro else ""
+        quoted = intro and QUOTE.match(text[pos + intro.end():].lstrip())
+        attributed = intro and (not direct or (quoted and not LITERAL_WORDING.fullmatch(wording)))
         if OPAQUE.search(span) or REPORTED.search(span) or attributed:
             # The first attributed span starts a non-owner suffix. A genuine
             # switch earlier in this same message remains effective; a switch
             # mentioned later in the reference cannot rotate the task.
             end = pos
+            if latest:
+                # A suffix may withdraw a fact stated after the switch. Keep
+                # the standalone switch but not possibly superseded updates.
+                closing = reference_closing_quote(text[pos:])
+                if not closing or text[pos + closing.end():].strip(" \r\n\t.!。！"):
+                    end = latest[3]
             if not latest and m and not MAYBE.search(span):
                 return m, "", 0  # clear old scope, never store a mixed objective
             break
         if m and not MAYBE.search(span):
-            latest = m, pos, i - 1
+            latest = m, pos, i - 1, cursor
     if latest:
-        m, start, offset = latest
+        m, start, offset, _ = latest
         return m, text[start:end].rstrip(), offset
     return (None, "", 0) if end != len(text) or opaque(text) else (None, text, 0)
 

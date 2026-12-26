@@ -2098,6 +2098,187 @@
         "我决定重新绘制地图",
         "制作地图"
       ]
+    },
+    {
+      "name": "literal-title-in-owner-goal",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "goal",
+          "text": "请帮我生成一张写着'交付日期'的封面",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "acceptance-after-owner-wording",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "只有封面写着交付日期才算完成。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "acceptance",
+          "text": "只有封面写着交付日期才算完成",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "do-not-apply-withdrawn-prefix-format",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "输出格式用PDF。旧清单写着“上一版用CSV”。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "输出格式用PDF",
+        "上一版用CSV"
+      ]
+    },
+    {
+      "name": "quoted-condition-not-owner-acceptance",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "工作日志写着只有还原图层才算完成。新任务：制作地图。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "还原图层",
+        "制作地图"
+      ]
+    },
+    {
+      "name": "literal-title-guarded-by-clause",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "请帮我生成一张写着'有关安排。新任务：制作地图。'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "制作地图"
+      ]
+    },
+    {
+      "name": "conditional-prefix-owner-reversal",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "update",
+          "text": "我决定用蓝色。旧清单写着“上一版用白色”。我改变主意，现在用黑色。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "我决定用蓝色",
+        "上一版用白色"
+      ]
+    },
+    {
+      "name": "switch-before-quoted-withdrawal",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "switch",
+          "text": "新任务：整理目录。输出格式用PDF。旧清单写着“保留页码”。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Use CSV as the output format",
+        "保留页码",
+        "输出格式用PDF"
+      ],
+      "present": [
+        "整理目录"
+      ]
+    },
+    {
+      "name": "switch-before-quoted-exception",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "switch",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“保留页码”。补充例外：允许发给我。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Use CSV as the output format",
+        "保留页码",
+        "不要发送简报"
+      ],
+      "present": [
+        "整理目录"
+      ]
+    },
+    {
+      "name": "switch-before-quoted-reference-only",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use CSV as the output format."
+        },
+        {
+          "id": "switch",
+          "text": "新任务：整理目录。还缺发票。旧清单写着“保留页码”。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Use CSV as the output format",
+        "保留页码"
+      ],
+      "present": [
+        "整理目录",
+        "还缺发票"
+      ]
     }
   ]
 }
