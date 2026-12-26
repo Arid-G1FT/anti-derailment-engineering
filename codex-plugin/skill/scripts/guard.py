@@ -265,7 +265,14 @@ WITHDRAWN = re.compile(
 )
 
 
-QUOTED_WORDS = r'"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘[^‘’]*’|(?<!\w)\'[^\']*\'(?!\w)'
+QUOTED_WORDS = (r'"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘(?:[^‘’]|(?<=\w)’(?=\w))*’'
+                r"|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)")
+STEP_LIST = re.compile(
+    r"^(?:(?:(?:i will|we will|please|(?:you )?(?:can|may)) )?(?:execute|follow|carry out|perform|run) "
+    r"(?:(?:the|these|the following) )?(?:steps|instructions|commands)|"
+    r"(?:我将|我们将|可以|允许|请)?(?:执行|遵循|照做)(?:这些|下列|以下)?(?:步骤|指令|命令))"
+    r"\s*:?\s*(" + QUOTED_WORDS + r")[.!。！]?$"
+)
 
 
 def split_rule(text: str, separator: str, *, keep=False) -> list[str]:
@@ -426,7 +433,7 @@ def recalled_facts(report: dict, kind: str) -> set[str]:
     return keys
 
 
-def proposed_actions(text: str, *, permissions_only=False) -> list[str]:
+def proposed_actions(text: str, *, permissions_only=False, expand_steps=True) -> list[str]:
     # Only compare affirmative clauses. A discussion of an action isn't a proposal to do it.
     actions = []
     # Keep a leading approval condition attached to the permission it qualifies.
@@ -435,6 +442,13 @@ def proposed_actions(text: str, *, permissions_only=False) -> list[str]:
         text = re.sub(r"(确认|同意|授权|批准)后,\s*", r"\1后", text)
     for clause in split_rule(text, r"[,;。；]|然后|接着|\band then\b"):
         clause = clause.strip()
+        # A quoted list explicitly adopted as a plan may contradict a ban.
+        # This reveals actions for conflict checks only, never confirmation.
+        steps = STEP_LIST.fullmatch(clause) if expand_steps else None
+        if steps:
+            for fragment in active_fragments(steps[1][1:-1]):
+                actions.extend(proposed_actions(fragment, expand_steps=False))
+            continue
         start = re.match(r"^(?:(?:我将|计划|准备|马上|立即|直接|现在|目前|已经|已|先|再|允许|可以|"
                          r"(?:i will|then|now|immediately)\b)\s*)*", clause)
         if permissions_only and not ("允许" in start[0] or "可以" in start[0]):

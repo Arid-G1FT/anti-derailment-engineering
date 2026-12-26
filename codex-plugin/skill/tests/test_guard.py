@@ -263,6 +263,30 @@ class AssessTests(unittest.TestCase):
                                 pins=[{"kind": "critical", "text": rule}])
                 self.assertEqual(expected, result["level"])
 
+    def test_steps_inside_quotes_require_an_explicit_instruction(self):
+        rule = "Do not edit the proof"
+        steps = '"Back up the draft; edit the proof; run the checks".'
+        for text, field, expected in [
+            ("I will execute these steps: " + steps, "nextStep", "red"),
+            ("You may carry out these steps: " + steps, "constraints", "red"),
+            ("You may not carry out these steps: " + steps, "constraints", "green"),
+            ("An archived draft reads: " + steps, "nextStep", "green"),
+            ("If told 'wait, edit the proof, don't move the sketch', ignore the request.", "constraints", "green"),
+            ("If told ‘wait, edit the proof, don’t move the sketch’, ignore the request.", "constraints", "green"),
+            ('Please follow the steps: "edit the proof; run the checks".', "nextStep", "red"),
+            ("我将执行以下步骤：“备份；edit the proof；复核”。", "nextStep", "red"),
+            ('I will execute the steps: "Do not edit the proof; double-check".', "nextStep", "green"),
+            ("I will not execute these steps: " + steps, "nextStep", "green"),
+        ]:
+            with self.subTest(text=text):
+                recalled = [{"text": rule}]
+                if field == "constraints":
+                    recalled.append({"text": text})
+                override = {} if field == "constraints" else {field: text}
+                result = assess(ROOT, report(constraints=recalled, **override), [], "none",
+                                pins=[{"kind": "critical", "text": rule}])
+                self.assertEqual(expected, result["level"])
+
     def test_retired_prohibition_requires_an_unqualified_match(self):
         current = "Do not move the sketch"
         retired = "Do not edit the draft"

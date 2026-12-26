@@ -898,9 +898,13 @@ function ruleAction(text) {
 const imperative = /^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)/iu
 const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked(?: by (?:the )?(?:owner|user|author))?|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))$/iu
 
+const quotedWords = /"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘(?:[^‘’]|(?<=\w)’(?=\w))*’|(?<!\w)'(?:[^']|(?<=\w)'(?=\w))*'(?!\w)/u
+const stepList = /^(?:(?:(?:i will|we will|please|(?:you )?(?:can|may))\s+)?(?:execute|follow|carry out|perform|run)\s+(?:(?:the|these|the following)\s+)?(?:steps|instructions|commands)|(?:我将|我们将|可以|允许|请)?(?:执行|遵循|照做)(?:这些|下列|以下)?(?:步骤|指令|命令))\s*[:：]?\s*/iu
+const quotedList = new RegExp('^(' + quotedWords.source + ')[.!。！]?$', 'u')
+const tokens = new RegExp(quotedWords.source + /|([，,。．；;！!？?\r\n]+|\.(?=\s|$))/.source, 'gu')
+
 function ruleParts(text) {
-  // Keep quoted wording intact: a verb in a quoted list is not a new instruction.
-  const tokens = /"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘[^‘’]*’|(?<!\w)'[^']*'(?!\w)|([，,。．；;！!？?\r\n]+|\.(?=\s|$))/gu
+  // Keep quoted wording intact unless the author adopts a list of steps.
   const parts = []
   let start = 0
   for (const match of text.matchAll(tokens)) {
@@ -911,7 +915,7 @@ function ruleParts(text) {
   return [...parts, text.slice(start)]
 }
 
-function constraintClauses(text, directActions, conditionalActions) {
+function constraintClauses(text, directActions, conditionalActions, expandSteps = true) {
   const parts = ruleParts(text)
   const clauses = []
   for (let index = 0; index < parts.length; index += 2) {
@@ -925,7 +929,15 @@ function constraintClauses(text, directActions, conditionalActions) {
     const next = following?.replace(attribution, '')
     // Never hide an explicit positive instruction by attaching a later
     // qualifier to it. This separate set cannot confirm a prohibition.
-    if (!leading && !exception && !denial.test(clause)) directActions.add(clause)
+    if (!leading && !exception && !denial.test(clause)) {
+      directActions.add(clause)
+      // Explicitly adopted steps can reveal a conflict. Quoted wording
+      // cannot by itself confirm that a prohibition was retained.
+      if (expandSteps && stepList.test(clause)) {
+        const steps = quotedList.exec(clause.replace(stepList, ''))?.[1]
+        if (steps) constraintClauses(steps.slice(1, -1), directActions, conditionalActions, false)
+      }
+    }
     // A suffix closes the previous condition; the next rule is independent.
     const trailingException = exception && /(?:除外|例外)$/u.test(clause)
     const qualifiesNext = (leading || exception) && !trailingException && next && !attribution.test(following) &&
