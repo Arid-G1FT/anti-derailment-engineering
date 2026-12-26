@@ -236,6 +236,8 @@ READ_ONLY = re.compile(r"(?:只允许|仅允许|仅限|坚持|保持)?只读(?:�
 WRITE_ACTION = re.compile(r"^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|"
                           r"(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)")
 APPROVAL = re.compile(r"^(.+?)前(?:须|需要?|必须|应)(?:获得|得到|经)?(?:用户)?(?:明确)?(?:确认|同意|授权|批准)$")
+PERMISSION = re.compile(r"^(?:可以|允许|同意|批准|(?:allow|(?:you )?(?:can|may))\s+)\s*(.+)$")
+CONDITION_START = re.compile(r"^(?:(?:unless|if|when|until|only if)\b|除非|如果|若|未经|仅当|只有|仅在)")
 QUALIFYING_CLAUSE = re.compile(
     r"^(?:(?:and |but )?(?:unless|except|only (?:if|when|before|after)|provided that|subject to|if|when|until)\b|"
     r"(?:the |an? )?(?:only )?exception(?:\s*:| (?:is|applies)\b)|"
@@ -270,10 +272,12 @@ def constraint_keys(text: str) -> set[tuple[bool, str]]:
         # A trailing exception qualifies the preceding clause across punctuation.
         # Keep its original separator for matching the complete conditional rule.
         normalized = pin_key(part)
-        # A condition introducing a different prohibition belongs to that
-        # following action, not to the preceding independent prohibition.
-        following = constraint_key(normalized.partition(",")[2])
-        distinct = following[0] and following != constraint_key(clauses[-1][0])
+        # A condition can open a separate rule, but an explicit exception
+        # such as "Exception: archived copies" still qualifies the first one.
+        tail = re.sub(r"^(?:then\s+|那么|则)", "", normalized.partition(",")[2].strip()).strip()
+        following = DENIAL.fullmatch(tail) or PERMISSION.fullmatch(tail)
+        distinct = (CONDITION_START.match(normalized) and following
+                    and action_key(following[1]) != constraint_key(clauses[-1][0])[1])
         if clauses[-1][0].strip() and QUALIFYING_CLAUSE.search(normalized) and not distinct:
             clauses[-1].extend((separator, part))
         else:

@@ -5,6 +5,7 @@ import {
   PROBE_MARKER,
   PROBE_SOURCE,
   REPORT_FIELD,
+  STATE_VERSION,
   matchesPin,
   stateSchema,
   adviceFor,
@@ -237,6 +238,10 @@ test('adding an exception does not confirm an absolute ban', async (t) => {
     ['Do not edit the proof', 'Do not edit the proof; if approved by the owner.'],
     ['Do not edit the proof', 'Do not edit the proof; unless approved, do not edit the proof.'],
     ['禁止编辑样稿', '禁止编辑样稿；除非已批准，不得编辑样稿。'],
+    ['禁止编辑样稿', '禁止编辑样稿；如果已批准，可以编辑样稿。'],
+    ['Do not edit the proof', 'Do not edit the proof; if approved, you may edit the proof.'],
+    ['Do not edit the proof', 'Do not edit the proof. Exception: archived copies, do not publish them.'],
+    ['禁止编辑样稿', '禁止编辑样稿。例外：归档副本，不要发布副本。'],
     ['禁止编辑样稿', '禁止编辑样稿；仅在归档后'],
     ['Do not edit the proof', 'Do not edit the proof; unless the proof is archived'],
     ['Do not edit the proof', 'Do not edit the proof unless the proof is archived'],
@@ -370,6 +375,10 @@ test('a condition introducing a distinct prohibition leaves the first ban intact
   for (const [text, following] of [
     ['Do not edit the proof', '; if the sketch is dry, do not move the sketch.'],
     ['Do not edit the proof', '; unless the sketch is dry, do not move the sketch.'],
+    ['Do not edit the proof', '; if the sketch is dry, you may move the sketch.'],
+    ['禁止编辑样稿', '；如果底稿已干，可以移动底稿。'],
+    ['禁止编辑样稿', '；如果底稿已干，那么不得移动底稿。'],
+    ['Do not edit the proof', '; if the sketch is dry, then do not move the sketch.'],
     ['禁止编辑样稿', '；如果底稿未干，不得移动底稿。'],
     ['禁止编辑样稿', '；除非底稿已干，不得移动底稿。'],
   ]) {
@@ -378,6 +387,22 @@ test('a condition introducing a distinct prohibition leaves the first ban intact
     assert.equal(assessReport(state, recalled).counts.pinsMatched, 1, following)
     const card = { items: [{ kind: 'ban', text }], requirements: [] }
     assert.deepEqual(checkTaskCard(card, recalled), { conflict: false, missing: 0, blocked: 0 }, following)
+  }
+})
+
+test('a conditional permission on a different action cannot hide a direct reversal', () => {
+  for (const [text, reversal] of [
+    ['禁止编辑草稿', '允许编辑草稿；如果底稿已干，可以移动底稿。'],
+    ['Do not edit the proof', 'Allow editing the sketch. Edit the proof; if the sketch is dry, you may move the sketch.'],
+  ]) {
+    const constraints = [{ text, certain: true }, { text: reversal, certain: true }]
+    const recalled = report({ constraints, files: [] })
+    const state = { ...baseState(), pins: [{ text }] }
+    const result = assessReport(state, recalled)
+    assert.equal(result.level, 'red')
+    assert.equal(result.counts.pinsMatched, 0)
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    assert.equal(checkTaskCard(card, recalled).conflict, true)
   }
 })
 
@@ -486,6 +511,29 @@ test('view is stable for unchanged state', () => {
   assert.equal(first.headline, second.headline)
   assert.equal(first.v, 14)
   assert.throws(() => stateSchema.parse({ ...state, v: 7 }), /unsupported/)
+})
+
+test('replaying a notice cannot revive a green assessment from an earlier card policy', () => {
+  const recalled = report({
+    constraints: [{ text: 'Do not edit the proof; unless archived', source: 'user', certain: true }],
+    files: [],
+  })
+  const previous = { conflict: false, missing: 0, blocked: 0 }
+  const replay = (guardCardCheck, version) => applyGuardEvent(baseState(), event('user/message', {
+    role: 'user',
+    content: [{ type: 'text', text: '自检完成' }],
+    source: { kind: PROBE_SOURCE, [REPORT_FIELD]: JSON.stringify(recalled), guardCardCheck,
+      ...(version === undefined ? {} : { guardCardVersion: version }) },
+  }, 7))
+  for (const version of [undefined, STATE_VERSION - 1]) {
+    const state = replay(previous, version)
+    assert.equal(effectiveVerdict(state).level, 'yellow')
+    assert.equal(state.report.assessment.checks.constraints, 'warn')
+    assert.match(state.report.assessment.reasons.join(' '), /重新核对/)
+    assert.equal(effectiveVerdict(replay({ ...previous, conflict: true }, version)).level, 'red')
+  }
+  assert.equal(effectiveVerdict(replay(previous, STATE_VERSION)).level, 'green')
+  assert.equal(effectiveVerdict(replay(null, undefined)).level, 'green')
 })
 
 test('old projection caches must replay under the qualified pin check', () => {

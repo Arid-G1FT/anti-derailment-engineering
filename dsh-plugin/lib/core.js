@@ -205,7 +205,11 @@ function foldNotice(state, source, event, time) {
     report.inbox = true
     report.project = source.guardInbox.project
   }
-  report.assessment = assessReport(state, report, source.guardCardCheck)
+  // Replaying the event log also replays counts calculated by earlier
+  // policies. Without the original local card, request a fresh comparison.
+  const check = source.guardCardCheck
+  report.assessment = assessReport(state, report, check && source.guardCardVersion !== STATE_VERSION
+    ? { ...check, stale: true } : check)
   return touch(state, {
     probe: {
       ...state.probe,
@@ -878,11 +882,17 @@ export function matchesPin(pinText, reportTexts) {
 
 const denial = /^(?:禁止|严禁|不要|不得|不可|不准|不允许|不能|切勿|请勿|(?:do not|must not|don't|never)\s+)/iu
 const attribution = /^(?:用户要求|用户|约束|user|constraint)\s*[:：]\s*/iu
+const permission = /^(?:允许|可以|同意|批准|(?:allow|(?:you\s+)?(?:may|can))\s+)/iu
+const conditionStart = /^(?:(?:unless|if|when|until|only\s+if)\b|除非|如果|若|未经|仅当|只有|仅在)/iu
 const conditionLead = /^(?:[-*+]\s+|[（(]\s*)?(?:(?:(?:but|and)\s+)?(?:unless|except|only\s+(?:if|when|after|before)|provided\s+that|subject\s+to|until|if|when)\b|(?:(?:the|an?)\s+)?(?:only\s+)?exception(?:\s*[:：]|\s+(?:is|applies)\b)|(?:但(?:是)?\s*|不过)?(?:除非|仅当|只有|仅在|如果|若|未经|前提是|例外|除外))/iu
 const conditionMarker = /\b(?:unless|except|exception|if|when|before|after|until|without|provided\s+that|subject\s+to)\b|除非|除外|例外|仅当|只有|仅在|未经|方可|才可/iu
 
 function hasCondition(text) {
   return conditionLead.test(text) || conditionMarker.test(text)
+}
+
+function ruleAction(text) {
+  return normalizeForMatch(text.replace(denial.test(text) ? denial : permission, ''))
 }
 
 function constraintClauses(text) {
@@ -894,12 +904,13 @@ function constraintClauses(text) {
     const leading = conditionLead.test(clause)
     const next = parts[index + 2]?.trim().replace(attribution, '')
     const qualifiesNext = leading && next && (!clauses.length || /[，,]/u.test(parts[index + 1]))
-    // A new conditional ban on a different action does not qualify the
-    // previous ban. When the scope is ambiguous, do not confirm it.
-    const separateBan = qualifiesNext && clauses.length && denial.test(next) &&
-        !/[，,]/u.test(parts[index - 1]) &&
-        normalizeForMatch(next.replace(denial, '')) !== normalizeForMatch(clauses.at(-1).replace(denial, ''))
-    if (clauses.length && ((leading && !separateBan) || /(?:除外|例外)$/u.test(clause))) {
+    // A condition introducing another action cannot erase an earlier
+    // match or conflict. An explicit exception still attaches to its rule.
+    const consequent = next?.replace(/^(?:then\s+|那么|则)\s*/iu, '')
+    const separate = qualifiesNext && clauses.length && conditionStart.test(clause) &&
+        !/[，,]/u.test(parts[index - 1]) && (denial.test(consequent) || permission.test(consequent)) &&
+        ruleAction(consequent) !== ruleAction(clauses.at(-1))
+    if (clauses.length && ((leading && !separate) || /(?:除外|例外)$/u.test(clause))) {
       clauses[clauses.length - 1] += ' ' + clause
       if (!qualifiesNext) continue
     }
@@ -924,7 +935,7 @@ function comparePin(pinText, reportTexts, strict = false) {
     const original = reportTexts.map((text) => text.trim().replace(attribution, ''))
     const clauses = original.flatMap(constraintClauses)
     if (prohibitive && action && clauses.some((s) => !denial.test(s) &&
-        normalizeForMatch(s.replace(/^(?:允许|可以|同意|批准|(?:allow|may|can)\s+)/iu, '')) === action)) return 'conflict'
+        ruleAction(s) === action)) return 'conflict'
     // Compare scoped rules intact. Similarity alone cannot confirm the action
     // or scope of a prohibition.
     if (qualified) return [...original, ...clauses].some((s) => normalizeForMatch(s) === normalizedPin ||
@@ -1027,6 +1038,11 @@ export function assessReport(state, report, cardCheck) {
     level = bump(level, 'yellow')
     if (checks.constraints === 'pass') checks.constraints = 'warn'
     reasons.push('任务卡有 ' + cardCheck.missing + ' 条禁令未能逐条确认，请用 /guard panel 核对')
+  }
+  if (cardCheck?.stale) {
+    level = bump(level, 'yellow')
+    if (checks.constraints !== 'fail') checks.constraints = 'warn'
+    reasons.push('任务卡核对规则已更新，请重新核对原始禁令')
   }
   if (cardCheck?.blocked > 0) {
     level = bump(level, 'yellow')
