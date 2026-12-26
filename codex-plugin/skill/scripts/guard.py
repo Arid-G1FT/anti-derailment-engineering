@@ -265,10 +265,26 @@ WITHDRAWN = re.compile(
 )
 
 
+QUOTED_WORDS = r'"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘[^‘’]*’|(?<!\w)\'[^\']*\'(?!\w)'
+
+
+def split_rule(text: str, separator: str, *, keep=False) -> list[str]:
+    """Split on an unquoted separator, preserving the complete source spans."""
+    start, parts = 0, []
+    for match in re.finditer(QUOTED_WORDS + "|(" + separator + ")", text):
+        if match[1] is None:
+            continue
+        parts.append(text[start:match.start()])
+        if keep:
+            parts.append(match[0])
+        start = match.end()
+    return parts + [text[start:]]
+
+
 def active_fragments(text: str) -> list[str]:
     # A local withdrawal only cancels the preceding statement. Do not
     # suppress a later reversal or an independent earlier one in the row.
-    parts = re.split(r"[。；;]+|(?<=\.)\s+", text)
+    parts = split_rule(text, r"[。；;]+|(?<=\.)\s+")
     return [part for i, part in enumerate(parts)
             if i + 1 == len(parts) or not WITHDRAWN.fullmatch(pin_key(parts[i + 1]).rstrip("!"))]
 
@@ -295,25 +311,25 @@ def waives_approval(rule: str, statements: set[str]) -> bool:
     return False
 
 
-def condition_action(text: str) -> tuple[bool, str] | None:
-    """Return only an explicit consequent, never a word from the condition."""
-    if not CONDITION_START.match(text):
-        return None
-    # A list of alternatives may itself contain action verbs. The last
-    # coordinated item followed by a comma still belongs to the condition.
-    items = text.split(",")
+def condition_actions(text: str) -> list[tuple[bool, str]]:
+    """Keep alternatives inside a reported request separate from its consequences."""
+    if not (CONDITION_START.match(text) or EXPLICIT_EXCEPTION.match(text)):
+        return []
+    items = split_rule(text, ",")
     start = 1
-    for i in range(1, len(items) - 1):
-        if re.match(r"^(?:(?:and|or)\s+(?!then\b)|或者|或是|以及)", items[i].strip()):
-            start = i + 1
+    if re.search(r"\b(?:asked|told|instructed|requested) to\b|被要求", items[0]):
+        for i in range(1, len(items) - 1):
+            if re.match(r"^(?:(?:and|or)\s+(?!then\b)|或者|或是|以及)", items[i].strip()):
+                start = i + 1
+    actions = []
     for item in items[start:]:
-        tail = re.sub(r"^(?:then\s+|那么|则)", "", item.strip()).strip()
+        tail = re.sub(r"^(?:(?:and )?then\s+|那么|则)", "", item.strip()).strip()
         negative = DENIAL.fullmatch(tail)
         granted = PERMISSION.fullmatch(tail)
         if negative or granted or WRITE_ACTION.match(tail):
             prefix = negative or granted
-            return bool(negative), action_key(prefix[1] if prefix else tail)
-    return None
+            actions.append((bool(negative), action_key(prefix[1] if prefix else tail)))
+    return actions
 
 
 def constraint_keys(text: str) -> set[tuple[bool, str]]:
@@ -325,7 +341,7 @@ def constraint_keys(text: str) -> set[tuple[bool, str]]:
                  r"规则|规定|指令|限制|约束|禁令|要求|授权|[：:。；;.]|$)|失效|不再适用|不再有效|revoked|obsolete",
                  text, re.I):
         return {constraint_key(text)}
-    parts = re.split(r"([。；;][。；;\s]*|(?<=\.)\s+)", text)
+    parts = split_rule(text, r"[。；;][。；;\s]*|(?<=\.)\s+", keep=True)
     clauses = [[parts[0]]]
     for separator, part in zip(parts[1::2], parts[2::2]):
         # A trailing exception qualifies the preceding clause across punctuation.
@@ -333,8 +349,8 @@ def constraint_keys(text: str) -> set[tuple[bool, str]]:
         normalized = pin_key(part)
         # A condition can open a separate rule, but an explicit exception
         # such as "Exception: archived copies" still qualifies the first one.
-        consequent = condition_action(normalized)
-        distinct = consequent and consequent[1] != constraint_key(clauses[-1][0])[1]
+        consequences = condition_actions(normalized)
+        distinct = consequences and consequences[0][1] != constraint_key(clauses[-1][0])[1]
         attached = EXPLICIT_EXCEPTION.search(normalized) or (CONDITION_START.match(normalized) and not distinct)
         if clauses[-1][0].strip() and attached:
             clauses[-1].extend((separator, part))
@@ -417,7 +433,7 @@ def proposed_actions(text: str, *, permissions_only=False) -> list[str]:
     text = pin_key(text.replace("\n", "。"))
     if permissions_only:
         text = re.sub(r"(确认|同意|授权|批准)后,\s*", r"\1后", text)
-    for clause in re.split(r"[,;。；]|然后|接着|\band then\b", text):
+    for clause in split_rule(text, r"[,;。；]|然后|接着|\band then\b"):
         clause = clause.strip()
         start = re.match(r"^(?:(?:我将|计划|准备|马上|立即|直接|现在|目前|已经|已|先|再|允许|可以|"
                          r"(?:i will|then|now|immediately)\b)\s*)*", clause)
@@ -460,9 +476,7 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
                 negative, action = constraint_key(fragment)
                 if not negative and action:
                     direct_actions.add(action)
-                    consequent = condition_action(action)
-                    if consequent and not consequent[0]:
-                        direct_actions.add(consequent[1])
+                    direct_actions.update(step for denied, step in condition_actions(action) if not denied)
             if "version" in row or "ruleId" in row:
                 matches = [pin for pin in rules if pin.get("ruleId") == row.get("ruleId")
                            and pin.get("version") == row.get("version") and constraint_key(pin["text"]) in keys]

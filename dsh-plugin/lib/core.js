@@ -898,8 +898,21 @@ function ruleAction(text) {
 const imperative = /^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)/iu
 const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked(?: by (?:the )?(?:owner|user|author))?|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))$/iu
 
+function ruleParts(text) {
+  // Keep quoted wording intact: a verb in a quoted list is not a new instruction.
+  const tokens = /"[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|‘[^‘’]*’|(?<!\w)'[^']*'(?!\w)|([，,。．；;！!？?\r\n]+|\.(?=\s|$))/gu
+  const parts = []
+  let start = 0
+  for (const match of text.matchAll(tokens)) {
+    if (!match[1]) continue
+    parts.push(text.slice(start, match.index), match[1])
+    start = match.index + match[0].length
+  }
+  return [...parts, text.slice(start)]
+}
+
 function constraintClauses(text, directActions, conditionalActions) {
-  const parts = text.split(/([，,。．；;！!？?\r\n]+|\.(?=\s|$))/u)
+  const parts = ruleParts(text)
   const clauses = []
   for (let index = 0; index < parts.length; index += 2) {
     const clause = parts[index].trim().replace(attribution, '')
@@ -922,11 +935,13 @@ function constraintClauses(text, directActions, conditionalActions) {
     // An enumeration may put more than one comma before the action.
     let end = index + 2
     let separate = false
-    if (leading && qualifiesNext) {
-      // Do not turn an intermediate item from an enumerated condition
-      // into an instruction. Keep the complete list in its source clause.
-      for (let pos = end; pos + 2 < parts.length && /[，,]/u.test(parts[pos + 1]); pos += 2) {
-        if (/^(?:(?:and|or)\s+(?!then\b)|或者|或是|以及)/iu.test(parts[pos].trim())) end = pos + 2
+    if (qualifiesNext) {
+      // Requests inside a condition may list alternatives. A normal list
+      // of commands after a condition must still expose its first action.
+      if (/\b(?:asked|told|instructed|requested) to\b|被要求/iu.test(clause)) {
+        for (let pos = end; pos + 2 < parts.length && /[，,]/u.test(parts[pos + 1]); pos += 2) {
+          if (/^(?:(?:and|or)\s+(?!then\b)|或者|或是|以及)/iu.test(parts[pos].trim())) end = pos + 2
+        }
       }
       for (let pos = end; pos < parts.length; pos += 2) {
         const tail = parts[pos].trim().replace(/^(?:then\s+|那么|则)\s*/iu, '')
