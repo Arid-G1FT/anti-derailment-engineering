@@ -254,10 +254,13 @@ def after_closed_reference(text, closing):
                         (QUOTE, QUALIFIED, REPORTED, MAYBE))):
         return []
     offset = sum(1 for _ in segments(text[:closing.start()])) - int(joined)
+    if description:
+        # segments() can join an unfamiliar example label to a description.
+        # Only the matched historical text is safe to skip.
+        rest = rest[description.end():].lstrip()
+        offset += 1
     rows = []
     for index, sentence in segments(rest):
-        if description and index == 1:
-            continue
         if not (owner_retraction(sentence) or standalone_pending(sentence)):
             return []
         rows.append((offset + index, sentence))

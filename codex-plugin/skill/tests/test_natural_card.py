@@ -54,6 +54,18 @@ class SpontaneousCard(unittest.TestCase):
         self.assertIn(need, [h["text"] for h in state.get("contextHints", []) if h["kind"] == "gap"])
         self.assertNotIn("请帮我准备地图", self.event(name, "UserPromptSubmit", prompt="guard card"))
 
+    def test_shared_examples_history_must_not_hide_an_example_label(self):
+        for i, lead in enumerate(["Treat the next sentence as an example.", "Imagine someone saying this."]):
+            name = f"history-example-{i}"
+            self.event(name, "SessionStart", source="startup")
+            self.event(name, "UserPromptSubmit", turn_id="owner", prompt=(
+                "New task: Draft the release note.\nPlease prepare the map.\n"
+                'The old notebook says "Use a cover page".\n'
+                f"That describes the old draft. {lead} I withdraw the map request."))
+            card = self.event(name, "UserPromptSubmit", prompt="guard card")
+            self.assertNotIn("I withdraw the map request", card)
+            self.assertNotIn("Use a cover page", card)
+
     def test_shared_examples(self):
         for case in CASES:
             name = case["name"]

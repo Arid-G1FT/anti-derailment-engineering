@@ -892,6 +892,8 @@ test('natural task facts: withdrawing a deliverable keeps an ordinary request fo
 test('ambiguous reported switch retires the active task, while a normal update keeps it', async t => {
   for (const text of [
     '旧清单写着“加封面”。\n新任务：整理目录。',
+    '旧清单写着“加封面\n新任务：整理目录。',
+    'The old notebook says "Use a cover page.\nNew task: Draft a different note.',
     "测试日志写着'验收未通过'。\n新任务：整理目录。",
     'The old notebook says "Use a cover page".\nNew task: Draft a different note.',
     'Please update the inventory.\nThe old notebook says "Use a cover page".\nNew task: Draft a different note.',

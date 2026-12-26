@@ -240,7 +240,11 @@ export function referenceParts(text, { scopeOnly = false } = {}) {
           // A same-line reported log (including a switch lookalike) keeps
           // its historical meaning. Material on a new line outside a closed
           // quotation is not covered by that same-line exemption.
-          const unownedLine = Boolean(tail && /\r?\n\s*\S/u.test(reference.slice(end)))
+          // An unclosed quote cannot establish whether a subsequent
+          // line starting a new task belongs to the quote or its author.
+          const unownedLine = end
+            ? Boolean(tail && /\r?\n\s*\S/u.test(reference.slice(end)))
+            : reference.split(/\r?\n/u).slice(1).some(line => switchGoal.test(line.trimStart()))
           return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', extra, unownedLine }
         }
       }
