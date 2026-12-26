@@ -206,7 +206,13 @@ function independentFollowup(text) {
   }
   // Preserve the owner's earlier instructions, never the sample retraction.
   const example = /^(?:treat the next sentence as an example|imagine someone saying this)[.!]\s+/iu.exec(text)
-  if (example) return Boolean(ownerRetraction(text.slice(example[0].length)))
+  if (example) {
+    const sample = text.slice(example[0].length)
+    const closer = quoteEnd.get(sample[0])
+    if (!closer) return Boolean(ownerRetraction(sample))
+    const close = matchingQuote(sample.slice(1), closer)
+    return Boolean(close && /^[.!。！]?$/u.test(sample.slice(close.index + 2).trim()))
+  }
   if (unsafe(text)) return false
   const parts = Array.from(sourceSpans(text), ({segment}) => segment.trim()).filter(Boolean)
   return parts.length > 0 && parts.every(sentence => {
@@ -241,15 +247,13 @@ export function referenceParts(text, { scopeOnly = false } = {}) {
         const tail = end && reference.slice(end).replace(/^[\s.!。！;；，]+/u,'').trimEnd()
         if (tail) extra = ownerAfterReference(text, text.length - reference.length + end)
         if (!end || (tail && !extra.some(row => row.kind) && !independentFollowup(tail))) {
-          // A same-line reported log (including a switch lookalike) keeps
-          // its historical meaning. Material on a new line outside a closed
-          // quotation is not covered by that same-line exemption.
-          // An unclosed quote cannot establish whether a subsequent
-          // line starting a new task belongs to the quote or its author.
+          // An unmatched quote cannot establish ownership of later lines.
+          // A closed quotation protects its internal line breaks, whereas
+          // ambiguous new lines after it still require confirmation.
           const unownedLine = end
             ? Boolean(tail && /\r?\n\s*\S/u.test(reference.slice(end)))
-            : reference.split(/\r?\n/u).slice(1).some(line =>
-              switchGoal.test(line.trimStart()) || /^\s*(?:本轮)?目标\s*[:：]\s*\S/u.test(line))
+            : Boolean(intro && quoteEnd.has(reference.slice(intro.length).trimStart()[0])
+              && /\r?\n\s*\S/u.test(reference))
           return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', extra, unownedLine }
         }
       }

@@ -890,15 +890,21 @@ test('natural task facts: withdrawing a deliverable keeps an ordinary request fo
 })
 
 test('example text after a historical note cannot erase the owner request or ban', async t => {
-  for (const lead of ['Treat the next sentence as an example.', 'Imagine someone saying this.']) await t.test(lead, async t => {
+  for (const sample of [
+    'Treat the next sentence as an example. I withdraw the map request.',
+    'Imagine someone saying this. I withdraw the map request.',
+    'Treat the next sentence as an example. "I withdraw the map request."',
+    'Imagine someone saying this. “I withdraw the map request”.',
+    "Treat the next sentence as an example. 'Please prepare the sketch.'",
+  ]) await t.test(sample, async t => {
     const h = harness(await project(t), { autoProbe: false })
     t.after(h.close)
     await h.user('New task: Draft the release note.\nDo not send the brief.\nPlease prepare the map.\n' +
-      'The old notebook says "Use a cover page".\nThat describes the old draft. ' + lead + ' I withdraw the map request.')
+      'The old notebook says "Use a cover page".\nThat describes the old draft. ' + sample)
     const panel = await h.execute('panel')
     assert.match(panel.text, /Do not send the brief/u)
     assert.match(panel.text, /Please prepare the map/u)
-    assert.doesNotMatch(panel.text, /I withdraw the map request|Use a cover page/u)
+    assert.doesNotMatch(panel.text, /I withdraw the map request|Use a cover page|Please prepare the sketch/u)
   })
 })
 
@@ -906,6 +912,9 @@ test('ambiguous reported switch retires the active task, while a normal update k
   for (const text of [
     '旧清单写着“加封面”。\n新任务：整理目录。',
     '旧清单写着“加封面\n新任务：整理目录。',
+    '旧清单写着“加封面\n先暂停。新任务：整理目录。',
+    'The old notebook says "Use a cover page.\nStop. New task: Draft a different note.',
+    '旧清单写着“加封面\n先暂停；目标：整理目录。',
     '旧清单写着“加封面\n目标：整理目录。',
     '旧清单写着“加封面\n本轮目标：整理目录。',
     'The old notebook says "Use a cover page.\nNew task: Draft a different note.',

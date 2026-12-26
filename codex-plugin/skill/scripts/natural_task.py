@@ -180,7 +180,11 @@ def independent_followup(text):
     # requirements. Never treat the example itself as a decision.
     example = re.match(r"(?:treat the next sentence as an example|imagine someone saying this)[.!]\s+", text, re.I)
     if example:
-        return bool(owner_retraction(text[example.end():]))
+        sample = text[example.end():]
+        if sample[:1] in QUOTE_END:
+            close = matching_quote(sample, 1)
+            return bool(close and re.fullmatch(r"[.!。！]?", sample[close.end():].strip()))
+        return bool(owner_retraction(sample))
     if any(rule.search(text) for rule in unsafe):
         return False
     parts = list(segments(text))
