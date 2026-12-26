@@ -111,7 +111,7 @@ export function naturalRows(text, { owner = false } = {}) {
     const { prefix, row, withdrawn } = referenceParts(text)
     // Keep source locations intact when a withdrawal affects only one clause.
     const rows = prefix ? naturalRows(prefix, { owner:true }).filter(r =>
-      !withdrawn || r.startsTask || !withdrawn.test(norm(r.text))) : []
+      !withdrawn || r.startsTask || !withdrawnRequest(withdrawn, r.text)) : []
     if (row) rows.push(row)
     return rows
   }
@@ -161,18 +161,23 @@ function* sourceSpans(text) {
 export function beforeReference(text, options) {
   const { prefix, withdrawn } = referenceParts(text, options)
   if (!withdrawn) return prefix
-  // Keep independent leading bans from a mixed line. Never join disjoint
-  // clauses or detach a condition from its prohibition.
+  // Legacy records cite source lines. Keep the contiguous prefix before
+  // a withdrawn clause, including requirements, without joining fragments.
   return prefix.split(/\r?\n/u).map(line => {
     if (!withdrawn.test(norm(line))) return line
-    if (uncertain.test(line)) return ''
     let end = 0
     for (const {segment} of sourceSpans(line)) {
-      if (!prohibition.test(segment.trimStart()) || withdrawn.test(norm(segment))) break
+      if (withdrawnRequest(withdrawn, segment.trim().replace(/[。.!！?？;；]+$/u,''))) break
       end += segment.length
     }
     return line.slice(0,end)
   }).join('\n')
+}
+
+function withdrawnRequest(target, text) {
+  const match = target.exec(norm(text))
+  // A restriction on sending the deliverable is separate from making it.
+  return match && (match[0] === norm(text) || !(prohibition.test(text) || ban.test(text)))
 }
 
 function withdrawnItem(row) {

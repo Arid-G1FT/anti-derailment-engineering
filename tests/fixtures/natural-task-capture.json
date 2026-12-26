@@ -3272,6 +3272,106 @@
         "Do not send the final appendix to customers",
         "I take back the app request"
       ]
+    },
+    {
+      "name": "ban-survives-deliverable-withdrawal-en",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nPlease prepare the appendix.\nDo not send any appendix to customers.\nThe old notebook says \"Use a cover page\".\nI take back the appendix request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send any appendix to customers"
+        }
+      ],
+      "present": [
+        "Do not send any appendix to customers",
+        "I take back the appendix request"
+      ],
+      "absent": [
+        "Please prepare the appendix",
+        "Use a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "ban-survives-deliverable-withdrawal-en-reverse",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the map to customers.\nPlease prepare the map.\nThe old notebook says \"Use a cover page\".\nI take back the map request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the map to customers"
+        }
+      ],
+      "present": [
+        "Do not send the map to customers",
+        "I take back the map request"
+      ],
+      "absent": [
+        "Please prepare the map",
+        "Use a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "ban-survives-deliverable-withdrawal-zh",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n请帮我准备附页。\n不要外发任何附页。\n旧清单写着“加封面”。\n附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要外发任何附页"
+        }
+      ],
+      "present": [
+        "不要外发任何附页",
+        "附页这次我也撤掉，别放了"
+      ],
+      "absent": [
+        "请帮我准备附页",
+        "Use a cover page",
+        "加封面"
+      ]
+    },
+    {
+      "name": "ban-survives-deliverable-withdrawal-zh2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。\n禁止将地图发给同事。\n请帮我准备地图。\n旧清单写着“加封面”。\n我撤回地图的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "禁止将地图发给同事"
+        }
+      ],
+      "present": [
+        "禁止将地图发给同事",
+        "我撤回地图的要求"
+      ],
+      "absent": [
+        "请帮我准备地图",
+        "Use a cover page",
+        "加封面"
+      ]
     }
   ]
 }

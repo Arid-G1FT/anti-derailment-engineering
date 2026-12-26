@@ -846,6 +846,19 @@ test('natural task facts: retain an independent line ban when another clause is 
   assert.doesNotMatch(source.text, /请帮我准备地图/u)
 })
 
+test('natural task facts: a withdrawn request does not erase an unrelated receipt requirement', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('New task: Draft the release note.\n需要[验收]：签收页。请帮我准备地图。\n旧清单写着“加封面”。地图这次我也撤掉，别放了。')
+  const source = await h.execute('read u0-2')
+  assert.equal(source.kind, 'success')
+  assert.match(source.text, /签收页/u)
+  assert.doesNotMatch(source.text, /请帮我准备地图/u)
+  const panel = await h.execute('panel')
+  assert.match(panel.text, /签收页/u)
+  assert.doesNotMatch(panel.text, /请帮我准备地图|加封面/u)
+})
+
 test('natural task facts: the real /guard panel and /guard read handlers agree with the shared cases', async t => {
   const { cases } = JSON.parse(await readFile(new URL('../../tests/fixtures/natural-task-capture.json', import.meta.url), 'utf8'))
   for (const entry of cases) await t.test(entry.name, async t => {

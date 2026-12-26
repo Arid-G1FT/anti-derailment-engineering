@@ -178,6 +178,14 @@ def withdrawn_item(sentence):
     return item and re.compile(r"(?<![a-z0-9_])" + re.escape(item) + r"(?![a-z0-9_])")
 
 
+def withdrawn_request(target, span):
+    # Withdrawing a deliverable does not lift an independent restriction
+    # on its use. Only an explicit withdrawal of that rule can remove it.
+    if LIMIT.match(span) or LEGACY_LIMIT.match(span):
+        return target.fullmatch(span.casefold())
+    return target.search(span.casefold())
+
+
 def direct_check(span, intro):
     # A quoted outcome ("the log says 'failed'") is not a current result.
     # Test only the surrounding text, independent of the verb used to report it.
@@ -278,7 +286,7 @@ def owned_scope(text):
         # Remove only affected sentences. Retain positions from the original
         # source, even when the withdrawn item is between unrelated facts.
         kept = [(span, offset + index - 1) for index, span in segments(prefix)
-                if (switch and index == 1) or not withdrawn.search(span.casefold())]
+                if (switch and index == 1) or not withdrawn_request(withdrawn, span)]
         return switch, kept + extra
     return switch, [(prefix, offset), *extra]
 
