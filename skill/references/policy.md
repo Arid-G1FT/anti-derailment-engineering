@@ -20,11 +20,11 @@ hard contradiction:
 | Hard contradiction | Verdict | Why it matters |
 | --- | --- | --- |
 | `unknowns` admits it cannot recall constraints/rules | 🔴 | The context already lost the thing that must not be lost |
-| ≥90% of changed files omitted (and ≥10 files) | 🔴 | File memory is effectively gone; only the last task survives |
+| More than 90% of changed files omitted, with at least 10 omissions | 🔴 | File memory is effectively gone; only the last task survives |
 | Changed files exist but the report lists none (≥10 written) | 🔴 | Same failure at its extreme: no account of the session's work |
 | ≥3 changed files in the tree, none listed (fewer than 10) | 🟡 | The model has stopped tracking its own work |
 | More than half of changed files omitted (≥2) | 🟡 | The file memory is broadly wrong, not just noisy |
-| ≥3 reported files absent from the baseline and dominant | 🟡 | Possible fabrication; confirm with a spot check |
+| At least 3 files absent from the baseline and more than half of the report | 🟡 | Possible fabrication; confirm with a spot check |
 | No next step, or no runnable verify command | 🟡 | The session cannot continue without re-deriving the plan |
 
 The second red row is what a real 1M-context kimi session looked like: 64 files
