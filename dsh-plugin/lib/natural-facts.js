@@ -194,9 +194,10 @@ function withdrawnItem(row) {
 // Never turn an unrecognized qualification into a new unconditional rule.
 function independentFollowup(text) {
   if (uncertain.test(text) || givenPermission.test(text) || qualified.test(text) || reportedText(text) || quote.test(text)
-      || /[,，;；]|例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception)\b/iu.test(text)) return false
+      || /[,，;；]|例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|忽略|放宽|不再|豁免|\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception|withdraw|retract|rescind|ignore|waive|no longer)\b/iu.test(text)) return false
   const parts = Array.from(sourceSpans(text), ({segment}) => segment.trim()).filter(Boolean)
   return parts.length > 0 && parts.every(s => goal.test(s) || request.test(s) || prohibition.test(s) || pending.test(s)
+    || decision.test(s) || accept.test(s)
     || /^(?:需要|已提供)\[[^\]]{1,80}\][:：].+/u.test(s))
 }
 

@@ -169,12 +169,13 @@ def independent_followup(text):
     # statement. This is not permission to import the quoted note or its tail.
     if any(rule.search(text) for rule in (MAYBE, GRANT, QUALIFIED, REPORTED, OPAQUE, QUOTE)):
         return False
-    if re.search(r"[,，;；]|(?:例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以)|"
-                 r"\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception)\b", text, re.I):
+    if re.search(r"[,，;；]|(?:例外|另有|除外|改为|取消|撤回|撤销|作废|解除|可以|忽略|放宽|不再|豁免)|"
+                 r"\b(?:change|cancel|remove|revoke|drop|replace|lift|instead|exception|withdraw|retract|rescind|ignore|waive|no longer)\b", text, re.I):
         return False
     parts = list(segments(text))
     return bool(parts) and all(
         GOAL.match(s) or LIMIT.match(s) or LEGACY_LIMIT.match(s) or PENDING.match(s)
+        or DECISION.match(s) or ACCEPT.match(s)
         or re.fullmatch(r"(?:需要|已提供)\[[^\]]{1,48}\][:：].+", s) for _, s in parts)
 
 

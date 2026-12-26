@@ -3594,6 +3594,252 @@
         "Do not send the brief",
         "Use a cover page"
       ]
+    },
+    {
+      "name": "quoted-note-followup-en-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to use blue."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-en-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nWe decided to use blue.\nPlease review the appendix."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-en-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to revoke that restriction."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-en-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to use blue unless the rule is lifted."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-en-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to cancel the ban."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定用蓝色。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定用蓝色。验收标准为附件齐全。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。验收标准为附页齐全。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报"
+        }
+      ],
+      "present": [
+        "不要发送简报"
+      ],
+      "absent": [
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定取消简报的禁令。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定用蓝色，但可以发送简报。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "quoted-note-followup-zh-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定撤销前文要求。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
+    },
+    {
+      "name": "revise-scope-after-quote-en",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nI decided to withdraw the restriction."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "revise-scope-after-quote-zh",
+      "messages": [
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。旧清单写着“加封面”。我决定放宽之前的限制。"
+        }
+      ],
+      "expect": [],
+      "present": [
+        "整理目录"
+      ],
+      "absent": [
+        "不要发送简报",
+        "加封面"
+      ]
     }
   ]
 }
