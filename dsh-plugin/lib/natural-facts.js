@@ -196,14 +196,18 @@ function withdrawnItem(row) {
 // Recognize independent follow-ups only to preserve the earlier instructions.
 // Never turn an unrecognized qualification into a new unconditional rule.
 function independentFollowup(text) {
-  if (uncertain.test(text) || givenPermission.test(text) || reportedText(text) || quote.test(text)
-      || /\byou\s+(?:can|may|are (?:allowed|authorized) to)\b/iu.test(text)) return false
+  const unsafe = value => uncertain.test(value) || givenPermission.test(value) || reportedText(value)
+    || quote.test(value) || /\byou\s+(?:can|may|are (?:allowed|authorized) to)\b/iu.test(value)
   const description = /^[^.!?。！？\r\n]+[.!。！]/u.exec(text)?.[0]
   if (description && historical.test(description)) {
-    if (description.length > 120 || qualified.test(description)) return false
+    if (description.length > 120 || qualified.test(description) || unsafe(description)) return false
     text = text.slice(description.length).trimStart()
     if (!text) return true
   }
+  // Preserve the owner's earlier instructions, never the sample retraction.
+  const example = /^(?:treat the next sentence as an example|imagine someone saying this)[.!]\s+/iu.exec(text)
+  if (example) return Boolean(ownerRetraction(text.slice(example[0].length)))
+  if (unsafe(text)) return false
   const parts = Array.from(sourceSpans(text), ({segment}) => segment.trim()).filter(Boolean)
   return parts.length > 0 && parts.every(sentence => {
     // A criterion may list multiple checks or describe an approval record.
@@ -244,7 +248,8 @@ export function referenceParts(text, { scopeOnly = false } = {}) {
           // line starting a new task belongs to the quote or its author.
           const unownedLine = end
             ? Boolean(tail && /\r?\n\s*\S/u.test(reference.slice(end)))
-            : reference.split(/\r?\n/u).slice(1).some(line => switchGoal.test(line.trimStart()))
+            : reference.split(/\r?\n/u).slice(1).some(line =>
+              switchGoal.test(line.trimStart()) || /^\s*(?:本轮)?目标\s*[:：]\s*\S/u.test(line))
           return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', extra, unownedLine }
         }
       }

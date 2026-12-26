@@ -168,15 +168,21 @@ def standalone_pending(text):
 def independent_followup(text):
     # Preserve earlier instructions for an independent, unqualified owner
     # statement. This is not permission to import the quoted note or its tail.
-    if any(rule.search(text) for rule in (MAYBE, GRANT, REPORTED, OPAQUE, QUOTE)):
-        return False
+    unsafe = (MAYBE, GRANT, REPORTED, OPAQUE, QUOTE)
     description = HISTORICAL.match(text)
     if description:
-        if len(description[0]) > 120 or QUALIFIED.search(description[0]):
+        if len(description[0]) > 120 or any(rule.search(description[0]) for rule in (*unsafe, QUALIFIED)):
             return False
         text = text[description.end():].lstrip()
         if not text:
             return True
+    # A label and exactly one example do not qualify the owner's earlier
+    # requirements. Never treat the example itself as a decision.
+    example = re.match(r"(?:treat the next sentence as an example|imagine someone saying this)[.!]\s+", text, re.I)
+    if example:
+        return bool(owner_retraction(text[example.end():]))
+    if any(rule.search(text) for rule in unsafe):
+        return False
     parts = list(segments(text))
     for _, sentence in parts:
         # Completion criteria can contain lists and descriptions of evidence.

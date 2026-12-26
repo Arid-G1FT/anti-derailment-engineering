@@ -59,12 +59,14 @@ class SpontaneousCard(unittest.TestCase):
             name = f"history-example-{i}"
             self.event(name, "SessionStart", source="startup")
             self.event(name, "UserPromptSubmit", turn_id="owner", prompt=(
-                "New task: Draft the release note.\nPlease prepare the map.\n"
+                "New task: Draft the release note.\nDo not send the brief.\nPlease prepare the map.\n"
                 'The old notebook says "Use a cover page".\n'
                 f"That describes the old draft. {lead} I withdraw the map request."))
             card = self.event(name, "UserPromptSubmit", prompt="guard card")
             self.assertNotIn("I withdraw the map request", card)
             self.assertNotIn("Use a cover page", card)
+            self.assertIn("Do not send the brief", card)
+            self.assertIn("Please prepare the map", card)
 
     def test_shared_examples(self):
         for case in CASES:
