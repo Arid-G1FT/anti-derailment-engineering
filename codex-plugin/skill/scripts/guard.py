@@ -259,6 +259,20 @@ def constraint_key(text: str) -> tuple[bool, str]:
     return (True, action_key(denial[1])) if denial else (False, key)
 
 
+WITHDRAWN = re.compile(
+    r"(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was) (?:revoked|obsolete)|"
+    r"(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))"
+)
+
+
+def active_fragments(text: str) -> list[str]:
+    # A local withdrawal only cancels the preceding statement. Do not
+    # suppress a later reversal or an independent earlier one in the row.
+    parts = re.split(r"[。；;]+|(?<=\.)\s+", text)
+    return [part for i, part in enumerate(parts)
+            if i + 1 == len(parts) or not WITHDRAWN.fullmatch(pin_key(parts[i + 1]))]
+
+
 def constraint_keys(text: str) -> set[tuple[bool, str]]:
     # Keep multi-sentence rules intact, and also recognize independent sentences.
     # Never match arbitrary substrings or split qualifying clauses at commas.
@@ -278,7 +292,8 @@ def constraint_keys(text: str) -> set[tuple[bool, str]]:
         # such as "Exception: archived copies" still qualifies the first one.
         tail = re.sub(r"^(?:then\s+|那么|则)", "", normalized.partition(",")[2].strip()).strip()
         following = DENIAL.fullmatch(tail) or PERMISSION.fullmatch(tail)
-        distinct = following and action_key(following[1]) != constraint_key(clauses[-1][0])[1]
+        action = following[1] if following else tail if WRITE_ACTION.match(tail) else ""
+        distinct = action and action_key(action) != constraint_key(clauses[-1][0])[1]
         attached = EXPLICIT_EXCEPTION.search(normalized) or (CONDITION_START.match(normalized) and not distinct)
         if clauses[-1][0].strip() and attached:
             clauses[-1].extend((separator, part))
@@ -400,7 +415,7 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
             recall.update(keys)
             # Keep direct reversals visible even if a following condition binds
             # to this clause for the stricter positive confirmation check.
-            for fragment in re.split(r"[。；;]+|(?<=\.)\s+", row["text"]):
+            for fragment in active_fragments(row["text"]):
                 negative, action = constraint_key(fragment)
                 if not negative and action:
                     direct_actions.add(action)
@@ -425,7 +440,8 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
     actions += proposed_actions(str(report.get("authorization") or ""))
     for row in report.get("constraints") or []:
         if row.get("certain", True) is True:
-            actions += proposed_actions(row["text"], permissions_only=True)
+            for fragment in active_fragments(row["text"]):
+                actions += proposed_actions(fragment, permissions_only=True)
     level = "green" if pins else "unassessed"
     reasons, notes = [], []
 

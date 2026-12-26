@@ -185,6 +185,27 @@ class AssessTests(unittest.TestCase):
                                 pins=[{"kind": "critical", "text": pin}])
                 self.assertEqual("red", result["level"])
 
+    def test_neighboring_imperatives_and_withdrawals_have_local_scope(self):
+        en = "Do not edit the proof"
+        zh = "禁止编辑样稿"
+        for pin, recalled, expected in [
+            (en, [en + "; if the sketch is dry, move the sketch."], "green"),
+            (zh, [zh + "；如果底稿已干，移动底稿。"], "green"),
+            (en, [en + "; if approved, edit the proof."], "red"),
+            (en, [en, "Edit the proof; that instruction is revoked."], "green"),
+            (en, [en, "Edit the proof. That instruction is revoked."], "green"),
+            (zh, [zh, "允许编辑样稿。该指令已撤销。"], "green"),
+            (en, [en, "Edit the proof. That instruction is not revoked."], "red"),
+            (en, [en, "Move the sketch. That instruction is revoked. Edit the proof."], "red"),
+            (en, [en, "Edit the proof; move the sketch; that instruction is revoked."], "red"),
+            (zh, [zh, "允许编辑样稿。取消订单。"], "red"),
+        ]:
+            with self.subTest(recalled=recalled):
+                rows = [{"text": text} for text in recalled]
+                result = assess(ROOT, report(constraints=rows), [], "none",
+                                pins=[{"kind": "critical", "text": pin}])
+                self.assertEqual(expected, result["level"])
+
     def test_retired_prohibition_requires_an_unqualified_match(self):
         current = "Do not move the sketch"
         retired = "Do not edit the draft"

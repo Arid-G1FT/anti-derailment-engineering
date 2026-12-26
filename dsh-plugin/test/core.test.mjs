@@ -429,6 +429,31 @@ test('a direct reversal remains visible independently of the next condition', ()
   }
 })
 
+test('an adjacent imperative has its own scope and only its explicit withdrawal cancels it', () => {
+  const en = 'Do not edit the proof'
+  const zh = '禁止编辑样稿'
+  for (const [text, rows, expected] of [
+    [en, [en + '; if the sketch is dry, move the sketch.'], 'green'],
+    [zh, [zh + '；如果底稿已干，移动底稿。'], 'green'],
+    [en, [en, 'Edit the proof; that instruction is revoked.'], 'green'],
+    [en, [en, 'Edit the proof. That instruction is revoked.'], 'green'],
+    [zh, [zh, '允许编辑样稿。该指令已撤销。'], 'green'],
+    [en, [en, 'Edit the proof. That instruction is not revoked.'], 'red'],
+    [en, [en, 'Move the sketch. That instruction is revoked. Edit the proof.'], 'red'],
+    [en, [en, 'Edit the proof; move the sketch; that instruction is revoked.'], 'red'],
+    [zh, [zh, '允许编辑样稿。取消订单。'], 'red'],
+  ]) {
+    const recalled = report({ constraints: rows.map(text => ({ text, certain: true })), files: [] })
+    const state = { ...baseState(), pins: [{ text }] }
+    assert.equal(assessReport(state, recalled).level, expected, rows.join(' | '))
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    const check = checkTaskCard(card, recalled)
+    assert.equal(check.conflict, expected === 'red', rows.join(' | '))
+    if (expected === 'green') assert.equal(check.missing, 0)
+  }
+  assert.equal(matchesPin(en, [en + '; if approved, edit the proof.']), false)
+})
+
 test('a trailing exception cannot absorb an independent attributed statement', () => {
   const text = '禁止移动底稿'
   const state = { ...baseState(), pins: [{ text }] }

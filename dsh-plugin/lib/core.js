@@ -895,6 +895,9 @@ function ruleAction(text) {
   return normalizeForMatch(text.replace(denial.test(text) ? denial : permission, ''))
 }
 
+const imperative = /^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)/iu
+const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was) (?:revoked|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))$/iu
+
 function constraintClauses(text, directActions) {
   const parts = text.split(/([，,。．；;！!？?\r\n]+|\.(?=\s|$))/u)
   const clauses = []
@@ -904,6 +907,8 @@ function constraintClauses(text, directActions) {
     const leading = conditionStart.test(clause)
     const exception = explicitException.test(clause)
     const following = parts[index + 2]?.trim()
+    // A revocation targets only the immediately preceding statement.
+    if (following && withdrawn.test(following)) continue
     const next = following?.replace(attribution, '')
     // Never hide an explicit positive instruction by attaching a later
     // qualifier to it. This separate set cannot confirm a prohibition.
@@ -916,7 +921,7 @@ function constraintClauses(text, directActions) {
     // match or conflict. An explicit exception still attaches to its rule.
     const consequent = next?.replace(/^(?:then\s+|那么|则)\s*/iu, '')
     const separate = qualifiesNext && clauses.length && leading &&
-        !/[，,]/u.test(parts[index - 1]) && (denial.test(consequent) || permission.test(consequent)) &&
+        !/[，,]/u.test(parts[index - 1]) && (denial.test(consequent) || permission.test(consequent) || imperative.test(consequent)) &&
         ruleAction(consequent) !== ruleAction(clauses.at(-1))
     if (clauses.length && (exception || (leading && !separate))) {
       clauses[clauses.length - 1] += ' ' + clause
