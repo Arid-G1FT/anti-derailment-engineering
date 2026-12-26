@@ -4074,6 +4074,201 @@
         "不要发送简报",
         "加封面"
       ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-0",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree and the appendix opens."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-1",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDone when all tables agree."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-2",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when either a PDF or an appendix is ready."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-3",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree and the appendix opens.\nI decided to use blue."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-4",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree without manual edits."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "Do not send the brief"
+        }
+      ],
+      "present": [
+        "Do not send the brief"
+      ],
+      "absent": [
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-5",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree and you may send the brief."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-6",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDone when the appendix opens unless the ban is lifted."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-7",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDone when both tables agree or the owner allows sending the brief."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-8",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nThe task is complete when both tables agree.\nBut you may send the brief."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
+    },
+    {
+      "name": "quoted-note-criterion-scope-9",
+      "messages": [
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nDo not send the brief.\nThe old notebook says \"Use a cover page\".\nDone when the draft is uploaded except when the owner opts out."
+        }
+      ],
+      "expect": [],
+      "present": [
+        "Draft the release note"
+      ],
+      "absent": [
+        "Do not send the brief",
+        "Use a cover page"
+      ]
     }
   ]
 }

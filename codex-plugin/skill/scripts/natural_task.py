@@ -174,20 +174,21 @@ def independent_followup(text):
         return False
     parts = list(segments(text))
     for _, sentence in parts:
-        # A completion condition belongs to its criterion. Keep checking the
-        # content, including any further qualifications within that sentence.
-        check = sentence
-        if criterion := ACCEPT.match(sentence):
-            if re.match(r"^(?:只有|等到)", sentence):
-                check = sentence[2:]
-            elif re.search(r"\b(?:when|only if)$", criterion[0], re.I):
-                check = sentence[criterion.end():]
-        if QUALIFIED.search(check):
+        # Conjunctions and time markers can belong to a completion test.
+        # Check the whole criterion for an exception or grant; do not strip
+        # a list of specific sentence prefixes and then reparse the rest.
+        if ACCEPT.match(sentence) or re.match(r"^done when\b", sentence, re.I):
+            if re.search(r"\b(?:unless|except|but|provided|subject to|permission|approval|authorization|"
+                         r"allow\w*|permit\w*|authori[zs]\w*|approve\w*)\b|除非|例外|但|前提|批准|授权|同意|允许|许可",
+                         sentence, re.I):
+                return False
+            continue
+        if QUALIFIED.search(sentence) or not (
+                GOAL.match(sentence) or LIMIT.match(sentence) or LEGACY_LIMIT.match(sentence)
+                or PENDING.match(sentence) or DECISION.match(sentence)
+                or re.fullmatch(r"(?:需要|已提供)\[[^\]]{1,48}\][:：].+", sentence)):
             return False
-    return bool(parts) and all(
-        GOAL.match(s) or LIMIT.match(s) or LEGACY_LIMIT.match(s) or PENDING.match(s)
-        or DECISION.match(s) or ACCEPT.match(s)
-        or re.fullmatch(r"(?:需要|已提供)\[[^\]]{1,48}\][:：].+", s) for _, s in parts)
+    return bool(parts)
 
 
 def withdrawn_item(sentence):
