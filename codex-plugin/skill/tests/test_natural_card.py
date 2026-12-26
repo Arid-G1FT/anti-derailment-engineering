@@ -76,6 +76,27 @@ class SpontaneousCard(unittest.TestCase):
             self.assertIn("Do not send the brief", card)
             self.assertIn("Please prepare the map", card)
 
+    def test_shared_examples_ambiguous_multiline_switch_retires_old_goal(self):
+        for i, text in enumerate([
+            "旧清单写着加封面。\n\n新任务：整理目录。",
+            "旧清单写着加封面。\n新任务：整理目录。",
+            "旧清单写着加封面。\n先暂停。新任务：整理目录。",
+            "旧清单写着“加封面\n新任务：整理目录。",
+            'The old notebook says "Use a cover page.\nNew task: Draft a different note.',
+        ]):
+            name = f"multiline-switch-{i}"
+            self.event(name, "SessionStart", source="startup")
+            self.event(name, "UserPromptSubmit", turn_id="initial", prompt="Please prepare the inventory.")
+            self.assertIn("inventory", self.event(name, "UserPromptSubmit", prompt="guard card"))
+            self.event(name, "UserPromptSubmit", turn_id="ambiguous", prompt=text)
+            card = self.event(name, "UserPromptSubmit", prompt="guard card")
+            self.assertNotIn("inventory", card)
+            self.assertNotIn("加封面", card)
+            self.assertNotIn("整理目录", card)
+            self.assertNotIn("Draft a different note", card)
+            self.event(name, "UserPromptSubmit", turn_id="fresh", prompt="New task: Prepare a fresh summary.")
+            self.assertIn("fresh summary", self.event(name, "UserPromptSubmit", prompt="guard card"))
+
     def test_shared_examples(self):
         for case in CASES:
             name = case["name"]

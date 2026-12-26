@@ -911,6 +911,9 @@ test('example text after a historical note cannot erase the owner request or ban
 test('ambiguous reported switch retires the active task, while a normal update keeps it', async t => {
   for (const text of [
     '旧清单写着“加封面”。\n新任务：整理目录。',
+    '旧清单写着加封面。\n\n新任务：整理目录。',
+    '旧清单写着加封面。\n新任务：整理目录。',
+    '旧清单写着加封面。\n先暂停。新任务：整理目录。',
     '旧清单写着“加封面\n新任务：整理目录。',
     '旧清单写着“加封面\n先暂停。新任务：整理目录。',
     'The old notebook says "Use a cover page.\nStop. New task: Draft a different note.',

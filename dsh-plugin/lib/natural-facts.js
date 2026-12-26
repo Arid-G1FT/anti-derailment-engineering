@@ -247,13 +247,12 @@ export function referenceParts(text, { scopeOnly = false } = {}) {
         const tail = end && reference.slice(end).replace(/^[\s.!。！;；，]+/u,'').trimEnd()
         if (tail) extra = ownerAfterReference(text, text.length - reference.length + end)
         if (!end || (tail && !extra.some(row => row.kind) && !independentFollowup(tail))) {
-          // An unmatched quote cannot establish ownership of later lines.
+          // Without a closed attribution, later lines have uncertain scope.
           // A closed quotation protects its internal line breaks, whereas
           // ambiguous new lines after it still require confirmation.
           const unownedLine = end
             ? Boolean(tail && /\r?\n\s*\S/u.test(reference.slice(end)))
-            : Boolean(intro && quoteEnd.has(reference.slice(intro.length).trimStart()[0])
-              && /\r?\n\s*\S/u.test(reference))
+            : Boolean(intro && /\r?\n\s*\S/u.test(reference))
           return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', extra, unownedLine }
         }
       }

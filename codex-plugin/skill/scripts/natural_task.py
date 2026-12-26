@@ -309,9 +309,17 @@ def owned_scope(text):
             if not latest and m and not MAYBE.search(span):
                 return m, []  # clear old scope, never store a mixed objective
             end = pos
+            reference = text[pos:]
+            closing = reference_closing_quote(reference) if quoted else None
+            if not latest and intro and not closing:
+                # A new task on a later line could be the user's own switch.
+                # Retire stale goals, but do not import an ambiguous objective.
+                for line in reference.splitlines()[1:]:
+                    for _, clause in segments(line):
+                        boundary = SWITCH.match(clause)
+                        if boundary and not MAYBE.search(clause):
+                            return boundary, []
             if quoted:
-                reference = text[pos:]
-                closing = reference_closing_quote(reference)
                 tail = reference[closing.end():].lstrip(" \r\n\t.!。！;；，").rstrip() if closing else ""
                 recovered = after_closed_reference(reference, closing) if tail else []
                 if recovered:
