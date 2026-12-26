@@ -169,17 +169,24 @@ def independent_followup(text):
     # statement. This is not permission to import the quoted note or its tail.
     if any(rule.search(text) for rule in (MAYBE, GRANT, REPORTED, OPAQUE, QUOTE)):
         return False
+    description = HISTORICAL.match(text)
+    if description:
+        if len(description[0]) > 120 or QUALIFIED.search(description[0]):
+            return False
+        text = text[description.end():].lstrip()
+        if not text:
+            return True
     parts = list(segments(text))
     for _, sentence in parts:
         # Completion criteria can contain lists and descriptions of evidence.
         # Check for an actual exception or change of authority, not punctuation
         # or nouns such as "approval record" and "exception report".
-        if ACCEPT.match(sentence) or re.match(r"^done when\b", sentence, re.I):
+        if ACCEPT.match(sentence) or re.match(r"^(?:done when\b|验收条件(?:是|为|[:：]))", sentence, re.I):
             if re.search(r"\b(?:unless|except|but|provided that|subject to|no longer|"
                          r"allow(?:s|ed)?|permit(?:s|ted)?|authori[zs](?:e|es|ed)|"
                          r"withdraw(?:s|n)?|revok(?:e|ed)|waiv(?:e|ed)|cancel(?:s|led|ed)?|"
                          r"lift(?:s|ed)? (?:the |this )?(?:ban|restriction))\b|"
-                         r"除非|例外|除外|但|前提|授权|同意|允许|许可|取消|解除|撤回|撤销|作废|不再|豁免",
+                         r"除非|例外|除外|但|前提|授权(?!记录|书|文件)|同意(?!书|记录)|允许|许可(?!证|文件|书|记录)|取消|解除|撤回|撤销|作废|不再|豁免",
                          sentence, re.I):
                 return False
             continue
@@ -298,7 +305,7 @@ def owned_scope(text):
                     extra.append((sentence, i + index - 2))
                     withdrawn = withdrawn_item(sentence)
                 # Unknown qualifications may change any preceding instruction.
-                elif not closing or (tail and not HISTORICAL.fullmatch(tail) and not independent_followup(tail)):
+                elif not closing or (tail and not independent_followup(tail)):
                     end = latest[3] if latest else 0
             elif not latest:
                 end = 0
