@@ -437,6 +437,8 @@ def proposed_actions(text: str, *, permissions_only=False, expand_steps=True) ->
     # Only compare affirmative clauses. A discussion of an action isn't a proposal to do it.
     actions = []
     # Keep a leading approval condition attached to the permission it qualifies.
+    # A colon can introduce an adopted list on a line of its own.
+    text = re.sub(r"""([:：])\s+(?=["'“‘「『])""", r"\1 ", text)
     text = pin_key(text.replace("\n", "。"))
     if permissions_only:
         text = re.sub(r"(确认|同意|授权|批准)后,\s*", r"\1后", text)
@@ -452,6 +454,11 @@ def proposed_actions(text: str, *, permissions_only=False, expand_steps=True) ->
             # "For example," describes the next clause, not an adopted plan.
             if index and parts[index - 1] == "," and re.search(
                     r"\bfor (?:example|instance)$|(?:例如|比如)$", parts[index - 2].strip()):
+                continue
+            suffix = clause[steps.end():].strip()
+            if suffix.startswith("(") and suffix.endswith(")"):
+                suffix = suffix[1:-1].strip()
+            if WITHDRAWN.fullmatch(suffix.rstrip(".!。！")):
                 continue
             for fragment in active_fragments(steps[1][1:-1]):
                 actions.extend(proposed_actions(fragment, expand_steps=False))

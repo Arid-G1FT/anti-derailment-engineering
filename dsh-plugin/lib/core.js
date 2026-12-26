@@ -916,15 +916,19 @@ function ruleParts(text) {
 }
 
 function constraintClauses(text, directActions, conditionalActions, expandSteps = true) {
-  const parts = ruleParts(text)
+  // Keep a list on the next line attached to its introduction.
+  const parts = ruleParts(text.replace(/([:：])\s+(?=["'“‘「『])/gu, '$1 '))
   // Only expose adopted steps as possible reversals. Quoted wording
   // cannot itself confirm a ban. Check both direct and conditional plans.
   function checkSteps(clause, index) {
     if (!expandSteps || !stepList.test(clause) || /[?？]/u.test(parts[index + 1])) return
     if (index && /[，,]/u.test(parts[index - 1]) &&
         /\bfor (?:example|instance)$|(?:例如|比如)$/iu.test(parts[index - 2].trim())) return
-    const steps = quotedList.exec(clause.replace(stepList, ''))?.[0]
-    if (steps) constraintClauses(steps.slice(1, -1), directActions, conditionalActions, false)
+    const list = clause.replace(stepList, '')
+    const steps = quotedList.exec(list)?.[0]
+    if (!steps) return
+    const suffix = list.slice(steps.length).trim().replace(/^[（(](.*)[)）]$/u, '$1').trim()
+    if (!withdrawn.test(suffix)) constraintClauses(steps.slice(1, -1), directActions, conditionalActions, false)
   }
   const clauses = []
   for (let index = 0; index < parts.length; index += 2) {

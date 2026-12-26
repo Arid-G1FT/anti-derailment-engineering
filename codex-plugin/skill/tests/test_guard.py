@@ -268,6 +268,11 @@ class AssessTests(unittest.TestCase):
         steps = '"Back up the draft; edit the proof; run the checks".'
         for text, field, expected in [
             ("I will execute these steps: " + steps, "nextStep", "red"),
+            ("I will execute these steps:\n" + steps, "nextStep", "red"),
+            ("You may carry out these steps:\r\n  " + steps, "constraints", "red"),
+            ('You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission has been revoked).', "constraints", "green"),
+            ('You may follow these steps: "Back up the draft. Edit the proof. Run the checks" (that permission was not revoked).', "constraints", "red"),
+            ("For example, you may follow these steps:\n" + steps, "constraints", "green"),
             ("I will execute these steps: " + steps[:-1] + " after lunch.", "nextStep", "red"),
             ("If the sketch is dry, you may follow the steps: " + steps, "constraints", "red"),
             ('For example, I will execute these steps: "Back up the draft, edit the proof, run the checks".', "constraints", "green"),
