@@ -4,7 +4,18 @@ const marker = /(?:^\s*(?:>|~~~|\x60{3}|["“「『])|\b(?:example|quoted?|quota
 // A quoted reference can begin after an ordinary owner sentence. Catch
 // its attribution before parsing any apparent task switches inside it.
 const attributedQuote = /(?:写着|写道|记载|说道)\s*[:：]?\s*['‘“"「『]/u
-export const reportedText = text => marker.test(text) || referenceIntro.test(text) || attributedQuote.test(text)
+export const prohibition = /^(?:不要|不得|禁止|严禁|不能|切勿|不许|务必不要|不(?:改|碰|部署|上传|联网|发布|操作|打开|创建)|never\b|do not\b|don't\b|must not\b)/iu
+export function reportedText(text) {
+  if (marker.test(text) || attributedQuote.test(text)) return true
+  if (!referenceIntro.test(text)) return false
+  if (!prohibition.test(text)) return true
+  // A direct ban can contain a writing verb. Still check later clauses for attribution.
+  for (const {segment} of sourceSpans(text)) {
+    const span = segment.trimStart()
+    if (!prohibition.test(span) && referenceIntro.test(span)) return true
+  }
+  return false
+}
 export const uncertain = /\b(?:perhaps|maybe|might|possibly|could we|not sure|consider(?:ing)?)\b|或许|可能|也许|不确定|要不|考虑|[?？]/iu
 export const foldedCondition = text => /\r?\n/u.test(text) && /(?:[,，;；][ \t]*$|^[ \t]*(?:until\b|unless\b|if\b|except\b|but\b|only (?:if|when)\b|如果|只有|除非|直到|但是|仅在|在.+之[前后]))/imu.test(text)
 const givenPermission = /\b(?:i|we)\s+(?:approve|authori[sz]e|permit|allow)\b|(?:我已?|我们)(?:批准|授权|允许)/iu
@@ -14,7 +25,7 @@ const ban = /(?:\b(?:do not|don't|must not|never|only after|only if|only use|mus
 const accept = /\b(?:the task is complete when|done when|(?:acceptance|success) criteri(?:a|on)|consider .{1,70} complete (?:when|only if)|only counts as (?:done|complete) (?:when|if))\b|才算(?:完成|通过)|验收(?:条件|标准)(?:是|为|[:：])|完成标准(?:是|为|[:：])/iu
 const pending = /^(?:(?:we|i) (?:still )?need\b|(?:we are |we're )?still (?:waiting for|missing)\b|still missing\b|to be (?:confirmed|determined)\b|还(?:缺|差|待|需(?:要)?确认)|尚(?:缺|待)|待(?:确认|决定|补充))/iu
 const decision = /^(?:we(?:'ve| have)? decided\b|i(?:'ve| have)? decided\b|let's (?:use|choose|go with)\b|(?:我们|我)(?:已)?决定|就(?:用|定)|决定(?:用|选择|采用))/iu
-const retraction = /^(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) [a-z0-9][a-z0-9 ’'+-]{0,90} (?:request|instruction|requirement)|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[\p{L}\p{N}]{1,60}(?:的)?(?:要求|请求|指示|指令)|(?:(?![说称提问写否没不别勿请莫])[\p{L}\p{N}]){1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?(?:[，,] *(?:别|不要|不用|不再)[\p{L}\p{N}]{1,40})?)[。.!！]?$/iu
+const retraction = /^(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) [a-z0-9][a-z0-9 ’'+-]{0,90} (?:request|instruction|requirement)|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[\p{L}\p{N}]{1,60}(?:的)?(?:要求|请求|指示|指令)|(?:(?![说称提问写否没不别勿请莫]|强调)[\p{L}\p{N}]){1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?(?:[，,] *(?:别|不要|不用|不再)[\p{L}\p{N}]{1,40})?)[。.!！]?$/iu
 const qualified = /\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|permission|approval|authorization|allow|permit|example|suppose|hypothetical)\b|如果|假如|假设|若|要是|除非|前提|条件|只有|仅当|一旦|等到|才(?:能|可以)|[之以][前后]|并非|认为|以为|误解|误会|觉得|主张|猜测|理解|断定|他人|转告|表示|告诉|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话/iu
 const referenceIntro = /^(?:(?:the|a|an|this|that|my|our|last|earlier|previous|old)(?: [a-z][a-z0-9’'-]*){0,9} (?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*/iu
 const quote = /["“”「」『』‘]|(?<![a-z0-9])['’]|['’](?![a-z0-9])/iu
@@ -25,8 +36,9 @@ const historical = /^(?:(?:that|this|it) (?:was|describes?|described|applied to|
 const ownerRetraction = text => (retraction.test(text) || retractedFormat(text.replace(/[。.!！]$/u,''))) && !(
   uncertain.test(text) || givenPermission.test(text) || reportedText(text) || qualified.test(text))
 function retractedFormat(text) {
-  return /^(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) ([a-z][a-z0-9+-]{0,15}) output format (?:requirement|request|instruction)$/iu.exec(text) ??
-    /^我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)([a-z][a-z0-9+-]{0,15})(?:输出|交付|导出)格式(?:的)?(?:要求|请求|指示|指令)$/iu.exec(text)
+  const match = /^(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) (\S+) output format (?:requirement|request|instruction)$/iu.exec(text) ??
+    /^我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)(\S+?)(?:输出|交付|导出)格式(?:的)?(?:要求|请求|指示|指令)$/iu.exec(text)
+  return match && format.test(match[1]) ? match : null
 }
 function retractionFact(text) {
   const name = retractedFormat(text)
@@ -137,6 +149,15 @@ export function beforeReference(text) {
   return ''
 }
 
+function firstUnescapedQuote(text) {
+  for (const match of text.matchAll(new RegExp(quote, 'giu'))) {
+    let index = match.index
+    while (index > 0 && text[index - 1] === '\\') index--
+    if ((match.index - index) % 2 === 0) return match
+  }
+  return null
+}
+
 function ownerRetractionAfterReference(text) {
   // Only the final owner retraction can be recovered. Keep its positions in
   // the original message and keep the attributed material out of the card.
@@ -146,7 +167,7 @@ function ownerRetractionAfterReference(text) {
   const afterIntro = text.slice(intro[0].length)
   const opening = quote.exec(afterIntro)
   if (!opening || opening.index !== 0) return null
-  const closing = quote.exec(afterIntro.slice(1))
+  const closing = firstUnescapedQuote(afterIntro.slice(1))
   if (!closing || closing[0] !== quoteEnd.get(opening[0])) return null
   const afterQuote = intro[0].length + closing.index + 2
   const end = referenceEnd.exec(text.slice(afterQuote))
@@ -156,10 +177,10 @@ function ownerRetractionAfterReference(text) {
   if (!last) return null
   const start = text.lastIndexOf(last.segment.trimStart())
   const tail = text.slice(start)
-  // An explicit denial about this task is not a task switch. Emit only
-  // the span (no kind or edit), as for other unclassified owner text.
-  const denial = /^(?:请勿|切勿|别|不要)(?:认为|以为|误解|误会)/u.exec(tail)
-  if (!ownerRetraction(denial ? tail.slice(denial[0].length) : tail)) return null
+  // These clauses stay in the current scope. Emit only the source span.
+  const asserted = ownerRetraction(tail)
+  const nonAssertion = /^(?:(?:请勿|切勿|别|不要)(?:认为|以为|误解|误会)|[\p{L}\p{N}]{1,24}?强调)/u.exec(tail)
+  if (!asserted && (!nonAssertion || !ownerRetraction(tail.slice(nonAssertion[0].length)))) return null
   const description = text.slice(afterReference,start).trim()
   const joined = end?.[1] === '，'
   if (joined && !description) return null
@@ -172,7 +193,7 @@ function ownerRetractionAfterReference(text) {
   if (description && (description.length > 120 || !historical.test(description) || quote.test(description) || qualified.test(description) ||
       reportedText(description) || uncertain.test(description))) return null
   const sentence = last.segment.trim().replace(/[。.!！]+$/u,'')
-  return { line, clause, text:sentence, ...(denial ? {} : retractionFact(sentence)) }
+  return { line, clause, text:sentence, ...(asserted ? retractionFact(sentence) : {}) }
 }
 
 // Only match a replacement when the owner names the active value. An unmatched

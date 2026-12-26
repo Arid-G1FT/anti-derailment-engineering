@@ -17,7 +17,7 @@ ACCEPT = re.compile(r"^(?:the (?:task|work|job|draft) is (?:complete|done|accept
 PENDING = re.compile(r"^(?:(?:we|i) (?:still need|(?:am|are) (?:still )?waiting for)\b|(?:we're|i'm) waiting for\b|still missing\b|还(?:缺|差|需要确认|没(?:有)?确定)|尚(?:缺|待)|仍需确认|还在等)", re.I)
 DECISION = re.compile(r"^(?:(?:i(?:'ve| have)?|we(?:'ve| have)?) (?:decided|chose|selected)\b|(?:我(?:们)?)(?:已经)?(?:决定|选择)|方案(?:就)?(?:选|定为))", re.I)
 MAYBE = re.compile(r"\b(?:maybe|might|perhaps|possibly|could we|not sure|consider(?:ing)?)\b|也许|可能|不确定|说不准|或许|考虑|要不|[?？]", re.I)
-FMT = r"([a-z][a-z0-9+-]{0,15})"
+FMT = r"([a-z0-9][a-z0-9+-]{0,15})"
 FORMATS = [(op, re.compile(pattern, re.I)) for op, pattern in (
     ("set", r"(?:use|let's use) " + FMT + r" (?:as|for) the output format"),
     ("set", r"(?:输出|交付|导出)格式(?:就)?(?:用|选|采用|定为|为)\s*" + FMT),
@@ -75,7 +75,7 @@ OWNER_RETRACTION = re.compile(
     r"(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) "
     r"[a-z0-9][a-z0-9 ’'+-]{0,90} (?:request|instruction|requirement)"
     r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[^\W_]{1,60}(?:的)?(?:要求|请求|指示|指令)"
-    r"|[^\W_说称提问写否没不别勿请莫]{1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
+    r"|(?:(?!强调)[^\W_说称提问写否没不别勿请莫]){1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
     r"(?:[，,] *(?:别|不要|不用|不再)[^\W_]{1,40})?)[。.!！]?", re.I)
 QUALIFIED = re.compile(
     r"\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|"
@@ -109,6 +109,16 @@ def owner_retraction(text):
         MAYBE.search(text) or GRANT.search(text) or REPORTED.search(text) or QUALIFIED.search(text))
 
 
+def first_unescaped_quote(text, start):
+    for match in QUOTE.finditer(text, start):
+        index = match.start()
+        while index > start and text[index - 1] == "\\":
+            index -= 1
+        if (match.start() - index) % 2 == 0:
+            return match
+    return None
+
+
 def after_closed_reference(text):
     # Admit just an independent, final owner retraction after a closed quote.
     # An attribution without a matching quote never establishes this boundary.
@@ -116,7 +126,7 @@ def after_closed_reference(text):
     if not intro or QUALIFIED.search(intro[0]) or MAYBE.search(intro[0]) or re.search(r"[<>\x00\x60]|~~~", text):
         return None
     opening = QUOTE.match(text, intro.end())
-    closing = opening and QUOTE.search(text, opening.end())
+    closing = opening and first_unescaped_quote(text, opening.end())
     if not closing or closing[0] != QUOTE_END.get(opening[0]):
         return None
     # A full stop may be inside the quotation. Count the quoted prefix
@@ -166,7 +176,10 @@ def owned_scope(text):
         pos = text.find(span, cursor)
         cursor = pos + len(span)
         m = SWITCH.match(span)
-        if OPAQUE.search(span) or REPORTED.search(span) or REFERENCE_INTRO.match(span):
+        # A direct restriction can use a writing verb without reporting speech.
+        intro = REFERENCE_INTRO.match(span)
+        attributed = intro and (not LIMIT.match(span) or QUOTE.match(text[pos + intro.end():].lstrip()))
+        if OPAQUE.search(span) or REPORTED.search(span) or attributed:
             # The first attributed span starts a non-owner suffix. A genuine
             # switch earlier in this same message remains effective; a switch
             # mentioned later in the reference cannot rotate the task.

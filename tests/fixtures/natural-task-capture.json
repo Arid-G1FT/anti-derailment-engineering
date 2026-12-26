@@ -1814,6 +1814,112 @@
         "输出格式用UTF-8",
         "只留正文"
       ]
+    },
+    {
+      "name": "direct-prohibition-with-writing-verb",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "不要让封面写着内部草案。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "text": "不要让封面写着内部草案",
+          "status": "stated",
+          "clause": 1
+        }
+      ],
+      "absent": [],
+      "present": [
+        "Use PDF as the output format",
+        "不要让封面写着内部草案"
+      ]
+    },
+    {
+      "name": "quotation-boundary-escaped-unclosed",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The report says \"The diagram measures 6\\\". I withdraw the PDF output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "Use PDF as the output format",
+          "status": "stated",
+          "version": 1
+        }
+      ],
+      "absent": [
+        "I withdraw the PDF output format requirement"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "review-owner-reported-emphasis",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。小王强调附页这次我也撤掉。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "Use PDF as the output format",
+          "status": "stated",
+          "version": 1
+        }
+      ],
+      "absent": [
+        "只留正文",
+        "撤掉"
+      ],
+      "present": [
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "owner-withdraw-digit-leading-format",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use 3D as the output format."
+        },
+        {
+          "id": "update",
+          "text": "I withdraw the 3D output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I withdraw the 3D output format requirement",
+          "status": "withdrawn",
+          "clause": 1,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "Use 3D as the output format"
+      ]
     }
   ]
 }

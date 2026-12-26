@@ -1,5 +1,5 @@
 import { resumesTask, textOfContent } from './core.js'
-import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, beforeReference } from './natural-facts.js'
+import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, beforeReference, prohibition } from './natural-facts.js'
 
 export const success = (text) => ({ kind: 'success', text })
 export const failure = (text) => ({ kind: 'error', text })
@@ -23,7 +23,6 @@ export function userText(event) {
   return text.startsWith('/') ? '' : text
 }
 
-const prohibition = /^(?:不要|不得|禁止|严禁|不能|切勿|不许|务必不要|不(?:改|碰|部署|上传|联网|发布|操作|打开|创建)|never\b|do not\b|don't\b|must not\b)/iu
 const request = /^(?:请(?:先|你|帮|继续|完成|把|将|检查|为)|帮我|我需要|please\b)/iu
 const goalLine = /^(?:本轮)?目标\s*[:：]\s*(.+)$/u
 const continuingLines = /^(?:纠正\s+u\d+-\d+\s*[:：]|(?:需要|已提供)\[[^\]\r\n]+\]\s*[:：])/u
