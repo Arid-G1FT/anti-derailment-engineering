@@ -1,7 +1,7 @@
 // Local, deliberately conservative grammar. Facts describe what the owner said;
 // they never confer an execution permission. Keep conditions and order verbatim.
 const marker = /(?:^\s*(?:>|~~~|\x60{3}|["“「『])|\b(?:example|quoted?|quotation|hypothetical|said|says|told|writes|wrote|instructed|according to|for reference|replied|suppose|for instance)\b|(?:例如|比如|举例|假如|引用|转述|示例|有人说|他说|她说|文档写着|文档写道|引述|据称|原话|范例)|[“「『”」』]|")/imu
-export const reportedText = text => marker.test(text)
+export const reportedText = text => marker.test(text) || referenceIntro.test(text)
 export const uncertain = /\b(?:perhaps|maybe|might|possibly|could we|not sure|consider(?:ing)?)\b|或许|可能|也许|不确定|要不|考虑|[?？]/iu
 export const foldedCondition = text => /\r?\n/u.test(text) && /(?:[,，;；][ \t]*$|^[ \t]*(?:until\b|unless\b|if\b|except\b|but\b|only (?:if|when)\b|如果|只有|除非|直到|但是|仅在|在.+之[前后]))/imu.test(text)
 const givenPermission = /\b(?:i|we)\s+(?:approve|authori[sz]e|permit|allow)\b|(?:我已?|我们)(?:批准|授权|允许)/iu
@@ -11,8 +11,8 @@ const ban = /(?:\b(?:do not|don't|must not|never|only after|only if|only use|mus
 const accept = /\b(?:the task is complete when|done when|(?:acceptance|success) criteri(?:a|on)|consider .{1,70} complete (?:when|only if)|only counts as (?:done|complete) (?:when|if))\b|才算(?:完成|通过)|验收(?:条件|标准)(?:是|为|[:：])|完成标准(?:是|为|[:：])/iu
 const pending = /^(?:(?:we|i) (?:still )?need\b|(?:we are |we're )?still (?:waiting for|missing)\b|still missing\b|to be (?:confirmed|determined)\b|还(?:缺|差|待|需(?:要)?确认)|尚(?:缺|待)|待(?:确认|决定|补充))/iu
 const decision = /^(?:we(?:'ve| have)? decided\b|i(?:'ve| have)? decided\b|let's (?:use|choose|go with)\b|(?:我们|我)(?:已)?决定|就(?:用|定)|决定(?:用|选择|采用))/iu
-const retraction = /^(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) [a-z0-9][a-z0-9 ’'-]{0,90} (?:request|instruction|requirement)|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[\p{L}\p{N}]{1,60}(?:的)?(?:要求|请求|指示|指令)|[\p{L}\p{N}]{1,40}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?(?:[，,] *(?:别|不要|不用|不再)[\p{L}\p{N}]{1,40})?)[。.!！]?$/iu
-const qualified = /\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|permission|approval|authorization|allow|permit|example|suppose|hypothetical)\b|如果|假如|假设|若|要是|除非|前提|条件|只有|仅当|一旦|等到|才(?:能|可以)|[之以][前后]|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话/iu
+const retraction = /^(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) [a-z0-9][a-z0-9 ’'-]{0,90} (?:request|instruction|requirement)|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[\p{L}\p{N}]{1,60}(?:的)?(?:要求|请求|指示|指令)|(?:(?![说称提问写否没不])[\p{L}\p{N}]){1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?(?:[，,] *(?:别|不要|不用|不再)[\p{L}\p{N}]{1,40})?)[。.!！]?$/iu
+const qualified = /\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|permission|approval|authorization|allow|permit|example|suppose|hypothetical)\b|如果|假如|假设|若|要是|除非|前提|条件|只有|仅当|一旦|等到|才(?:能|可以)|[之以][前后]|并非|他人|转告|表示|告诉|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话/iu
 const referenceIntro = /^(?:(?:the|a|an|this|that|my|our|last|earlier|previous|old)(?: [a-z][a-z0-9’'-]*){0,9} (?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*/iu
 const quote = /["“”「」『』‘]|(?<![a-z0-9])['’]|['’](?![a-z0-9])/iu
 const quoteEnd = new Map([['"','"'],["'","'"],['“','”'],['‘','’'],['「','」'],['『','』']])
@@ -21,7 +21,11 @@ const historical = /^(?:(?:that|this|it) (?:was|describes?|described|applied to|
 
 const ownerRetraction = text => retraction.test(text) && !(
   uncertain.test(text) || givenPermission.test(text) || reportedText(text) || qualified.test(text))
-const retractionFact = { kind:'decision', status:'stated' }
+function retractionFact(text) {
+  const name = /^(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) ([a-z][a-z0-9+-]{0,15}) output format (?:requirement|request|instruction)$/iu.exec(text) ??
+    /^我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)([a-z][a-z0-9+-]{0,15})(?:输出|交付|导出)格式(?:的)?(?:要求|请求|指示|指令)$/iu.exec(text)
+  return { kind:'decision', status:'stated', ...(name ? {edit:{op:'withdraw',before:name[1].toLowerCase()}} : {}) }
+}
 
 const format = /^[a-z0-9][a-z0-9._+-]{0,31}$/iu
 const norm = s => s?.toLowerCase()
@@ -71,14 +75,13 @@ export function naturalRows(text, { owner = false } = {}) {
   for (const {line,clause,segment} of sourceSpans(text)) {
     const sentence = segment.trim().replace(/[。.!！?？;；]+$/u,'')
     if (!sentence) continue
-    const parsed = withdrawal ? retractionFact : classify(sentence)
+    const parsed = withdrawal ? retractionFact(sentence) : classify(sentence)
     rows.push({line,clause,text:sentence,...(parsed ?? {}), ...(/[?？]$/u.test(segment.trim()) && parsed ? {status:'candidate'} : {})})
   }
   return rows
 }
 
-function* sourceSpans(text, referenceStop = -1) {
-  let lineStart = 0
+function* sourceSpans(text) {
   for (const [line,raw] of text.split(/\r?\n/u).entries()) {
     const segments = []
     let start = 0
@@ -92,7 +95,7 @@ function* sourceSpans(text, referenceStop = -1) {
       const head = /^(?:for reference|for instance|according to|here is|please|help|i|we|our|the|it|new|switch|only|before|after|until|unless|once|when|if|never|do|don't|must|change|use|withdraw|remove|cancel|still|acceptance)\b/iu
       const abbrev = /(?:\b(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|fig|no)|\b[a-z]|(?:\b[a-z]\.)+[a-z])$/iu
       const attached = ban.test(prefix) && !accept.test(next) && /^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)/iu.test(next)
-      if (attached || qualifier.test(next) || match[0] === '.' && lineStart + match.index !== referenceStop && next && (abbrev.test(prefix) || !(head.test(next) || switchGoal.test(next)))) continue
+      if (attached || qualifier.test(next) || match[0] === '.' && next && (abbrev.test(prefix) || !(head.test(next) || switchGoal.test(next)))) continue
       segments.push(raw.slice(start, end))
       start = end
     }
@@ -100,7 +103,6 @@ function* sourceSpans(text, referenceStop = -1) {
     for (const [clause,segment] of segments.entries()) {
       yield {line,clause,segment}
     }
-    lineStart += raw.length + (text[lineStart + raw.length] === '\r' ? 2 : 1)
   }
 }
 
@@ -132,17 +134,25 @@ function ownerRetractionAfterReference(text) {
   if (!closing || closing[0] !== quoteEnd.get(opening[0])) return null
   const afterQuote = intro[0].length + closing.index + 2
   const end = referenceEnd.exec(text.slice(afterQuote))
-  if (!end) return null
-  const afterReference = afterQuote + end[0].length
-  const referenceStop = afterQuote + end[0].indexOf(end[1])
-  const {line,clause,segment} = Array.from(sourceSpans(text, referenceStop)).at(-1)
-  const start = text.lastIndexOf(segment.trimStart())
-  if (start < afterReference || !ownerRetraction(text.slice(start))) return null
+  if (!end && !/[。.!！]/u.test(text[afterQuote-2])) return null
+  const afterReference = afterQuote + (end?.[0].length ?? 0)
+  const last = Array.from(sourceSpans(text.slice(afterReference))).at(-1)
+  if (!last) return null
+  const start = text.lastIndexOf(last.segment.trimStart())
+  if (!ownerRetraction(text.slice(start))) return null
   const description = text.slice(afterReference,start).trim()
-  if (end[1] === '，' && !description) return null
+  const joined = end?.[1] === '，'
+  if (joined && !description) return null
+  // A quote ending with its own full stop is one boundary, including
+  // when the historical note starts with an unfamiliar sentence head.
+  const line = text.slice(0,start).split(/\r?\n/u).length - 1
+  const quoteLines = text.slice(0,afterQuote-1).split(/\r?\n/u)
+  const sameLine = line === quoteLines.length - 1
+  const clause = last.clause + (sameLine ? Array.from(sourceSpans(quoteLines.at(-1))).length - Number(joined) : 0)
   if (description && (description.length > 120 || !historical.test(description) || quote.test(description) || qualified.test(description) ||
       reportedText(description) || uncertain.test(description))) return null
-  return { line, clause, text:segment.trim().replace(/[。.!！]+$/u,''), ...retractionFact }
+  const sentence = last.segment.trim().replace(/[。.!！]+$/u,'')
+  return { line, clause, text:sentence, ...retractionFact(sentence) }
 }
 
 // Only match a replacement when the owner names the active value. An unmatched

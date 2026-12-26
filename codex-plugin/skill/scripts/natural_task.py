@@ -44,15 +44,14 @@ EN_HEAD = re.compile(r"^(?:for reference|for instance|according to|here is|pleas
 ABBREV = re.compile(r"(?:\b(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|fig|no)|\b[A-Za-z]|(?:\b[A-Za-z]\.)+[A-Za-z])$", re.I)
 
 
-def segments(text, *, reference_stop=None):
+def segments(text):
     # An exception may follow a semicolon or a period. Preserve the original
     # separator and intervening text rather than detaching it from the rule.
     start, index = 0, 1
     for m in TERMINATOR.finditer(text):
         prefix = text[start:m.start()].rstrip()
         following = text[m.end():].lstrip()
-        if (m.group() == "." and m.start() != reference_stop and following
-                and (ABBREV.search(prefix) or not (EN_HEAD.match(following) or SWITCH.match(following)))):
+        if m.group() == "." and following and (ABBREV.search(prefix) or not (EN_HEAD.match(following) or SWITCH.match(following))):
             continue
         if LIMIT.match(prefix) and not ACCEPT.match(following) and re.match(r"^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)", following, re.I):
             continue
@@ -76,13 +75,13 @@ OWNER_RETRACTION = re.compile(
     r"(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) "
     r"[a-z0-9][a-z0-9 ’'-]{0,90} (?:request|instruction|requirement)"
     r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)[^\W_]{1,60}(?:的)?(?:要求|请求|指示|指令)"
-    r"|[^\W_]{1,40}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
+    r"|[^\W_说称提问写否没不]{1,24}?(?:这次|本次|现在)我(?:们)?也?(?:撤回|撤销|撤掉|取消)了?"
     r"(?:[，,] *(?:别|不要|不用|不再)[^\W_]{1,40})?)[。.!！]?", re.I)
 QUALIFIED = re.compile(
     r"\b(?:if|when|unless|until|before|after|except|provided|without|but|and|or|only|assuming|as long as|subject to|"
     r"permission|approval|authorization|allow|permit|example|suppose|hypothetical)\b|"
     r"如果|假如|假设|若|要是|除非|前提|条件|只有|仅当|一旦|等到|才(?:能|可以)|[之以][前后]|"
-    r"批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话", re.I)
+    r"并非|他人|转告|表示|告诉|批准|获准|授权|同意|允许|许可|比如|例如|示例|引用|转述|引述|据称|原话", re.I)
 REFERENCE_INTRO = re.compile(
     r"^(?:(?:the|a|an|this|that|my|our|last|earlier|previous|old)(?: [a-z][a-z0-9’'-]*){0,9} "
     r"(?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*", re.I)
@@ -95,6 +94,13 @@ HISTORICAL = re.compile(
     r"|(?:那|这)(?:只是|是|说的是|指的是)[^。！？；：\r\n]{0,40}"
     r"(?:时|旧版|此前|先前|上一[版轮次]|前一[版轮次])[^。！？；：\r\n]{0,20}"
     r"(?:做法|安排|方案|版本|记录|说法|要求)[。！])", re.I)
+
+
+OWNER_FORMAT = re.compile(
+    r"(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) "
+    + FMT + r" output format (?:requirement|request|instruction)"
+    r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)"
+    + FMT + r"(?:输出|交付|导出)格式(?:的)?(?:要求|请求|指示|指令))", re.I)
 
 
 def owner_retraction(text):
@@ -112,18 +118,25 @@ def after_closed_reference(text):
     closing = opening and QUOTE.search(text, opening.end())
     if not closing or closing[0] != QUOTE_END.get(opening[0]):
         return None
+    # A full stop may be inside the quotation. Count the quoted prefix
+    # once, then read the independent owner sentence from the original tail.
     end = REFERENCE_END.match(text, closing.end())
-    if not end:
+    if not end and text[closing.start() - 1] not in ".!。！":
         return None
-    # A validated closed quotation supplies a sentence boundary even when
-    # the following historical note starts with "That" rather than "I".
-    index, sentence = list(segments(text, reference_stop=end.start(1)))[-1]
+    boundary = end.end() if end else closing.end()
+    tail = list(segments(text[boundary:]))
+    if not tail:
+        return None
+    index, sentence = tail[-1]
     start = text.rfind(sentence)
-    if start < end.end() or not owner_retraction(text[start:]):
+    if not owner_retraction(text[start:]):
         return None
-    description = text[end.end():start].strip()
-    if end[1] == "，" and not description:
-        return None
+    description = text[boundary:start].strip()
+    if end and end[1] == "，":
+        if not description:
+            return None
+        index -= 1  # The historical note belongs to the same sentence.
+    index += sum(1 for _ in segments(text[:closing.start()]))
     if description and (len(description) > 120 or not HISTORICAL.fullmatch(description) or QUOTE.search(description)
                         or QUALIFIED.search(description) or REPORTED.search(description) or MAYBE.search(description)):
         return None
@@ -152,7 +165,7 @@ def owned_scope(text):
         pos = text.find(span, cursor)
         cursor = pos + len(span)
         m = SWITCH.match(span)
-        if OPAQUE.search(span) or REPORTED.search(span):
+        if OPAQUE.search(span) or REPORTED.search(span) or REFERENCE_INTRO.match(span):
             # The first attributed span starts a non-owner suffix. A genuine
             # switch earlier in this same message remains effective; a switch
             # mentioned later in the reference cannot rotate the task.
@@ -185,6 +198,8 @@ def extract(text, *, owner=False):
                 for m in grants)):
             continue
         fmt = next(((op, m.groups()) for op, rx in FORMATS if (m := rx.fullmatch(shape))), None)
+        if retraction and (owner_format := OWNER_FORMAT.fullmatch(shape)):
+            fmt = ("withdraw", (owner_format[1] or owner_format[2],))
         uncertain = bool(MAYBE.search(shape))
         if retraction or fmt or (uncertain and re.search(r"output format|(?:输出|导出|交付)格式", shape, re.I)):
             kind = "decision"

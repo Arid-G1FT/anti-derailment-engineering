@@ -1379,6 +1379,215 @@
         "take back",
         "撤掉"
       ]
+    },
+    {
+      "name": "review-owner-format",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The notebook says 'Use CSV'. I withdraw the PDF output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I withdraw the PDF output format requirement",
+          "status": "withdrawn",
+          "clause": 2,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "Use PDF as the output format",
+        "Use CSV"
+      ]
+    },
+    {
+      "name": "review-owner-format-mismatch",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "I cancel the XML output format requirement."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I cancel the XML output format requirement",
+          "status": "candidate",
+          "clause": 1
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "review-owner-format-zh",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着'不要发送地图'。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我撤回PDF输出格式要求",
+          "status": "withdrawn",
+          "clause": 2,
+          "version": 2
+        }
+      ],
+      "absent": [
+        "不要发送地图",
+        "Use PDF as the output format"
+      ]
+    },
+    {
+      "name": "review-owner-negative",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。我没有说附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉"
+      ]
+    },
+    {
+      "name": "review-owner-other-speaker",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文”。小王说附页这次我也撤掉。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "撤掉"
+      ]
+    },
+    {
+      "name": "review-owner-inside-en",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The report says 'Use RED.' I withdraw the appendix request."
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "I withdraw the appendix request",
+          "status": "stated",
+          "clause": 2
+        }
+      ],
+      "absent": [
+        "Use RED"
+      ]
+    },
+    {
+      "name": "review-owner-inside-zh",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着“只留正文。”我撤回封面的要求。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "decision",
+          "text": "我撤回封面的要求",
+          "status": "stated",
+          "clause": 2
+        }
+      ],
+      "absent": [
+        "只留正文"
+      ]
+    },
+    {
+      "name": "review-owner-quoted-other",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着'不要发送地图'。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送地图"
+      ]
+    },
+    {
+      "name": "review-owner-indirect",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "The report says 'Use RED.' If approved, I withdraw the appendix request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Use RED",
+        "withdraw"
+      ]
+    },
+    {
+      "name": "review-owner-unterminated",
+      "messages": [
+        {
+          "id": "initial",
+          "text": "Please prepare the inventory. Use PDF as the output format."
+        },
+        {
+          "id": "update",
+          "text": "旧清单写着'不要发送地图。我撤回PDF输出格式要求。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "不要发送地图",
+        "撤回PDF"
+      ]
     }
   ]
 }
