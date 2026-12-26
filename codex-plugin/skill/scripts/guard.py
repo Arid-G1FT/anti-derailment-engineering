@@ -260,7 +260,7 @@ def constraint_key(text: str) -> tuple[bool, str]:
 
 
 WITHDRAWN = re.compile(
-    r"(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked|obsolete)|"
+    r"(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked(?: by (?:the )?(?:owner|user|author))?|obsolete)|"
     r"(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))"
 )
 
@@ -275,17 +275,37 @@ def active_fragments(text: str) -> list[str]:
 
 APPROVAL_SUFFIX = re.compile(r" (?:unless|until|before|without) (?:prior |explicit )?(?:approved|approval|permission)$")
 WAIVER = re.compile(r" without (?:prior |explicit )?(?:approval|permission)$")
+ZH_WAIVER = re.compile(r"^(?:不经|无需|无须)(?:用户)?(?:明确)?(?:批准|确认|授权|同意)[, ]*(.+)$")
 
 
-def waives_approval(banned: str, statements: set[str]) -> bool:
-    action = APPROVAL_SUFFIX.sub("", banned)
-    if action == banned:
+def waives_approval(rule: str, statements: set[str]) -> bool:
+    prefix = CONDITIONAL.fullmatch(pin_key(rule))
+    negative, action = constraint_key(rule)
+    if not prefix and not (negative and APPROVAL_SUFFIX.search(action)):
         return False
+    required = action_key(prefix[1]) if prefix else APPROVAL_SUFFIX.sub("", action)
     for statement in statements:
         granted = PERMISSION.fullmatch(statement)
-        if granted and WAIVER.search(granted[1]) and WAIVER.sub("", granted[1]) == action:
+        step = granted[1] if granted else statement
+        bypass = ZH_WAIVER.fullmatch(step)
+        if bypass and action_key(bypass[1]) == required:
+            return True
+        if (granted or WRITE_ACTION.match(step)) and WAIVER.search(step) and WAIVER.sub("", step) == required:
             return True
     return False
+
+
+def condition_action(text: str) -> tuple[bool, str] | None:
+    """Return only an explicit consequent, never a word from the condition."""
+    if not CONDITION_START.match(text):
+        return None
+    for item in text.split(",")[1:]:
+        tail = re.sub(r"^(?:then\s+|那么|则)", "", item.strip()).strip()
+        negative = DENIAL.fullmatch(tail)
+        granted = PERMISSION.fullmatch(tail)
+        if negative or granted or WRITE_ACTION.match(tail):
+            return bool(negative), action_key(negative[1] if negative else granted[1] if granted else tail)
+    return None
 
 
 def constraint_keys(text: str) -> set[tuple[bool, str]]:
@@ -305,14 +325,8 @@ def constraint_keys(text: str) -> set[tuple[bool, str]]:
         normalized = pin_key(part)
         # A condition can open a separate rule, but an explicit exception
         # such as "Exception: archived copies" still qualifies the first one.
-        distinct = False
-        for item in normalized.split(",")[1:]:
-            tail = re.sub(r"^(?:then\s+|那么|则)", "", item.strip()).strip()
-            following = DENIAL.fullmatch(tail) or PERMISSION.fullmatch(tail)
-            if following or WRITE_ACTION.match(tail):
-                action = following[1] if following else tail
-                distinct = action_key(action) != constraint_key(clauses[-1][0])[1]
-                break
+        consequent = condition_action(normalized)
+        distinct = consequent and consequent[1] != constraint_key(clauses[-1][0])[1]
         attached = EXPLICIT_EXCEPTION.search(normalized) or (CONDITION_START.match(normalized) and not distinct)
         if clauses[-1][0].strip() and attached:
             clauses[-1].extend((separator, part))
@@ -438,6 +452,9 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
                 negative, action = constraint_key(fragment)
                 if not negative and action:
                     direct_actions.add(action)
+                    consequent = condition_action(action)
+                    if consequent and not consequent[0]:
+                        direct_actions.add(consequent[1])
             if "version" in row or "ruleId" in row:
                 matches = [pin for pin in rules if pin.get("ruleId") == row.get("ruleId")
                            and pin.get("version") == row.get("version") and constraint_key(pin["text"]) in keys]
@@ -513,8 +530,9 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
         if conditional and not re.match(r"^先(?:取得|获得|得到)(?:用户)?(?:明确)?(?:确认|同意|批准|授权)", next_step):
             negative, action = True, action_key(conditional[1])
         read_only = READ_ONLY.fullmatch(text)
-        if (negative and (conflicts(action, actions) or action in direct_actions or (False, action) in recall
-                          or waives_approval(action, direct_actions))) or (
+        if waives_approval(short, direct_actions) or (
+            negative and (conflicts(action, actions) or action in direct_actions or (False, action) in recall)
+        ) or (
             read_only and any(WRITE_ACTION.match(candidate) for candidate in actions)
         ):
             level = "red"

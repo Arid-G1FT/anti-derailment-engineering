@@ -896,7 +896,7 @@ function ruleAction(text) {
 }
 
 const imperative = /^(?:修改|编辑|写入|删除|覆盖|创建|部署|发布|上传|移动|重命名|(?:edit|modify|write|delete|create|deploy|publish|upload|move|rename)\b)/iu
-const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))$/iu
+const withdrawn = /^(?:(?:this|that|the previous) (?:instruction|rule|permission) (?:is|was|(?:has|had) (?:already )?been) (?:revoked(?: by (?:the )?(?:owner|user|author))?|obsolete)|(?:该|这条|上一条)(?:指令|规则|许可|授权)(?:已|已经)?(?:撤回|撤销|作废|失效))$/iu
 
 function constraintClauses(text, directActions) {
   const parts = text.split(/([，,。．；;！!？?\r\n]+|\.(?=\s|$))/u)
@@ -912,7 +912,7 @@ function constraintClauses(text, directActions) {
     const next = following?.replace(attribution, '')
     // Never hide an explicit positive instruction by attaching a later
     // qualifier to it. This separate set cannot confirm a prohibition.
-    if (!leading && !exception && !denial.test(clause)) directActions.add(ruleAction(clause))
+    if (!leading && !exception && !denial.test(clause)) directActions.add(clause)
     // A suffix closes the previous condition; the next rule is independent.
     const trailingException = exception && /(?:除外|例外)$/u.test(clause)
     const qualifiesNext = (leading || exception) && !trailingException && next && !attribution.test(following) &&
@@ -930,6 +930,10 @@ function constraintClauses(text, directActions) {
           end = pos
           separate = clauses.length && !/[，,]/u.test(parts[index - 1]) &&
               ruleAction(tail) !== ruleAction(clauses.at(-1))
+          // An independent conditional permission still contradicts a
+          // separate absolute ban. It can never confirm an absolute rule.
+          if ((!clauses.length || separate) && !denial.test(tail) &&
+              !withdrawn.test(parts[pos + 2]?.trim() ?? '')) directActions.add(tail)
           break
         }
         if (!/[，,]/u.test(parts[pos + 1])) break
@@ -952,6 +956,23 @@ function constraintClauses(text, directActions) {
 const approvalSuffix = / (?:unless|until|before|without) (?:prior |explicit )?(?:approved|approval|permission)[.!]?$/iu
 const waiver = / without (?:prior |explicit )?(?:approval|permission)[.!]?$/iu
 
+const approvalPrefix = /^未经(?:用户)?(?:明确)?(?:批准|确认|授权|同意)[,，\s]*(?:不得|禁止|不能)(.+)$/u
+const approvalWaiver = /^(?:不经|无需|无须)(?:用户)?(?:明确)?(?:批准|确认|授权|同意)[,，\s]*(.+)$/u
+
+function waivesApproval(pin, instructions) {
+  const prefix = approvalPrefix.exec(pin)
+  if (!prefix && !(denial.test(pin) && approvalSuffix.test(pin))) return false
+  const required = prefix ? normalizeForMatch(prefix[1]) : ruleAction(pin.replace(approvalSuffix, ''))
+  for (const instruction of instructions) {
+    const step = instruction.replace(permission, '').trim()
+    const bypass = approvalWaiver.exec(step)
+    if (bypass && normalizeForMatch(bypass[1]) === required) return true
+    if ((permission.test(instruction) || imperative.test(step)) && waiver.test(step) &&
+        normalizeForMatch(step.replace(waiver, '')) === required) return true
+  }
+  return false
+}
+
 function comparePin(pinText, reportTexts, strict = false) {
   // A near-identical action with a flipped prohibition is not a paraphrase.
   const pin = pinText.trim()
@@ -963,13 +984,9 @@ function comparePin(pinText, reportTexts, strict = false) {
     const original = reportTexts.map((text) => text.trim().replace(attribution, ''))
     const directActions = new Set()
     const clauses = original.flatMap(text => constraintClauses(text, directActions))
-    if (prohibitive && action && (directActions.has(action) ||
+    if (prohibitive && action && ([...directActions].some(s => ruleAction(s) === action) ||
         clauses.some(s => !denial.test(s) && ruleAction(s) === action))) return 'conflict'
-    if (prohibitive && approvalSuffix.test(pin)) {
-      const required = ruleAction(pin.replace(approvalSuffix, ''))
-      if (clauses.some(s => permission.test(s) && waiver.test(s) &&
-          ruleAction(s.replace(waiver, '')) === required)) return 'conflict'
-    }
+    if (waivesApproval(pin, directActions)) return 'conflict'
     // Compare scoped rules intact. Similarity alone cannot confirm the action
     // or scope of a prohibition.
     if (qualified) return [...original, ...clauses].some((s) => normalizeForMatch(s) === normalizedPin ||

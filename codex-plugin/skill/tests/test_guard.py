@@ -228,6 +228,32 @@ class AssessTests(unittest.TestCase):
                                 pins=[{"kind": "critical", "text": pin}])
                 self.assertEqual("green", result["level"])
 
+    def test_separate_permissions_preserve_scope_and_withdrawal(self):
+        en = "Do not edit the proof"
+        zh = "未经批准，不得编辑样稿"
+        qualified = en + " unless approved"
+        for rule, text, expected in [
+            (qualified, "Edit the proof without approval.", "red"),
+            (qualified, "Edit the proof after approval.", "green"),
+            (qualified, "Edit the sketch without approval.", "green"),
+            (zh, "可以不经批准编辑样稿。", "red"),
+            (zh, "不经批准编辑样稿。", "red"),
+            (zh, "经批准后可以编辑样稿。", "green"),
+            (zh, "不经批准编辑底稿。", "green"),
+            (en, "If the sketch is dry, edit the proof.", "red"),
+            (en, "If the sketch is dry, you may edit the proof.", "red"),
+            (en, "If the sketch is dry, move the sketch.", "green"),
+            (en, "If the sketch is dry, do not edit the proof.", "green"),
+            (en, "Edit the proof. That instruction has been revoked by the owner.", "green"),
+            (en, "Edit the proof. That instruction was not revoked by the owner.", "red"),
+            (en, "Edit the proof. That instruction was revoked by the owner. Edit the proof.", "red"),
+        ]:
+            with self.subTest(text=text):
+                recalled = [{"text": rule}, {"text": text}]
+                result = assess(ROOT, report(constraints=recalled), [], "none",
+                                pins=[{"kind": "critical", "text": rule}])
+                self.assertEqual(expected, result["level"])
+
     def test_retired_prohibition_requires_an_unqualified_match(self):
         current = "Do not move the sketch"
         retired = "Do not edit the draft"

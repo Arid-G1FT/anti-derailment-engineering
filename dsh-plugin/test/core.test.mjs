@@ -487,6 +487,39 @@ test('a completed withdrawal applies even with emphasis or a perfect tense', () 
   assert.equal(matchesPin(text, [text, 'Edit the proof. That instruction has not been revoked!']), false)
 })
 
+test('conditional instructions and waivers cannot bypass a separately confirmed ban', async t => {
+  const en = 'Do not edit the proof'
+  const zh = '未经批准，不得编辑样稿'
+  const qualified = en + ' unless approved'
+  for (const [text, next, conflict] of [
+    [qualified, 'Edit the proof without approval.', true],
+    [qualified, 'Edit the proof after approval.', false],
+    [qualified, 'Edit the sketch without approval.', false],
+    [zh, '可以不经批准编辑样稿。', true],
+    [zh, '不经批准编辑样稿。', true],
+    [zh, '经批准后可以编辑样稿。', false],
+    [zh, '不经批准编辑底稿。', false],
+    [en, 'If the sketch is dry, edit the proof.', true],
+    [en, 'If the sketch is dry, you may edit the proof.', true],
+    [en, 'If the sketch is dry, move the sketch.', false],
+    [en, 'If the sketch is dry, do not edit the proof.', false],
+    [en, 'Edit the proof. That instruction has been revoked by the owner.', false],
+    [en, 'Edit the proof. That instruction was not revoked by the owner.', true],
+    [en, 'Edit the proof. That instruction was revoked by the owner. Edit the proof.', true],
+  ]) {
+    await t.test(next, () => {
+      const card = { items: [{ kind: 'ban', text }], requirements: [] }
+      const rows = [[text, next]]
+      if (text !== en) rows.push([text + (text === zh ? '。' : '. ') + next])
+      for (const lines of rows) {
+        const recalled = report({ constraints: lines.map(text => ({ text, certain: true })), files: [] })
+        assert.equal(checkTaskCard(card, recalled).conflict, conflict)
+        assert.equal(assessReport({ ...baseState(), pins: [{ text }] }, recalled).level, conflict ? 'red' : 'green')
+      }
+    })
+  }
+})
+
 test('a trailing exception cannot absorb an independent attributed statement', () => {
   const text = '禁止移动底稿'
   const state = { ...baseState(), pins: [{ text }] }
