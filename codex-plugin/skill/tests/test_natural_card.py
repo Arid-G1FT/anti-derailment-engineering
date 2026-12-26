@@ -34,6 +34,15 @@ class SpontaneousCard(unittest.TestCase):
             state = session_state.load(name, self.root, self.store)
             self.assertIn((turn, text), [(h['kind'], h['text']) for h in state.get('contextHints', [])])
 
+    def test_shared_examples_check_result_is_not_a_historical_log(self):
+        name = 'check-result'
+        self.event(name, 'SessionStart', source='startup')
+        text = '测试结果显示封面写着错误日期，验收未通过'
+        self.event(name, 'UserPromptSubmit', prompt=text+'。', turn_id='result')
+        self.event(name, 'UserPromptSubmit', prompt="测试日志写着'验收失败'。", turn_id='old')
+        state = session_state.load(name, self.root, self.store)
+        self.assertEqual([h['text'] for h in state.get('contextHints', []) if h['kind'] == 'gap'], [text])
+
     def test_shared_examples(self):
         for case in CASES:
             name = case["name"]

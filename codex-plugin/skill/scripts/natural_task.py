@@ -164,17 +164,25 @@ def standalone_pending(text):
             and not any(rule.search(text) for rule in (MAYBE, GRANT, QUALIFIED, REPORTED, OPAQUE, QUOTE)))
 
 
-def preserves_prefix(prefix, sentence):
-    if standalone_pending(sentence) or OWNER_FORMAT.fullmatch(sentence):
-        return True
-    # A separate withdrawal can qualify an earlier request for that same item.
-    # Do not discard an unrelated ban merely because the update is not a format.
+def withdrawn_item(sentence):
+    # Format withdrawals go through the versioned slot, including earlier
+    # choices in this turn. Only a separate, named item needs filtering.
+    if OWNER_FORMAT.fullmatch(sentence):
+        return ""
     match = OWNER_RETRACTION.fullmatch(sentence)
     if not match:
-        return False
+        return ""
     item = match["item"] or match["object"] or match["topic"]
-    item = re.sub(r"^(?:这份|这张|原来的|原有的)", "", item)
-    return item.casefold() not in prefix.casefold()
+    return re.sub(r"^(?:这份|这张|原来的|原有的)", "", item).casefold()
+
+
+def direct_check(span, intro):
+    # A quoted outcome ("the log says 'failed'") is not a current result.
+    # Test only the surrounding text, independent of the verb used to report it.
+    if re.search(r"(?:日志|记录|笔记|清单|文档)(?:写着|写道|记载|说道)", intro):
+        return False
+    result = re.sub(r"'[^']*'|‘[^’]*’", "", span)
+    return LEGACY_CHECK.match(result)
 
 
 def after_closed_reference(text):
@@ -220,7 +228,7 @@ def owned_scope(text):
         direct = SWITCH.match(first)
         return (direct if direct and not MAYBE.search(first) else None), []
     latest = None
-    cursor, end, extra = 0, len(text), []
+    cursor, end, extra, withdrawn = 0, len(text), [], ""
     for i, span in segments(text):
         pos = text.find(span, cursor)
         cursor = pos + len(span)
@@ -231,7 +239,7 @@ def owned_scope(text):
         direct = intro and (any(rule.match(intro[0]) for rule in (
             LIMIT, GOAL, DECISION, PENDING, LEGACY_LIMIT, LEGACY_NEXT, LEGACY_CHECK))
             or ACCEPT.match(span) or WORDING_TEST.fullmatch(span)
-            or (LEGACY_CHECK.match(span) and re.match(r"^(?:测试|验收|发布|构建)(?:时|中)?发现", intro[0])))
+            or direct_check(span, intro[0]))
         wording = span[intro.end():] if intro else ""
         quoted = intro and QUOTE.match(text[pos + intro.end():].lstrip())
         attributed = intro and (not direct or (quoted and not LITERAL_WORDING.fullmatch(wording)))
@@ -247,11 +255,9 @@ def owned_scope(text):
                 if recovered:
                     index, sentence = recovered
                     extra.append((sentence, i + index - 2))
-                # A later qualification can invalidate an earlier instruction.
-                prefix = text[latest[1] if latest else 0:pos]
-                keep = closing and (not tail or HISTORICAL.fullmatch(tail)
-                                    or (recovered and preserves_prefix(prefix, sentence)))
-                if not keep:
+                    withdrawn = withdrawn_item(sentence)
+                # Unknown qualifications may change any preceding instruction.
+                elif not closing or (tail and not HISTORICAL.fullmatch(tail)):
                     end = latest[3] if latest else 0
             elif not latest:
                 end = 0
@@ -266,6 +272,12 @@ def owned_scope(text):
         # Only preserve an existing owner update, never unrelated narrative.
         if len(list(extract(prefix, owner=True))) != len(list(segments(prefix))):
             return switch, extra
+    if withdrawn and withdrawn in prefix.casefold():
+        # Remove only affected sentences. Retain positions from the original
+        # source, even when the withdrawn item is between unrelated facts.
+        kept = [(span, offset + index - 1) for index, span in segments(prefix)
+                if (switch and index == 1) or withdrawn not in span.casefold()]
+        return switch, kept + extra
     return switch, [(prefix, offset), *extra]
 
 

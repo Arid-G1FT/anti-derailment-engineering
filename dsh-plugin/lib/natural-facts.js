@@ -18,8 +18,11 @@ export function reportedText(text) {
       // A literal label on a requested deliverable is not an attributed instruction.
       const label = /^(?:本轮)?目标\s*[:：]\s*/u.exec(span) ?? switchGoal.exec(span)
       const content = label && span.slice(label[0].length)
-      const request = content && /^(?:生成|制作|设计|绘制|创建|准备)[\u3400-\u9fff]{0,20}?写着\s*/u.exec(content)
-      if (request && literalWording.test(content.slice(request[0].length))) continue
+      // In an explicit task label, a relative clause describes the requested
+      // object independently of which verb the owner used to request it.
+      const copy = content && /写着\s*(?=['‘])/u.exec(content)
+      const wording = copy && content.slice(copy.index + copy[0].length)
+      if (wording && literalWording.test(wording) && /['’]的[\p{L}\p{N}]/u.test(wording)) continue
       if (attributedQuote.test(span)) return true
       continue
     }
@@ -105,8 +108,10 @@ export function naturalRows(text, { owner = false } = {}) {
   if (!text || text.length > 8192) return []
   if (reportedText(text)) {
     if (!owner) return []
-    const { prefix, row } = referenceParts(text)
-    const rows = prefix ? naturalRows(prefix, { owner:true }) : []
+    const { prefix, row, withdrawn } = referenceParts(text)
+    // Keep source locations intact when a withdrawal affects only one clause.
+    const rows = prefix ? naturalRows(prefix, { owner:true }).filter(r =>
+      !withdrawn || r.startsTask || !norm(r.text).includes(withdrawn)) : []
     if (row) rows.push(row)
     return rows
   }
@@ -154,15 +159,17 @@ function* sourceSpans(text) {
 // switch before the reference starts. Knowing the scope does not by itself
 // permit storing the prefix: a later exception can qualify any kind of fact.
 export function beforeReference(text, options) {
-  return referenceParts(text, options).prefix
+  const { prefix, withdrawn } = referenceParts(text, options)
+  if (!withdrawn) return prefix
+  // Legacy items cite whole lines. Omit an affected line rather than splice
+  // its text into a new instruction. The natural rows retain other clauses.
+  return prefix.split(/\r?\n/u).map(line => norm(line).includes(withdrawn) ? '' : line).join('\n')
 }
 
-function preservesPrefix(prefix, row) {
-  if (row?.kind === 'pending' || row?.edit) return true
-  if (row?.kind !== 'decision') return false
+function withdrawnItem(row) {
+  if (row?.kind !== 'decision' || row.edit) return
   const match = retraction.exec(row.text)?.groups
-  const item = (match?.item || match?.object || match?.topic)?.replace(/^(?:这份|这张|原来的|原有的)/u,'')
-  return !!item && !norm(prefix).includes(norm(item))
+  return norm((match?.item || match?.object || match?.topic)?.replace(/^(?:这份|这张|原来的|原有的)/u,''))
 }
 
 function referenceParts(text, { scopeOnly = false } = {}) {
@@ -176,21 +183,20 @@ function referenceParts(text, { scopeOnly = false } = {}) {
       const reference = text.slice(start).trimStart()
       const intro = referenceIntro.exec(reference)?.[0]
       if (switchEnd && (!intro || !quoteEnd.has(reference.slice(intro.length).trimStart()[0]))) return { prefix }
-      let row
+      let row, withdrawn
       if (!scopeOnly) {
         const end = closedReferenceEnd(reference)
         const tail = end && reference.slice(end).replace(/^[\s.!。！;；，]+/u,'').trimEnd()
         if (tail) row = ownerAfterReference(text, text.length - reference.length + end)
-        // Preserve a preceding fact only if the suffix cannot negate it, or
-        // when a precise format withdrawal can be applied to the same slot.
-        if (!end || (tail && !historical.test(tail) && !preservesPrefix(prefix, row))) {
+        withdrawn = withdrawnItem(row)
+        if (!end || (tail && !historical.test(tail) && !row?.kind)) {
           return { prefix:switchEnd ? text.slice(0,switchEnd).trimEnd() : '', row }
         }
       }
-      if (switchEnd) return { prefix, row }
+      if (switchEnd) return { prefix, row, withdrawn }
       if (prefix && intro && quoteEnd.has(reference.slice(intro.length).trimStart()[0])) {
         const rows = naturalRows(prefix)
-        if (rows.length && rows.every(r => r.kind && !r.startsTask)) return { prefix, row }
+        if (rows.length && rows.every(r => r.kind && !r.startsTask)) return { prefix, row, withdrawn }
       }
       return { prefix:'', row }
     }

@@ -2982,6 +2982,206 @@
       "present": [
         "inventory"
       ]
+    },
+    {
+      "name": "literal-new-organize",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理所有写着'交付日期'的封面。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "inventory"
+      ],
+      "present": [
+        "整理所有写着'交付日期'的封面"
+      ]
+    },
+    {
+      "name": "literal-new-unknown-verb",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "换个任务：筛出所有写着'初稿'的卡片。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "inventory"
+      ],
+      "present": [
+        "筛出所有写着'初稿'的卡片"
+      ]
+    },
+    {
+      "name": "targeted-retraction-0",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。不要发送简报。请帮我准备附页。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报",
+          "clause": 2
+        },
+        {
+          "kind": "decision",
+          "status": "stated",
+          "text": "附页这次我也撤掉，别放了",
+          "clause": 5
+        }
+      ],
+      "absent": [
+        "加封面",
+        "inventory",
+        "请帮我准备附页"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "targeted-retraction-1",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。请帮我准备附页。不要发送简报。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报",
+          "clause": 3
+        },
+        {
+          "kind": "decision",
+          "status": "stated",
+          "text": "附页这次我也撤掉，别放了",
+          "clause": 5
+        }
+      ],
+      "absent": [
+        "加封面",
+        "inventory",
+        "请帮我准备附页"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "retired-retraction-target",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：制作附页。切换任务：整理目录。不要发送简报。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "加封面",
+        "inventory",
+        "制作附页"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了"
+      ]
+    },
+    {
+      "name": "mixed-targeted-retraction-en",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "New task: Draft the release note.\nPlease prepare the map insert.\nDo not send it to customers.\nThe old notebook says \"Print maps\". I take back the map insert request."
+        }
+      ],
+      "expect": [],
+      "absent": [
+        "Print maps",
+        "inventory",
+        "Please prepare the map insert"
+      ],
+      "present": [
+        "Draft the release note",
+        "Do not send it to customers",
+        "I take back the map insert request"
+      ]
+    },
+    {
+      "name": "targeted-retraction-preserves-top-and-bottom",
+      "messages": [
+        {
+          "id": "old",
+          "text": "Please prepare the inventory."
+        },
+        {
+          "id": "new",
+          "text": "新任务：整理目录。还缺收据。请帮我准备附页。不要发送简报。旧清单写着“加封面”。附页这次我也撤掉，别放了。"
+        }
+      ],
+      "expect": [
+        {
+          "kind": "pending",
+          "status": "stated",
+          "text": "还缺收据",
+          "clause": 2
+        },
+        {
+          "kind": "constraint",
+          "status": "stated",
+          "text": "不要发送简报",
+          "clause": 4
+        }
+      ],
+      "absent": [
+        "加封面",
+        "inventory",
+        "请帮我准备附页"
+      ],
+      "present": [
+        "整理目录",
+        "不要发送简报",
+        "附页这次我也撤掉，别放了",
+        "还缺收据"
+      ]
     }
   ]
 }
