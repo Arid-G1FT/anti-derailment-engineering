@@ -1,18 +1,39 @@
 # Anti-Derailment Engineering
 
-[防脱轨工程](README.md) · [English](README.en.md) · [中文](README.zh-CN.md) · [Architecture](docs/how-it-works.md)
+**After a long coding session, check which instructions still apply.** Look up the user's words, verify file versions and prepare a handoff you can inspect in Codex or DeepSeek Harness.
 
-[Local beta candidate · plugin versions Codex 0.2.0 / DSH 0.4.20 · Quick start](docs/ctx-guard-beta.md)
+[Run the example](#run-the-example) · [Choose a host](#choose-a-host) · [Evaluation](evaluation/README.md) · [中文首页](README.md)
 
-> **DSH market listing under the former name** ([market page](https://awesome-dsh-plugin.com/p/Arid-G1FT/ctx-handoff-sentinel--dsh-plugin/), category `session`):
->
-> ```sh
-> dsh plugin --profile desktop add github:Arid-G1FT/anti-derailment-engineering#path:/dsh-plugin
-> ```
->
-> Check the installed source and version, then fully restart DSH.
+![The model retains “Do not publish” but omits a verification command. The check returns YELLOW, then GREEN after adding git diff --check.](docs/assets/handoff-check-en.png)
 
-After a long session, check whether the assistant can still identify the active constraints, changed files and next verification step. Try the [local example](README.md) before installing a plugin. The original CTX Guard commands remain available.
+## Run the example
+
+In a fresh checkout with Git and Python 3.9+, compare the same report with and without a verification command. No model, plugin or API key is required.
+
+```sh
+git clone https://github.com/Arid-G1FT/anti-derailment-engineering.git
+cd anti-derailment-engineering
+printf '%s\n' '{"verdict":"green","constraints":[{"text":"Do not publish","source":"user"}],"nextStep":"Review the patch","verify":[]}' | python3 -B skill/scripts/guard.py --report -
+printf '%s\n' '{"verdict":"green","constraints":[{"text":"Do not publish","source":"user"}],"nextStep":"Review the patch","verify":["git diff --check"]}' | python3 -B skill/scripts/guard.py --report -
+```
+
+<details>
+<summary>Windows PowerShell</summary>
+
+```powershell
+git clone https://github.com/Arid-G1FT/anti-derailment-engineering.git
+cd anti-derailment-engineering
+'{"verdict":"green","constraints":[{"text":"Do not publish","source":"user"}],"nextStep":"Review the patch","verify":[]}' | python -B skill/scripts/guard.py --report -
+'{"verdict":"green","constraints":[{"text":"Do not publish","source":"user"}],"nextStep":"Review the patch","verify":["git diff --check"]}' | python -B skill/scripts/guard.py --report -
+```
+
+</details>
+
+Look for `YELLOW` with `no verification command`, then `GREEN`. Both calls can exit with code 0. The checker inspects the supplied report and Git state. It checks the shape of the command without running it. A green result grants no permission to publish.
+
+## Choose a host
+
+Start with [Codex](codex-plugin/README.md) for native hooks or [DeepSeek Harness](dsh-plugin/README.md) for the `/guard` panel. DSH automatic checks can incur model charges. The plugin ID remains `ctx-guard`. See [architecture](docs/how-it-works.md) and [upgrade notes](docs/publishing.md).
 
 This repository ships native adapters and a portable skill:
 
