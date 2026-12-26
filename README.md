@@ -89,7 +89,7 @@ dsh plugin --profile desktop add github:Arid-G1FT/anti-derailment-engineering#pa
 **当前为本地公测候选。** Codex 0.2.0、DSH 0.4.20 是插件版本。手动交接时，Codex 导出最多 16 条符合条件的请求首行，DSH 本地草稿可能要求你重新确认目标。两者都不能替代原对话或转移权限。自动跨宿主接续仍在公测范围之外。
 
 - **隐私和成本**　DSH 的 `/guard handoff draft` 在本地生成草稿。`/guard handoff` 会把用户原话和候选稿交给当前模型审核，可能经过云端并计费。分享前检查内容。[调用说明](dsh-plugin/README.md) · [可选同机引用协议](docs/51-consented-local-transfer.md)
-- **验证**　[双端组件回归与配对实验](evaluation/README.md)区分脚本正确性、真实模型行为和人实际花费的监督时间。当前没有经过验收的节时比例。
+- **验证**　[双端组件回归与配对实验](evaluation/README.md)区分脚本正确性、真实模型行为和人实际花费的监督时间。[开发评测记录](docs/how-it-works.md#一次开发评测记录)列出 6 组配对和 20 份交接盲评的结果。当前没有经过验收的节时比例。
 - **下一步**　[#69 手动交接盲验](https://github.com/Arid-G1FT/anti-derailment-engineering/issues/69)关注最后一次更正、撤回要求、接手时需要的追问和监督成本。[变更记录](CHANGELOG.md)
 
 ## 参与项目
