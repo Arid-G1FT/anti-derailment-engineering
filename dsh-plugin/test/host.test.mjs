@@ -1444,6 +1444,23 @@ test('handoff semantic: the review checks historical attribution without turning
   assert.match(call.system, /一般工作进度不在本次审核范围/u)
 })
 
+test('handoff semantic: history outside the review window needs verification, not automatic correction', async t => {
+  const old = '目标：请给展馆写参观手册。'
+  const current = '目标：只拟一句展览延期说明。'
+  const body = handoffBody.replace('记录 4', '用户此前请我写参观手册，这次只拟延期说明。')
+  const llm = reviewer({ ...okReview, fidelity: 'unclear' })
+  const r = await handoffCheck(t, body, { users: [old, current], llm })
+  assert.equal(r.status, 'pending')
+  assert.equal(r.receipt.source.guardHandoff.detail, 'ambiguous')
+  assert.equal(r.content, body)
+  assert.equal(r.edits.length, 0)
+  assert.equal(llm.calls.length, 1)
+  const [call] = llm.calls
+  assert.deepEqual(JSON.parse(call.messages[0].content[0].text).users, { u1: current })
+  assert.match(call.system, /仅凭.*未收录.*不能.*changed/u)
+  assert.match(call.system, /无法核实.*旧要求.*unclear/u)
+})
+
 test('handoff semantic: distinguish model stop reasons and never echo remote failure messages', async t => {
   for (const [kind, detail] of [['max-tokens', 'limit'], ['aborted', 'interrupted'], ['error', 'provider']]) {
     const llm = { async *stream() { yield { type: 'finish', reason: { kind, failure: { message: 'PRIVATE' } } } } }
