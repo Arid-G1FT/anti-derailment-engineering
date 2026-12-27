@@ -189,8 +189,13 @@ def assess(root: str, report: dict, actual: list[str] | None, evidence_label: st
         missing = [path for path in actual if path not in reported_set]
         phantom = [path for path in reported if path not in actual_set]
 
-    if not constraints:
-        notes.append("no constraints listed (fine when nothing is pinned)")
+    if constraints:
+        notes.append("listed constraints are self-reported. The user's original statements were not independently checked.")
+    else:
+        notes.append(
+            "the report lists no constraints. The user's original statements were not independently checked. "
+            "Confirm whether any apply."
+        )
 
     if actual is not None:
         if len(actual) >= NO_FILES_REPORTED_MIN_ACTUAL and not reported:
