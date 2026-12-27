@@ -382,7 +382,13 @@ export function apply(ctx, config) {
         if (note) draftHints.set(session, { project:hint.project, seq:committed.seq, note })
       }
     }
-    if (boundary.kind === 'unknown' && existing) tasks.set(session, { ...existing, through: event.seq - 1 })
+    // Freeze the last confirmed messages without losing the checkpoint's
+    // identity. currentTask still withholds this card from recall and delivery.
+    if (boundary.kind === 'unknown' && existing) {
+      existing.through = event.seq - 1
+      existing.filePins = new Set(trustedPins(session, readState(session))
+        .filter(pin => pin.seq >= existing.first && pin.seq <= existing.through).map(pin => pin.seq))
+    }
     if (existing && !resumesTask(text)) existing.changed = event.seq
     if (boundary.kind === 'start') {
       const project = existing?.project ?? projectScope(session)
@@ -416,9 +422,10 @@ export function apply(ctx, config) {
     if (!['edit', 'write'].includes(exec?.name)) return null
     const session = exec.agent?.session
     if (!session || exec.agent !== agentOf(session) || !isMainSession(session) || guestTurns.has(session)) return null
-    const task = currentTask(session)
+    // A pause can keep a denial in force, never grant a tool permission.
+    const task = retainedTask(session)
     const compact = compactTasks.get(session)
-    if (!task || compact?.task !== task || !compact.id) return null
+    if (!task || compact?.fileTask !== task || !compact.id) return null
     const state = readState(session)
     // Cache historical extraction across unrelated tool calls. A changed task,
     // pin revision, or compression must never reuse these rows.
@@ -1086,6 +1093,10 @@ export function apply(ctx, config) {
         const pins = approvedPins.get(session) ?? new Set()
         pins.add(event.seq)
         approvedPins.set(session, pins)
+        // A repeat replaces the live receipt. Once removed, an identical new
+        // pin has no predecessor and cannot revive the paused association.
+        const task = retainedTask(session)
+        if (task?.filePins?.delete(pending.repeat)) task.filePins.add(event.seq)
         const sources = restorablePins.get(session) ?? new Map()
         sources.set(event.seq, projectScope(session, { localDirectory: true }))
         restorablePins.set(session, sources)
@@ -1114,7 +1125,9 @@ export function apply(ctx, config) {
         if (isMainSession(session)) {
           // In the gap before a fork can see this checkpoint, use the local
           // card/summary comparison only. A later audit observes assisted context.
-          compactTasks.set(session, { id, seq: event.seq, task: currentTask(session), waiting, ready: waiting && options.autoProbe })
+          const task = currentTask(session)
+          const fileTask = guestTurns.has(session) ? null : task ?? retainedTask(session)
+          compactTasks.set(session, { id, seq: event.seq, task, fileTask, waiting, ready: waiting && options.autoProbe })
         }
         if (!waiting) scheduleAutoProbe(session, event.seq)
       }
@@ -1387,8 +1400,8 @@ export function apply(ctx, config) {
             !state.pendingCommands.some(row => row.commandId === source.command && row.seq === source.seq))) {
           return failure('固定约束列表尚未同步，请稍后核对。')
         }
-        const accept = text => {
-          if (source !== null) pinReceipts.set(session, { command: source.command, verb: command.verb })
+        const accept = (text, repeat) => {
+          if (source !== null) pinReceipts.set(session, { command: source.command, verb: command.verb, repeat })
           return success(text)
         }
         if (command.verb === 'unpin') {
@@ -1401,10 +1414,14 @@ export function apply(ctx, config) {
         const text = command.text.trim()
         if (text.length === 0) return { kind: 'error', text: '用法：`/guard pin <约束正文>`' }
         if (text.length > MAX_PIN_LENGTH) return failure(`单条固定约束超过 ${MAX_PIN_LENGTH} 个 UTF-16 单元，未记录。`)
-        const duplicate = state.pins.some(pin => pin.text === text)
+        const duplicate = state.pins.find(pin => pin.text === text)
         const position = state.pins.length + (duplicate ? 0 : 1)
         if (position > MAX_PINS) return failure(`固定约束已满 ${MAX_PINS} 条，未替换旧条目。请先核对仍然有效的约束。`)
-        return accept(`已记录第 ${position} 条固定约束：\n> ${text}\n\n重复固定会移至末尾。交接时另核对来源与适用范围。`)
+        const task = retainedTask(session)
+        const note = task?.filePins && !task.filePins.has(duplicate?.seq)
+          ? '任务暂停中。这条新要求暂不参与旧任务的文件检查。请在重新确认目标时写明仍适用的要求。'
+          : '重复固定会移至末尾。交接时另核对来源与适用范围。'
+        return accept(`已记录第 ${position} 条固定约束：\n> ${text}\n\n${note}`, duplicate?.seq)
       }
 
       if (command.verb === 'reset') {
