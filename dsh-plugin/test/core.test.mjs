@@ -39,9 +39,13 @@ function baseState() {
 test('handoff: the newest queued request supersedes old deliveries and receipts', () => {
   let state = initialGuardState({ cwd, id: 'S' })
   const notice = { kind: PROBE_SOURCE, form: 'notice' }
-  const request = (id, seq) => ({ id, role: 'user', source: { ...notice, guardDraft: 'S', guardDraftSeq: seq, guardDraftPath: id + '.md' } })
+  const first = 'HANDOFF-2026-12-27T06-00-00-000Z-aabbccdd.md'
+  const latest = 'HANDOFF-2026-12-27T06-00-01-000Z-aabbccdd.md'
+  const files = { A: '.dsh-handoff/' + first, B: native('private-dir-should-not-display/`\nsecret/' + latest) }
+  const request = (id, seq) => ({ id, role: 'user', source: { ...notice, guardDraft: 'S', guardDraftSeq: seq,
+    guardDraftPath: files[id], guardDraftScopePending: id === 'A' } })
   const write = (id, seq) => {
-    const data = { name: 'write', callId: id, arguments: JSON.stringify({ file_path: id + '.md', content: 'example' }) }
+    const data = { name: 'write', callId: id, arguments: JSON.stringify({ file_path: files[id], content: 'example' }) }
     state = applyGuardEvent(state, event('tool/call', data, seq, seq))
     state = applyGuardEvent(state, event('tool/result', { message: { callId: id } }, seq + 1, seq + 1))
   }
@@ -51,6 +55,9 @@ test('handoff: the newest queued request supersedes old deliveries and receipts'
     state = applyGuardEvent(state, event('agent/inbox/spliced', { target: 'next-turn', inserted: [row] }, seq, seq))
   }
   queue(1, request('A', 1))
+  assert.ok(buildStatusText(state).includes('.dsh-handoff/' + first))
+  assert.match(buildStatusText(state), /已请求写交接单，尚无核验回执/)
+  assert.match(buildStatusText(state), /有固定约束未自动纳入/)
   write('A', 2)
   queue(4, checked('A'))
   assert.equal(state.handoff.status, 'verified')
@@ -60,9 +67,17 @@ test('handoff: the newest queued request supersedes old deliveries and receipts'
   queue(7, checked('A'))
   queue(8, request('A', 1))
   assert.deepEqual(buildView(state).handoff, { id: 'B', status: 'requested', label: '已请求写交接单，尚无核验回执。' })
+  const pending = buildStatusText(state)
+  assert.ok(pending.includes(latest))
+  assert.ok(!pending.includes(first))
+  assert.doesNotMatch(pending, /private-dir-should-not-display|secret|\.dsh-handoff\/|有固定约束未自动纳入/)
   write('B', 9)
   queue(11, checked('B'))
   assert.equal(state.handoff.status, 'verified')
+  assert.ok(buildStatusText(state).includes(latest))
+  const malformed = request('B', 12)
+  queue(12, { ...malformed, id: 'C', source: { ...malformed.source, guardDraftPath: 'unsafe-dir/HANDOFF-text`.md' } })
+  assert.doesNotMatch(buildStatusText(state), /unsafe-dir|HANDOFF-text/)
 })
 
 function event(type, data, seq, time = seq * 1000) {

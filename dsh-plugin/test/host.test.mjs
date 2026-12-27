@@ -73,7 +73,7 @@ function createHarness(cwd, options = {}) {
     Object.assign(state, projection.definition.apply(state, event))
     return Promise.all(eventHandlers.filter((entry) => entry.name === 'session/event').map((entry) => entry.handler(session, event)))
   }
-  return { state, projection, commands, followups, injections, session, agent, ctx, feed, cleanups }
+  return { state, projection, commands, followups, injections, session, agent, ctx, feed, cleanups, eventHandlers }
 }
 
 function summary(seq, id = 'comp-1') {
@@ -158,7 +158,7 @@ async function handoffCheck(t, body, options = {}) {
     await mkdir(join(cwd, '.git'))
     await writeFile(join(cwd, '.git', 'HEAD'), 'ref: refs/heads/new')
   }
-  await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'handoff' })
+  const request = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'handoff' })
   const [message] = h.followups
   const path = message.content[0].text.match(/\.dsh-handoff\/HANDOFF-[\w.-]+\.md/)[0]
   const marker = message.content[0].text.match(/<!-- ctx-guard-end:[a-f0-9]+ -->/)?.[0]
@@ -204,7 +204,9 @@ async function handoffCheck(t, body, options = {}) {
   const delivered = receipt ? (await admit([receipt]))[0] : undefined
   const saved = await readFile(target.targetKey, 'utf8')
   if (!options.changed && !options.race) assert.ok(saved.includes(end))
-  return { content: saved.replace(end, ''), edits, receipt, status: view.handoff?.status, label: view.handoff?.label, delivered, admit, message }
+  const status = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'status' })
+  return { content: saved.replace(end, ''), edits, receipt, status: view.handoff?.status, label: view.handoff?.label,
+    requestText: request.text, statusText: status.text, delivered, admit, message }
 }
 
 function reviewer(...answers) {
@@ -1419,6 +1421,20 @@ test('handoff: never ask to inherit or approve a grant or a pin from another sco
   }
 })
 
+test('handoff: tell the user to compare excluded fixed constraints without changing the pending receipt', async t => {
+  const pin = '禁止修改 qa-frozen.private.txt'
+  const result = await handoffCheck(t, handoffBody, { pin })
+  assert.equal(result.status, 'pending')
+  assert.equal(result.receipt.source.guardHandoff.detail, 'scope')
+  assert.equal(result.edits.length, 0)
+  assert.doesNotMatch(result.requestText, /将另行审核/)
+  assert.match(result.requestText, /跳过.*审核/)
+  for (const text of [result.requestText, result.statusText]) {
+    assert.match(text, /固定约束未自动纳入.*对照原会话/)
+    assert.doesNotMatch(text, /qa-frozen/)
+  }
+})
+
 test('handoff: delimit unrelated suffixes without using a dictionary of slips', async t => {
   for (const suffix of ['Wait. Let me rewrite this.', '等等，我需要重新写一下。', '抱歉，我来修正一下。', 'Let me redo this.\n这一行是多余的。']) {
     const result = await handoffCheck(t, handoffBody + suffix)
@@ -2254,6 +2270,57 @@ test('red verdict wakes an idle agent so the popup state is committed', async ()
   for (const cleanup of harness.cleanups) cleanup()
 })
 
+test('handoff legacy queue: status tracks the latest request before its user event', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'guard-handoff-queued-'))
+  const h = createHarness(cwd, { services: forkServices([]) })
+  apply(h.ctx, { enabled: true, autoProbe: false, rootsOnly: true })
+  t.after(async () => {
+    for (const cleanup of h.cleanups) cleanup()
+    await rm(cwd, { recursive: true, force: true })
+  })
+  const run = rawInput => h.commands.get('guard').handler({ agent: h.agent, rawInput })
+  await run('handoff')
+  h.feed({ type: 'user/message', seq: 1, data: h.followups[0] })
+  const second = await run('handoff')
+  const [a, b] = h.followups.map(m => m.source.guardDraftPath)
+  assert.notEqual(a, b)
+  assert.ok(second.text.includes(b))
+  for (const step of ['enqueued', 'delivered']) {
+    if (step === 'delivered') h.feed({ type: 'user/message', seq: 2, data: h.followups[1] })
+    const status = await run('status')
+    assert.ok(status.text.includes(b))
+    assert.ok(!status.text.includes(a))
+    assert.match(status.text, /尚无核验回执/)
+  }
+})
+
+test('handoff legacy queue: discarding the latest request clears its destination, not a later request', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'guard-handoff-discard-'))
+  const h = createHarness(cwd, { services: forkServices([]) })
+  apply(h.ctx, { enabled: true, autoProbe: false, rootsOnly: true })
+  t.after(async () => {
+    for (const cleanup of h.cleanups) cleanup()
+    await rm(cwd, { recursive: true, force: true })
+  })
+  const run = rawInput => h.commands.get('guard').handler({ agent: h.agent, rawInput })
+  const discard = message => Promise.all(h.eventHandlers.filter(e => e.name === 'agent/inbox/discarded')
+    .map(e => e.handler({ agent: h.agent, message })))
+  await run('handoff')
+  await h.feed({ type: 'user/message', seq: 1, data: h.followups[0] })
+  await run('handoff')
+  const [a, b] = h.followups
+  await discard(b)
+  const cancelled = (await run('status')).text
+  assert.match(cancelled, /交接请求已取消/)
+  assert.doesNotMatch(cancelled, /尚无核验回执/)
+  assert.ok(!cancelled.includes(a.source.guardDraftPath) && !cancelled.includes(b.source.guardDraftPath))
+  await run('handoff')
+  await discard(b)
+  const current = (await run('status')).text
+  assert.ok(current.includes(h.followups[2].source.guardDraftPath))
+  assert.doesNotMatch(current, /交接请求已取消/)
+})
+
 test('/guard handoff asks the model to write the document itself', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'guard-handoff-ask-'))
   const harness = createHarness(cwd, { services: forkServices([]) })
@@ -2271,6 +2338,8 @@ test('/guard handoff asks the model to write the document itself', async () => {
   assert.equal(result.kind, 'success')
   assert.match(result.text, /已把写交接单的请求交给模型/)
   assert.equal(harness.followups.length, 1)
+  assert.ok(result.text.includes(harness.followups[0].source.guardDraftPath))
+  assert.match(result.text, /尚未确认写入/)
   const prompt = harness.followups[0].content[0].text
   assert.match(prompt, /DSH-CONTEXT-GUARD:HANDOFF/)
   assert.match(prompt, /目标与完成标准/)
@@ -2319,8 +2388,8 @@ test('the handoff decision endpoint accepts yes and wakes the model', async () =
   }
   await routes[0].handler(req, res)
   assert.equal(response.code, 200)
-  assert.match(response.body, /"ok":true/)
   assert.equal(harness.followups.length, 1)
+  assert.deepEqual(JSON.parse(response.body), { ok: true, decision: 'yes', requestId: harness.followups[0].id })
   assert.match(harness.followups[0].content[0].text, /DSH-CONTEXT-GUARD:HANDOFF/)
   for (const cleanup of harness.cleanups) cleanup()
 })

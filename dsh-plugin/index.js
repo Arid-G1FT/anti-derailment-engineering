@@ -31,6 +31,7 @@ import { explicitCommand, failure, handoffCardSections, lookupSession, readSessi
 import { availableRules, probeInputs, recoveryStatus, recoveryText, latestCompaction, noticeReport, renderPanel } from './lib/session-recovery.js'
 import {
   ADVICE_MARKER,
+  HANDOFF_SCOPE_NOTICE,
   PROBE_MARKER,
   PROBE_SOURCE,
   RECOVERY_SOURCE,
@@ -50,6 +51,7 @@ import {
   buildVerdictNotice,
   buildView,
   checkTaskCard,
+  handoffTargetLabel,
   initialGuardState,
   isDraftReference,
   matchesAuditCompaction,
@@ -242,6 +244,26 @@ export function apply(ctx, config) {
   // proof requires confirmation, never propagation of an old permission.
   const restorablePins = new WeakMap()
   const scheduledCompactions = new WeakMap()
+
+  // Older hosts may acknowledge followup() before the request reaches
+  // their projection. Show the new target without minting a receipt.
+  const latestHandoffs = new WeakMap()
+  ctx.on('agent/inbox/discarded', ({ agent, message }) => {
+    if (message?.id && latestHandoffs.get(agent.session)?.id === message.id) {
+      latestHandoffs.set(agent.session, { id: message.id, status: 'cancelled' })
+    }
+  })
+  const commandStatus = (session, state) => {
+    const latest = latestHandoffs.get(session)
+    if (latest?.status === 'cancelled') {
+      return buildStatusText({ ...state, handoff: null }) + '\n- 最近的交接请求已取消。请勿把旧文件当作本次成稿。'
+    }
+    if (!latest && state.handoff) {
+      return buildStatusText(state) + '\n- 这里只显示宿主已记录的请求。重新打开会话后，请按原请求的目标文件名核对。'
+    }
+    if (!latest || latest.id === state.handoff?.id) return buildStatusText(state)
+    return buildStatusText({ ...state, handoff: latest })
+  }
 
   /** Read the guard projection state; never throw into a command or event handler. */
   const readState = (session) => {
@@ -713,6 +735,7 @@ export function apply(ctx, config) {
         content: [{ type: 'text', text: buildHandoffInstruction(draft, { draftPath, marker }) }],
         source: { kind: PROBE_SOURCE, form: 'notice', summary: '交接单请求', guardDraft: session.id, guardDraftPath: draftPath },
       })
+      if (uncertain) message.source.guardDraftScopePending = true
       if (durableInbox(agent)) message.source.guardDraftSeq = session.seq
       if (isOwner() && isMainSession(session) && !guestTurns.has(session)) {
         const task = currentTask(session)
@@ -734,8 +757,16 @@ export function apply(ctx, config) {
         } catch { /* unavailable */ }
         handoffCheck.track(agent, message, draftPath, { pins, marker, current, uncertain, users, route })
       }
-      agent.followup(message)
-      return message.id
+      const previous = latestHandoffs.get(session)
+      latestHandoffs.set(session, { id: message.id, status: 'requested', path: draftPath, scopePending: uncertain })
+      try {
+        agent.followup(message)
+      } catch (error) {
+        if (previous) latestHandoffs.set(session, previous)
+        else latestHandoffs.delete(session)
+        throw error
+      }
+      return { id: message.id, target: handoffTargetLabel(state.cwd, draftPath), uncertain }
     } catch (error) {
       logger.warn(`dsh-context-guard: cannot ask the model to write a handoff: ${String(error)}`)
       return false
@@ -767,7 +798,7 @@ export function apply(ctx, config) {
             const agent = ctx.agents.get(sessionId)
             if (agent === undefined) return send(404, { ok: false, error: 'session is not live' })
             const requested = requestHandoff(agent.session, agent)
-            return send(requested ? 200 : 500, { ok: Boolean(requested), decision, requestId: requested })
+            return send(requested ? 200 : 500, { ok: Boolean(requested), decision, requestId: requested && requested.id })
           },
         })
         logger.info('dsh-context-guard: handoff decision endpoint registered')
@@ -1226,11 +1257,13 @@ export function apply(ctx, config) {
           '- `/guard green|yellow|red [原因]`：人工记录判定',
           '- `/guard pin <约束>`：固定一条不可动约束（会出现在交接单里）',
           '- `/guard unpin <序号|all>`：删除固定约束',
-          '- `/guard handoff`：生成交接单文件 + 新对话开场白',
+          '- `/guard handoff`：请求生成完整交接单，用 `/guard status` 查看目标文件和核验状态',
+          '- `/guard handoff draft`：生成供人工核对的本地草稿',
+          '- 跨端时提供完整正文，另告诉新会话「当前目标是……。请先核对交接单，缺少信息先问我。只做我这次授权的下一步。」',
           '- `/guard reset`：清空当前自检/判定（保留固定约束和文件记录）',
           '- `/guard show`：恢复被 × 隐藏的哨兵条（后台自检一直在跑）',
         ].join('\n')
-        return { kind: 'success', text: `${buildStatusText(state)}${usage}` }
+        return { kind: 'success', text: `${commandStatus(session, state)}${usage}` }
       }
 
       if (command.verb === 'prompt') {
@@ -1276,7 +1309,7 @@ export function apply(ctx, config) {
             finishRecovery(session, compaction)
             // `/guard check` returns the full state of record: a separate
             // `/guard status` run is no longer needed to see the verdict.
-            return { kind: 'success', text: buildStatusText(withFreshReport(state, outcome)) }
+            return { kind: 'success', text: commandStatus(session, withFreshReport(state, outcome)) }
           } catch (error) {
             logger.warn(`dsh-context-guard: background self-check failed: ${String(error)}`)
             return { kind: 'error', text: `后台自检失败：${String(error)}` }
@@ -1372,19 +1405,25 @@ export function apply(ctx, config) {
         // that knows why plans were rejected and what was tried and failed, so
         // asking it beats emitting a sparse file from deterministic state.
         // `/guard handoff draft` still writes the deterministic fallback.
-        if (command.text !== 'draft' && requestHandoff(session, agent)) {
+        const draft = command.text === 'draft'
+        const requested = draft ? null : requestHandoff(session, agent)
+        if (requested) {
           return {
             kind: 'success',
             text: [
-              '已把写交接单的请求交给模型。当前模型将另行审核本轮用户原话与新稿，可能经云端并计费。',
-              '它会按十段框架写一份完整文档（授权边界 / 目标与验收 / 进度盘点 / 决策与被否决 / 文件清单 / 坑与失败 / 卡点 / 下一步 / 约束 / 复跑命令），完成后回复文件路径。',
+              '已把写交接单的请求交给模型，尚未确认写入。生成交接单可能经云端并计费。',
+              requested.uncertain
+                ? '本次将跳过写后的模型审核，请手动核对。'
+                : '满足核验条件时，当前模型还会审核本轮用户原话与新稿，可能另行计费。',
+              ...(requested.target ? [requested.target] : []),
+              ...(requested.uncertain ? [HANDOFF_SCOPE_NOTICE + '。'] : []),
+              '用 `/guard status` 查看写入和核验状态。核对后请把完整正文提供给新会话。',
               '想要不依赖模型的确定性草稿，用 `/guard handoff draft`。',
             ].join('\n'),
           }
         }
         // Only an explicit current root owner may export the deterministic
         // task card. The preexisting model handoff path remains unchanged.
-        const draft = command.text === 'draft'
         if (draft && (ownerCommand(agent, invocation) === null || guestTurns.has(session))) {
           return failure('任务卡草稿只接受当前主会话的所有者命令。')
         }
