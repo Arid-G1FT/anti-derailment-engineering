@@ -1675,7 +1675,8 @@ function handoffDisplay(handoff, inDock = false) {
         undelivered: '本轮已结束，无法确认写作请求已送达模型',
       }
       const reason = Object.hasOwn(reasons, handoff.detail) ? reasons[handoff.detail] : '交接写作回合已结束'
-      return reason + '，尚无核验回执。先别交接。请' + lookup + '，保留已有原件。' + retry
+      return reason + '，尚无核验回执。先别交接。请' + lookup + '，保留已有原件。' +
+        '想手动整理，可用 /guard handoff draft 生成本地草稿，按原话补齐。' + retry
     }
     const waiting = handoff.slot
       ? '正在排队，请等写作回合结束，' : '请等本轮结束，'
@@ -1895,6 +1896,9 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
   lines.push(`- 会话：\`${sessionId}\``)
   lines.push(`- 生成：${now}`)
   if (extra?.currentCard === true) lines.push('- 本地当前任务卡草稿：用户陈述及来源仅供核对，未独立验证，不继承操作权限；分享前请人工核查。未记录的事项保持未知，可在原会话用 /guard read 核对来源。')
+  if (extra?.currentCard === true && !objective) {
+    lines.push('- 未识别当前目标，先别交接。可在原会话用 `/guard find <关键词>` 查找材料，用 `/guard read <编号>` 回看记录。对照原话，在副本中补齐目标、更正、限制、依据和下一步。')
+  }
   if (state.request !== null) {
     const window = typeof state.request.contextWindow === 'number' ? ` / 窗口 ${state.request.contextWindow}` : ''
     lines.push(`- 模型：${state.request.provider ?? '?'}/${state.request.model ?? '?'}${window}`)

@@ -159,6 +159,7 @@ test('handoff terminal: a delivered request stops waiting without implying a mis
     assert.match(view.label, /\/guard status/)
     for (const text of [view.label, buildStatusText(done)]) {
       assert.ok(text.includes(cause), kind)
+      assert.match(text, /\/guard handoff draft.*本地草稿.*补齐/u)
       assert.match(text, /尚无核验回执.*本次.*文件名.*保留.*确认.*没有.*\/guard handoff.*计费/)
       assert.doesNotMatch(text, /请等|仍在|private-|写入失败|已保存|核验通过/)
     }

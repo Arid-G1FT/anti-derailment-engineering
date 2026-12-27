@@ -7,6 +7,8 @@ until they diverge.
 
 ### DSH 0.4.22 · local candidate
 
+- Reject unrecognized handoff arguments before starting model work or creating a file. Point to the local draft after interrupted writing and flag drafts that lack a current goal.
+
 - Keep short handoffs focused on the supplied facts. Ask the reviewer to check attributed past requests separately from updates to the current task, and explain how to inspect a draft when review reaches its output limit. Keep drafting guidance out of the recipient’s acceptance criteria. Show the number of owner messages compared on a successful check or a semantic warning without sending extra history.
 
 - Show when handoff writing ended without verification. Distinguish a queued or canceled request from a turn that hit its output limit, stopped, failed or finished. Rebuild earlier projection checkpoints from the existing event log. No automatic retry.
