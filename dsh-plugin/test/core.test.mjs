@@ -457,10 +457,19 @@ test('a planned edit recognizes local aliases without borrowing another workspac
     return assessReport(baseState(), recalled, check)
   }
   const absolute = native('proofs/locked-note.md')
-  const aliases = ['Edit ./proofs/locked-note.md.', '修改 `./proofs/locked-note.md`。', 'Modify ' + absolute]
+  const aliases = [
+    'Edit ./proofs/locked-note.md.', '修改 `./proofs/locked-note.md`。', 'Modify ' + absolute,
+    'Edit proofs/./locked-note.md', 'Edit "proofs/locked-note.md"', "Modify './proofs/locked-note.md'",
+  ]
   if (process.platform === 'win32') aliases.push('Edit .\\proofs\\locked-note.md')
   const levels = aliases.map(step => result(step).level)
   assert.deepEqual(levels, aliases.map(() => 'red'))
+  const spaced = native('team folder')
+  for (const quote of ['"', "'", '`']) {
+    const target = quote + resolve(spaced, 'proofs/locked-note.md') + quote
+    assert.equal(result('Edit ' + target, spaced).level, 'red')
+    assert.equal(result('Edit ' + target, cwd).level, 'green')
+  }
   for (const step of aliases) {
     const decision = result(step)
     assert.ok(decision.reasons[0].includes('proofs/locked-note.md'))
@@ -471,6 +480,10 @@ test('a planned edit recognizes local aliases without borrowing another workspac
     'Edit ./archive/proofs/locked-note.md',
     'Review ' + absolute,
     'Do not edit ./proofs/locked-note.md',
+    'Edit "proofs/locked-note.md',
+    'Edit "proofs/locked-note.md" after approval',
+    'Edit archive/../proofs/locked-note.md',
+    'Edit proofs/locked-note.md/',
   ]) assert.equal(result(step).level, 'green', step)
   assert.equal(result('Edit ' + absolute, '').level, 'green')
 })
