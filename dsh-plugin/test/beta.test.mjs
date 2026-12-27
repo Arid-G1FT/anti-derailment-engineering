@@ -1222,6 +1222,12 @@ test('P2: a paused owner task keeps confirmed file restrictions without resuming
   // A different pin has no confirmed link to the paused task.
   assert.equal((await h.execute('pin 禁止修改 later.txt')).kind, 'success')
   assert.equal((await before('later.txt')).kind, 'allow')
+  const repeated = await h.execute('panel')
+  assert.match(repeated.text, /历史参考：.*禁止修改 stamps\.txt/u)
+  const ref = repeated.text.match(/历史参考：\[(p\d+)\] 禁止修改 stamps\.txt/u)[1]
+  assert.equal(ref, 'p' + h.state.pins[0].seq)
+  assert.match((await h.execute('read ' + ref)).text, /禁止修改 stamps\.txt/u)
+  assert.doesNotMatch(repeated.text, /later\.txt/u)
   await compact('second')
   assert.deepEqual(await h.step(), [])
   assert.equal((await before('ledger.txt')).kind, 'deny')
@@ -1229,6 +1235,11 @@ test('P2: a paused owner task keeps confirmed file restrictions without resuming
   assert.equal((await h.execute('unpin 1')).kind, 'success')
   assert.equal((await before('stamps.txt')).kind, 'allow')
   assert.equal((await before('ledger.txt')).kind, 'deny')
+  assert.doesNotMatch((await h.execute('panel')).text, /stamps\.txt/u)
+  const added = await h.execute('pin 禁止修改 stamps.txt')
+  assert.match(added.text, /暂停.*目标/u)
+  assert.equal((await before('stamps.txt')).kind, 'allow')
+  assert.doesNotMatch((await h.execute('panel')).text, /stamps\.txt/u)
   assert.match((await h.execute('panel')).text, /历史参考.*核对未归属消息/u)
 
   await h.user('目标：另做一份索引。\n禁止修改 index.txt')

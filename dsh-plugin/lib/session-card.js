@@ -167,7 +167,9 @@ export function readSessionCard(session, pins, scope) {
   // Pins are a separate explicit control; only owned pin receipts may appear.
   const owned = session.inheritedEventCount ?? (session.header?.isSeeded ? session.seq : 0)
   for (const pin of pins) {
-    if (Number.isSafeInteger(owned) && pin.seq >= Math.max(owned, first) && pin.seq <= through) {
+    // A continuously held pin may have a newer receipt than the paused text.
+    if (Number.isSafeInteger(owned) && pin.seq >= Math.max(owned, first) &&
+        (pin.seq <= through || scope?.filePins?.has(pin.seq))) {
       items.set(`p${pin.seq}`, { id: `p${pin.seq}`, seq: pin.seq, kind: 'ban', text: pin.text })
     }
   }
