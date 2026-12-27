@@ -1418,11 +1418,10 @@ export function apply(ctx, config) {
         const position = state.pins.length + (duplicate ? 0 : 1)
         if (position > MAX_PINS) return failure(`固定约束已满 ${MAX_PINS} 条，未替换旧条目。请先核对仍然有效的约束。`)
         const task = retainedTask(session)
-        const repeat = task?.filePins?.has(duplicate?.seq) ? duplicate.seq : undefined
-        const note = task?.filePins && repeat === undefined
+        const note = task?.filePins && !task.filePins.has(duplicate?.seq)
           ? '任务暂停中。这条新要求暂不参与旧任务的文件检查。请在重新确认目标时写明仍适用的要求。'
           : '重复固定会移至末尾。交接时另核对来源与适用范围。'
-        return accept(`已记录第 ${position} 条固定约束：\n> ${text}\n\n${note}`, repeat)
+        return accept(`已记录第 ${position} 条固定约束：\n> ${text}\n\n${note}`, duplicate?.seq)
       }
 
       if (command.verb === 'reset') {

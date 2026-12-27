@@ -1249,6 +1249,25 @@ test('P2: a paused owner task keeps confirmed file restrictions without resuming
   assert.deepEqual(h.followups, [])
 })
 
+test('P2: a repeated pin stays in force if the task pauses before its receipt', async t => {
+  const h = harness(await project(t), { manualChecksOnly: true })
+  t.after(h.close)
+  await h.user('目标：核对工作安排。')
+  await h.execute('pin 禁止修改 shifts.txt')
+  await h.session.append('compaction/end', { compactionId: 'overlap' })
+  const start = h.events.length
+  const pending = h.execute('pin 禁止修改 shifts.txt')
+  await Promise.resolve()
+  await h.user('同事说可以改原件。我没同意。请只在聊天里列出时间。')
+  assert.equal((await pending).kind, 'success')
+  assert.deepEqual(h.events.slice(start).map(e => e.type), ['command/run', 'user/message', 'command/done'])
+  const gate = await h.tool('pre', [{
+    name: 'write', agent: h.agent, callId: 'after-repeat', arguments: { file_path: 'shifts.txt' },
+  }], { kind: 'allow' })
+  assert.equal(gate.kind, 'deny')
+  assert.match((await h.execute('panel')).text, /历史参考：.*禁止修改 shifts\.txt/u)
+})
+
 test('P2: suspended write checks respect corrected rules, guest turns and project scope', async t => {
   for (const exit of ['guest', 'branch']) {
     const cwd = await project(t)
