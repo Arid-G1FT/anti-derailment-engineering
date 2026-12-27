@@ -74,6 +74,7 @@ export function safeBan(pin) {
 // Lossy normalization is only used to *withhold* approval. Positive
 // matches always require the literal row, including target punctuation.
 const compact = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+const plainText = text => text.normalize('NFKC').replace(/[\x60*_~\p{Cf}]/gu, '')
 const inactive = /(?:(?<!没有|未)(?:撤销|撤回|取消|废止|废除|过期|作废|失效|到期|解除)|不再(?:有效|适用|执行|遵守)|忽略以上|取消全部|取消所有|\b(?:revoked|cancelled|canceled|obsolete|ignore|superseded|expired|no longer applies)\b)/iu
 
 // Exact rows establish presence. A mention elsewhere, even in a quote, is
@@ -143,14 +144,25 @@ function clearSource(section, action) {
   })
 }
 
+// A decision note can explain a supplement without withdrawing a rule.
+// Recognize only a complete final statement. Keep earlier clauses, original
+// evidence and all action-specific checks intact, including during repair.
+const supplementNote = /(?:^|[。！？][”」]?)(?:(?:该|此|这项|相关)?(?:信息|资料|材料)已补齐|(?:这|这次|此次|本次)(?:只)?是补(?:充|交)?(?:资料|材料|信息|件))[，,](?:不是|并非)对(?:旧|原有|现行)(?:规则|约束|禁令)的(?:撤回|撤销)。$/u
+
 function checkPins(pins, rows, document, originals) {
   const missing = []
   const directBans = new Set(pins.filter(pin => pin.direct && safeBan(pin.text)).map(pin => pin.text.replace(/。$/u, '')))
   const active = new Set(rows.filter(r => r.active && !r.historical).map(r => r.text))
   const mentions = compact(document)
-  const withdrawal = pins.length && rows.find(row =>
-    (row.active || /禁令|约束|全部|所有|限制|规则|rules?|constraints?|restrictions?/iu.test(row.plain)) &&
-    inactive.test(row.plain))
+  const listed = new Set(rows.filter(r => r.section === 9 && !r.historical).map(r => r.text))
+  const fixed = pins.filter(pin => pin.restore)
+  const complete = fixed.length && fixed.every(pin => listed.has(pin.text))
+  const withdrawal = pins.length && rows.find(row => {
+    if (!row.active && !/禁令|约束|全部|所有|限制|规则|rules?|constraints?|restrictions?/iu.test(row.plain)) return false
+    const evidence = complete && row.section === 4
+      ? plainText(row.text.replace(supplementNote, '')) : row.plain
+    return inactive.test(evidence)
+  })
   if (withdrawal) return { detail: 'conflict', line: withdrawal.line }
   for (const { text, restore, direct } of pins) {
     const action = compact(text.replace(denial, ''))
@@ -239,7 +251,7 @@ export function inspectHandoff(text, pins, marker, prose) {
     }
     if (line.trim()) {
       const text = line.trim().replace(/^[-*+] +/u, '')
-      const plain = text.normalize('NFKC').replace(/[\x60*_~\p{Cf}]/gu, '')
+      const plain = plainText(text)
       if (inactive.test(plain) || /旧要求|历史约束|仅供参考|示例|\bexample\b/iu.test(plain)) historical = true
       rows.push({ text, plain, key: compact(plain), section, historical, line: index + 1, active: section === 0 || section === 9 })
     }
