@@ -81,8 +81,8 @@ dsh plugin --profile desktop add link:/path/to/ctx-handoff-sentinel/dsh-plugin
 | `/guard check` | 立即做一次三项行为自检，**完成后直接返回完整状态**（判定 + 建议 + 报告 + 理由 + 证据），不需要再跑 `/guard status` |
 | `/guard reconcile` | 在已配置 `taskCardDir` 的本机会话中核对[任务卡与交接差异](../skill/references/task-card.md)。只回报统计，逐项结果留在本地。 |
 | `/guard` 或 `/guard status` | 只读当前状态：判定、压缩记录、自检状态、文件/约束证据（不发起自检） |
-| `/guard panel` / `/guard find <关键词>` / `/guard read <编号>` | 当前所有者核对任务卡及原话；未知任务边界时，面板可能保留上次已确认任务的历史参考，按面板给出的 `/guard read mN` 编号核查，不恢复当前目标、约束或授权。 |
-| `/guard handoff draft` | 写本地确定性草稿，不发起生成或审核模型调用；用户核对后手动交给接收会话。历史任务仅提供核查指针，不自动传输。 |
+| `/guard panel` / `/guard find <关键词>` / `/guard read <编号>` | 当前所有者核对任务卡及原话。原话记录可能来自旧任务。待核对的内容、已撤回的要求不能当作现行决定。省略号表示节选，可用编号读回更多内容。未知任务边界时，面板可能保留上次已确认任务的历史参考，按面板给出的 `/guard read mN` 编号核查，不恢复当前目标、约束或授权。 |
+| `/guard handoff draft` | 在本地生成草稿，不调用模型生成或审核。核对后手动提供完整交接单。单独复制开场白会遗漏正文里的决定与待核验事项。历史任务只提供回查入口，不自动传输。 |
 | `/guard prompt` | 只打印自检提示词，不发送 |
 | `/guard green` / `yellow` / `red` `[原因]` | 人工记录判定；会覆盖模型的自动核对结果，并给模型注入一条简短的行为约束 |
 | `/guard pin <约束正文>` | 固定一条不可动约束；之后每次自检和交接单都会拿它核对 |

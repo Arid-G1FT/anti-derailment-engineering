@@ -1855,9 +1855,15 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
 
   lines.push('## 新对话开场白')
   lines.push('')
-  lines.push('把下面这段作为新对话的第一条消息（或直接让新对话读这份文件）：')
+  lines.push(extra?.currentCard === true
+    ? '核对正文后，把完整交接单和下面这段话一起交给新对话。'
+    : '把下面这段作为新对话的第一条消息（或直接让新对话读这份文件）：')
   lines.push('')
   lines.push('---')
+  if (extra?.currentCard === true) {
+    lines.push('这段开场白不授予操作权限。读不到完整交接单时，请先向我索取。')
+    lines.push('先看第 3 节的决定与撤回记录，再看第 5 节的待核验事项。')
+  }
   lines.push('这是一次交接。请先读这份交接单，然后：')
   lines.push('1. 复述你理解的目标、约束和下一步；')
   lines.push('2. 对照文件清单确认当前状态（以磁盘和 git 为准，不要只信文档）；')

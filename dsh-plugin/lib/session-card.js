@@ -203,12 +203,26 @@ function excerpt(text, max) {
   return chars.length <= max ? text : `${chars.slice(0, max).join('')}…`
 }
 
+function lookupLabel(item) {
+  if (item.id.startsWith('m')) return '原话记录（不代表当前要求）'
+  if (item.status === 'withdrawn') return '已撤回'
+  if (item.status === 'candidate') return '待核对'
+  if (item.kind === 'pending') return '待核验'
+  if (item.status === 'stated') return '用户陈述'
+  // Older explicit items span the owner's session, not just the active task.
+  return '登记记录（请核对是否仍适用）'
+}
+
+function lookupLine(item, text) {
+  return `[${item.id}] ${lookupLabel(item)}：${text}`
+}
+
 export function lookupSession(session, card, verb, input) {
   const cardItems = [...card.items, ...card.requirements, ...(card.facts ?? [])]
-  if (card.candidateGoal !== null) cardItems.push(card.candidateGoal)
+  if (card.candidateGoal !== null) cardItems.push({ ...card.candidateGoal, status: 'candidate' })
   if (verb === 'read') {
     const entry = cardItems.find((item) => item.id === input)
-    if (entry) return success(`[${entry.id}] ${excerpt(entry.text, 4000)}`)
+    if (entry) return success(lookupLine(entry, excerpt(entry.text, 4000)))
     const match = /^m(\d+)$/u.exec(input)
     if (match !== null) {
       const seq = Number(match[1])
@@ -216,7 +230,7 @@ export function lookupSession(session, card, verb, input) {
       if (seq >= first && seq < session.seq && typeof session.eventAt === 'function') {
         const event = session.eventAt(seq)
         const text = event === undefined ? '' : userText(event)
-        if (text !== '') return success(`[m${seq}] ${excerpt(text, 4000)}`)
+        if (text !== '') return success(lookupLine({ id: `m${seq}` }, excerpt(text, 4000)))
       }
     }
     return failure('本会话没有可读的该项。用法：`/guard read <id>`')
@@ -230,11 +244,16 @@ export function lookupSession(session, card, verb, input) {
     const text = userText(event)
     const index = text.toLowerCase().indexOf(query)
     if (index < 0) continue
-    const start = Math.max(0, index - 35)
-    matches.push({ id: `m${event.seq}`, text: text.slice(start, index + input.length + 55) })
+    let start = Math.max(0, index - 35)
+    let end = index + input.length + 55
+    // The search offsets count UTF-16 code units. Keep both halves of a character together.
+    if (start > 0 && /[\uDC00-\uDFFF]/u.test(text[start])) start--
+    if (end < text.length && /[\uDC00-\uDFFF]/u.test(text[end])) end++
+    const preview = (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '')
+    matches.push({ id: `m${event.seq}`, text: preview })
     if (matches.length > 12) matches.shift()
   }
   const rows = [...results, ...matches.reverse()].slice(0, 12)
   return success(rows.length === 0 ? '本会话没有匹配项。' :
-    rows.map((item) => `[${item.id}] ${excerpt(item.text.replace(/\s+/gu, ' '), 150)}`).join('\n'))
+    rows.map((item) => lookupLine(item, excerpt(item.text.replace(/\s+/gu, ' '), 150))).join('\n'))
 }
