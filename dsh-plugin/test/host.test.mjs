@@ -334,6 +334,10 @@ test('handoff workspace: distinguish local file links, URLs and Unicode relative
   assert.equal(workspaceLine('[资料](资料/srv/samples/notes.md)', '/srv/samples'), 0)
   assert.equal(workspaceLine('[示例](https://example.test/D:/Office/sample/notes.md)', 'D:\\Office\\sample'), 0)
   assert.equal(workspaceLine('file:///bad/%ZZ\n项目：/srv/samples/', '/srv/samples'), 2)
+  assert.equal(workspaceLine('file:/D:/Office/Team/notes.md', 'D:\\Office\\Team'), 1)
+  assert.equal(workspaceLine('file:///D:/Office/New%20Team#notes', 'D:\\Office\\New Team'), 1)
+  assert.equal(workspaceLine('[目录](file:///srv/New%20Team#notes)', '/srv/New Team'), 1)
+  assert.equal(workspaceLine('𠮷/srv/samples/a', '/srv/samples'), 0)
 })
 
 test('handoff workspace: match complete directory names on either host', () => {
