@@ -248,8 +248,19 @@ export function apply(ctx, config) {
   // Older hosts may acknowledge followup() before the request reaches
   // their projection. Show the new target without minting a receipt.
   const latestHandoffs = new WeakMap()
+  ctx.on('agent/inbox/discarded', ({ agent, message }) => {
+    if (message?.id && latestHandoffs.get(agent.session)?.id === message.id) {
+      latestHandoffs.set(agent.session, { id: message.id, status: 'cancelled' })
+    }
+  })
   const commandStatus = (session, state) => {
     const latest = latestHandoffs.get(session)
+    if (latest?.status === 'cancelled') {
+      return buildStatusText({ ...state, handoff: null }) + '\n- 最近的交接请求已取消。请勿把旧文件当作本次成稿。'
+    }
+    if (!latest && state.handoff) {
+      return buildStatusText(state) + '\n- 这里只显示宿主已记录的请求。重新打开会话后，请按原请求的目标文件名核对。'
+    }
     if (!latest || latest.id === state.handoff?.id) return buildStatusText(state)
     return buildStatusText({ ...state, handoff: latest })
   }
@@ -746,8 +757,15 @@ export function apply(ctx, config) {
         } catch { /* unavailable */ }
         handoffCheck.track(agent, message, draftPath, { pins, marker, current, uncertain, users, route })
       }
-      agent.followup(message)
+      const previous = latestHandoffs.get(session)
       latestHandoffs.set(session, { id: message.id, status: 'requested', path: draftPath, scopePending: uncertain })
+      try {
+        agent.followup(message)
+      } catch (error) {
+        if (previous) latestHandoffs.set(session, previous)
+        else latestHandoffs.delete(session)
+        throw error
+      }
       return { id: message.id, target: handoffTargetLabel(state.cwd, draftPath), uncertain }
     } catch (error) {
       logger.warn(`dsh-context-guard: cannot ask the model to write a handoff: ${String(error)}`)

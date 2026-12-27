@@ -73,7 +73,7 @@ function createHarness(cwd, options = {}) {
     Object.assign(state, projection.definition.apply(state, event))
     return Promise.all(eventHandlers.filter((entry) => entry.name === 'session/event').map((entry) => entry.handler(session, event)))
   }
-  return { state, projection, commands, followups, injections, session, agent, ctx, feed, cleanups }
+  return { state, projection, commands, followups, injections, session, agent, ctx, feed, cleanups, eventHandlers }
 }
 
 function summary(seq, id = 'comp-1') {
@@ -2292,6 +2292,33 @@ test('handoff legacy queue: status tracks the latest request before its user eve
     assert.ok(!status.text.includes(a))
     assert.match(status.text, /尚无核验回执/)
   }
+})
+
+test('handoff legacy queue: discarding the latest request clears its destination, not a later request', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'guard-handoff-discard-'))
+  const h = createHarness(cwd, { services: forkServices([]) })
+  apply(h.ctx, { enabled: true, autoProbe: false, rootsOnly: true })
+  t.after(async () => {
+    for (const cleanup of h.cleanups) cleanup()
+    await rm(cwd, { recursive: true, force: true })
+  })
+  const run = rawInput => h.commands.get('guard').handler({ agent: h.agent, rawInput })
+  const discard = message => Promise.all(h.eventHandlers.filter(e => e.name === 'agent/inbox/discarded')
+    .map(e => e.handler({ agent: h.agent, message })))
+  await run('handoff')
+  await h.feed({ type: 'user/message', seq: 1, data: h.followups[0] })
+  await run('handoff')
+  const [a, b] = h.followups
+  await discard(b)
+  const cancelled = (await run('status')).text
+  assert.match(cancelled, /交接请求已取消/)
+  assert.doesNotMatch(cancelled, /尚无核验回执/)
+  assert.ok(!cancelled.includes(a.source.guardDraftPath) && !cancelled.includes(b.source.guardDraftPath))
+  await run('handoff')
+  await discard(b)
+  const current = (await run('status')).text
+  assert.ok(current.includes(h.followups[2].source.guardDraftPath))
+  assert.doesNotMatch(current, /交接请求已取消/)
 })
 
 test('/guard handoff asks the model to write the document itself', async () => {
