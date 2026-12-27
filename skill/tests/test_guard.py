@@ -90,9 +90,38 @@ class AssessTests(unittest.TestCase):
         )
         self.assertEqual(result["level"], "red")
 
-    def test_no_constraints_is_only_a_note(self):
+    def test_no_constraints_note_distinguishes_missing_from_none(self):
         result = assess(ROOT, report(constraints=[]), ["src/a.ts"], "git working tree")
         self.assertEqual(result["level"], "green")
+        summary = render(result)
+        self.assertIn("the report lists no constraints", summary)
+        self.assertIn("not independently checked", summary)
+        self.assertIn("Confirm whether any apply", summary)
+
+    def test_present_constraints_are_reported_not_verified(self):
+        result = assess(ROOT, report(), ["src/a.ts"], "git working tree")
+        self.assertEqual(result["level"], "green")
+        summary = render(result)
+        self.assertIn("constraints are self-reported", summary)
+        self.assertIn("not independently checked", summary)
+
+    def test_empty_constraint_placeholders_are_not_readable_rules(self):
+        empty = {"text": "  ", "source": "user", "certain": True}
+        for entries in ([None], [empty], [None, {"text": ""}], [42], {"text": "wrong shape"}):
+            with self.subTest(entries=entries):
+                data = report(constraints=entries)
+                result = assess(ROOT, data, ["src/a.ts"], "git working tree")
+                self.assertEqual(result["level"], "green")
+                self.assertIn("the report lists no constraints", render(result))
+                doc = render_handoff(data, ROOT, "2026-01-01 00:00", result)
+                self.assertIn("报告未列出约束", doc.partition("## 1.")[0])
+                section = doc.split("## 2. 不可动约束", 1)[1].split("## 3.", 1)[0]
+                self.assertIn("报告未列出约束", section)
+                self.assertNotIn("来源", section)
+        mixed = report(constraints=[None, empty, {"text": "不对外发送", "certain": False}])
+        doc = render_handoff(mixed, ROOT, "2026-01-01 00:00", None)
+        self.assertIn("不对外发送（不确定）", doc)
+        self.assertNotIn("（来源：user）", doc)
 
     def test_unknowns_without_constraint_hint_is_note(self):
         result = assess(ROOT, report(unknowns=["deploy flag"]), ["src/a.ts"], "git working tree")
@@ -119,6 +148,24 @@ class HandoffTests(unittest.TestCase):
             self.assertIn(heading, text)
         self.assertIn("ship the fix", text)
         self.assertIn("npm test -- src/a.test.ts", text)
+
+    def test_handoff_empty_constraints_remain_unverified(self):
+        text = render_handoff(report(constraints=[]), ROOT, "2026-01-01 00:00", {"level": "green", "reasons": []})
+        header, _, _ = text.partition("## 1. 目标与完成标准")
+        section = text.split("## 2. 不可动约束", 1)[1].split("## 3.", 1)[0]
+        self.assertIn("报告未列出约束", header)
+        self.assertIn("未独立核对用户原话", header)
+        self.assertIn("确认现行约束和授权", header)
+        self.assertIn("报告未列出约束", section)
+        self.assertNotIn("（无）", section)
+
+    def test_handoff_keeps_listed_constraint_with_source_boundary(self):
+        text = render_handoff(report(), ROOT, "2026-01-01 00:00", {"level": "green", "reasons": []})
+        header, _, _ = text.partition("## 1. 目标与完成标准")
+        section = text.split("## 2. 不可动约束", 1)[1].split("## 3.", 1)[0]
+        self.assertIn("报告自述", header)
+        self.assertIn("未独立核对用户原话", header)
+        self.assertIn("do not touch the public API（来源：user）", section)
 
 
 if __name__ == "__main__":

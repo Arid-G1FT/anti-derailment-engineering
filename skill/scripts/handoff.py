@@ -81,7 +81,11 @@ def bullet(lines: list[str]) -> list[str]:
 
 
 def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
-    constraints = report.get("constraints") or []
+    entries = report.get("constraints")
+    constraints = [
+        item for item in entries
+        if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()
+    ] if isinstance(entries, list) else []
     files = report.get("files") or []
     unknowns = report.get("unknowns") or []
     verify = report.get("verify") or []
@@ -99,6 +103,8 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
     out.append(f"- 判定：{label}")
     if report.get("objective"):
         out.append(f"- 目标：{report['objective']}")
+    constraint_scope = "约束为报告自述" if constraints else "报告未列出约束"
+    out.append(f"- 约束证据：{constraint_scope}，未独立核对用户原话。继续前请确认现行约束和授权。")
     out.append("")
 
     out.append("## 1. 目标与完成标准")
@@ -111,13 +117,12 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
     out.append("")
     if constraints:
         for entry in constraints:
-            if isinstance(entry, dict):
-                text = entry.get("text") or ""
-                source = entry.get("source") or ""
-                flag = "" if entry.get("certain", True) else "（不确定）"
-                out.append(f"- {text}" + (f"（来源：{source}）" if source else "") + flag)
+            text = entry["text"]
+            source = entry.get("source") or ""
+            flag = "" if entry.get("certain", True) else "（不确定）"
+            out.append(f"- {text}" + (f"（来源：{source}）" if source else "") + flag)
     else:
-        out.append("- （无）")
+        out.append("- 报告未列出约束。现行约束待用户确认。")
     out.append("")
 
     out.append("## 3. 当前状态")
