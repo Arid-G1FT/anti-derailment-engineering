@@ -1,4 +1,4 @@
-import { resumesTask, textOfContent } from './core.js'
+import { isDraftReference, resumesTask, textOfContent } from './core.js'
 import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, beforeReference, referenceParts, prohibition, request } from './natural-facts.js'
 
 export const success = (text) => ({ kind: 'success', text })
@@ -55,9 +55,17 @@ export function taskBoundary(text) {
   return { kind: lines.every((entry) => entry === '' || prohibition.test(entry) || continuingLines.test(entry)) ? 'same' : 'unknown' }
 }
 
+// The generated usage lines contain the otherwise private word "tokens".
+// Only discount a whole numeric line when deciding whether to pause a task.
+const draftUsage = /^- (?:当前计量：total≈|下一请求预估：|压缩次数：\d+；最近一次 (?:[\d/: .-]+|未知时间)，回收 ≈)\d+ tokens(?=\r?$)/gmu
+
 // Purpose-limited task boundary: the handoff auditor still uses taskBoundary.
 export function captureTaskBoundary(text, existing = false) {
-  if (containsCredential(text) || text.length > 8192) return { kind:'unknown' }
+  // A complete generated draft can exceed the free-text parser's input limit.
+  if (isDraftReference(text)) {
+    return { kind:containsCredential(text.replace(draftUsage, '')) ? 'unknown' : 'same' }
+  }
+  if (text.length > 8192 || containsCredential(text)) return { kind:'unknown' }
   const scope = referenceParts(text, { scopeOnly:true })
   text = scope.prefix || text
   if (reportedText(text)) {
@@ -98,7 +106,7 @@ export function readSessionCard(session, pins, scope) {
     if (event.seq < first) continue
     if (event.seq > through) break
     const original = userText(event)
-    if (!original || containsCredential(original)) continue
+    if (!original || containsCredential(original) || isDraftReference(original)) continue
     const text = beforeReference(original) || original
     if (!Array.isArray(event.data.content) || !event.data.content.every(b => b?.type === 'text' && typeof b.text === 'string')) continue
     if (scope) {

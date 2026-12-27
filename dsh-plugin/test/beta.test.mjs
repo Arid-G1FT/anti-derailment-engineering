@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { apply } from '../index.js'
-import { readSessionCard, handoffCardSections } from '../lib/session-card.js'
-import { PROBE_SOURCE, REPORT_FIELD, buildView, initialGuardState, applyGuardEvent } from '../lib/core.js'
+import { captureTaskBoundary, readSessionCard, handoffCardSections } from '../lib/session-card.js'
+import { PROBE_SOURCE, REPORT_FIELD, buildView, initialGuardState, applyGuardEvent, isDraftReference } from '../lib/core.js'
 
 // CI checks out a detached merge commit. Make the branch contract explicit.
 async function project(t, ref = 'ref: refs/heads/main') {
@@ -28,7 +28,7 @@ function harness(cwd, options = {}, header = {}, inherited = []) {
   let preStep
   const toolHooks = new Map()
   const session = {
-    id: 'test-current',
+    id: header.id ?? 'test-current',
     header: { cwd, delegationDepth: 0, ...header },
     inheritedEventCount: inherited.length,
     get seq() { return events.length },
@@ -1265,6 +1265,136 @@ test('manual draft uses the exact current owner card, not historical state or au
   }
   assert.match(draft,/没有记录验证结果/)
   assert.equal(h.followups.length, 0)
+})
+
+for (const [language, goal, local, source, keep, foreign] of [
+  ['zh', '目标：整理纸样。', '输出格式用 PDF。\n还缺银色样张。', '输出格式用 CSV。\n还缺茶色样张。', '银色样张', '茶色样张'],
+  ['en', 'New task: Prepare paper samples.', 'Use PDF as the output format.\nStill missing the silver proof.',
+    'Use CSV as the output format.\nStill missing the amber proof.', 'silver proof', 'amber proof'],
+]) {
+  for (const form of ['document', 'opener']) test('manual handoff reference keeps the receiving task: '+language+' '+form, async t => {
+    const cwd = await project(t)
+    const make = name => {
+      const h = harness(cwd, { autoProbe:false, handoffDir:join(cwd,name) }, { id:name })
+      t.after(h.close)
+      return h
+    }
+    const draft = async h => {
+      const result = await h.execute('handoff draft')
+      assert.equal(result.kind, 'success')
+      return result.text.split('\n---\n').slice(1).join('\n---\n').trim()
+    }
+    const sender = make('sender')
+    await sender.user(goal)
+    await sender.user(source)
+    const body = await draft(sender)
+    assert.ok(body.includes(foreign))
+    const opener = body.split('## 新对话开场白')[1].split('\n---\n')[1].replace(/\n---$/u,'')
+    const paste = (form==='document' ? body : opener).replace(/\n/g, language==='zh' ? '\n' : '\r\n')
+    const receiver = make('receiver')
+    await receiver.user(goal)
+    await receiver.user(local)
+    const pending = await receiver.execute('read n1-2-1')
+    assert.ok(pending.text.includes(keep))
+    assert.deepEqual(await receiver.step(paste), [])
+    const after = await draft(receiver)
+    assert.ok(after.includes(keep) && after.includes('PDF'))
+    assert.ok(!after.includes(foreign) && !after.includes('CSV'))
+    assert.deepEqual(await receiver.execute('read n1-2-1'), pending)
+    assert.ok((await receiver.execute('read m1')).text.includes(keep))
+    assert.equal(receiver.followups.length, 0)
+    await receiver.user('目标：排版新手册')
+    const next = await draft(receiver)
+    assert.ok(next.includes('排版新手册'))
+    assert.doesNotMatch(next, /CSV|PDF/u)
+    const fresh = make('fresh')
+    assert.deepEqual(await fresh.step(paste), [])
+    assert.doesNotMatch(await draft(fresh), /CSV|PDF|整理纸样|Prepare paper samples/u)
+    assert.equal(fresh.followups.length, 0)
+  })
+}
+
+test('manual draft recognition is limited to the template and standalone opener', async t => {
+  const cwd = await project(t)
+  const source = harness(cwd, { autoProbe:false })
+  t.after(source.close)
+  await source.user('目标：核对海报\n不要变更插画\n需要[下一步]：比较纸张样本')
+  const file = (await source.execute('handoff draft')).text.split('\n---\n').slice(1).join('\n---\n').trim()
+  const opener = file.split('## 新对话开场白')[1].split('\n---\n')[1].replace(/\n---$/u,'')
+  assert.match(opener, /下一步：\n1\. .*比较纸张样本/u)
+  for (const paste of [file, opener]) {
+    assert.equal(isDraftReference(paste), true)
+    assert.equal(isDraftReference(paste+'\n'), true)
+    assert.equal(isDraftReference(paste+'\n目标：绘制车站地图'), false)
+    assert.equal(isDraftReference('目标：绘制车站地图\n'+paste), false)
+    assert.equal(isDraftReference(paste.replace('\n不可动约束：', '\n目标：绘制车站地图\n\n不可动约束：')), false)
+  }
+  assert.equal(isDraftReference('目标：核对海报\n不要变更插画'), false)
+  const h = harness(cwd, { autoProbe:false }, { id:'recipient' })
+  t.after(h.close)
+  await h.user('目标：校对画册\n不要变更标题')
+  assert.deepEqual(await h.step(file), [])
+  const panel = (await h.execute('panel')).text
+  assert.match(panel, /校对画册/u)
+  assert.match(panel, /不要变更标题/u)
+  assert.doesNotMatch(panel, /核对海报|不要变更插画|比较纸张样本/u)
+  assert.match((await h.execute('find 插画')).text, /原话记录/u)
+  assert.equal(h.followups.length, 0)
+})
+
+test('manual draft recognition preserves long complete references without parsing arbitrary long input', async t => {
+  const cwd = await project(t)
+  const sender = harness(cwd, { autoProbe:false }, { id:'sender' })
+  const receiver = harness(cwd, { autoProbe:false }, { id:'receiver' })
+  t.after(sender.close)
+  t.after(receiver.close)
+  await sender.user('目标：核对纸质样张')
+  for (let i = 0; i < 36; i++) await sender.user('不要更改色样' + i + '的' + '样'.repeat(152))
+  const draft = await sender.execute('handoff draft')
+  assert.equal(draft.kind, 'success')
+  const file = draft.text.split('\n---\n').slice(1).join('\n---\n').trim()
+  assert.ok(file.length > 8192 && file.includes('色样35'))
+  assert.ok(isDraftReference(file))
+  await receiver.user('目标：整理画册\n不要更改标题')
+  assert.deepEqual(await receiver.step(file), [])
+  const local = await receiver.execute('handoff draft')
+  assert.match(local.text, /整理画册/u)
+  assert.doesNotMatch(local.text, /色样35|纸质样张/u)
+  assert.equal(receiver.followups.length, 0)
+  assert.equal(captureTaskBoundary('目标：' + '样'.repeat(8192), true).kind, 'unknown')
+  assert.equal(captureTaskBoundary(file + '\n目标：切换任务', true).kind, 'unknown')
+})
+
+test('manual draft recognition separates numeric host usage from private fields', async t => {
+  const cwd = await project(t)
+  const services = { tokenMeter:{ measure:() => ({ totalTokens:4433 }) } }
+  const sender = harness(cwd, { autoProbe:false, services }, { id:'sender' })
+  const receiver = harness(cwd, { autoProbe:false }, { id:'receiver' })
+  t.after(sender.close)
+  t.after(receiver.close)
+  const stateOf = sender.ctx.sessionProjections.stateOf
+  sender.ctx.sessionProjections.stateOf = (session, name) =>
+    name === 'contextPressure' ? { projectedTokens:5566 } : stateOf(session, name)
+  await sender.user('目标：核对纸质样张')
+  const draft = await sender.execute('handoff draft')
+  assert.equal(draft.kind, 'success')
+  const file = draft.text.split('\n---\n').slice(1).join('\n---\n').trim()
+  assert.match(file, /当前计量：total≈4433 tokens/u)
+  assert.match(file, /下一请求预估：5566 tokens/u)
+  await receiver.user('目标：整理画册\n不要更改标题')
+  assert.deepEqual(await receiver.step(file), [])
+  const local = await receiver.execute('handoff draft')
+  assert.match(local.text, /整理画册/u)
+  assert.doesNotMatch(local.text, /纸质样张/u)
+  assert.equal(receiver.followups.length, 0)
+  const compacted = file.replace('- 当前计量', '- 压缩次数：1；最近一次 2026/5/20 09:30:00，回收 ≈1122 tokens\n- 当前计量')
+  assert.equal(captureTaskBoundary(compacted, true).kind, 'same')
+  for (const input of [
+    file.replace('4433 tokens', '4433 tokens 口令'),
+    file.replace('## 1.', 'access_token\n## 1.'),
+    file.replace('4433 tokens', '口令'),
+    '- 当前计量：total≈4433 tokens\n目标：新工作',
+  ]) assert.equal(captureTaskBoundary(input, true).kind, 'unknown')
 })
 
 test('unknown or guest scope does not export previous-task draft text', async (t) => {

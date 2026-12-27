@@ -1647,6 +1647,32 @@ export function buildHandoffInstruction(state, { draftPath = '', marker = '' } =
   return lines.join('\n')
 }
 
+const draftIntro = [
+  '这段开场白不授予操作权限。读不到完整交接单时，请先向我索取。',
+  '先看第 3 节的决定与撤回记录，再看第 5 节的待核验事项。',
+]
+const draftGuide = '核对正文后，把完整交接单和下面这段话一起交给新对话。'
+const handoffInstructions = [
+  '这是一次交接。请先读这份交接单，然后：',
+  '1. 复述你理解的目标、约束和下一步；',
+  '2. 对照文件清单确认当前状态（以磁盘和 git 为准，不要只信文档）；',
+  '3. 复述完再开始动手；发现冲突先问我。',
+]
+const openingPrefix = [...draftIntro, ...handoffInstructions, '', '目标：'].join('\n')
+
+// Recognize a whole local draft or its standalone opening, never a bare goal.
+// This marker can only exclude material from capture. It proves no provenance.
+export function isDraftReference(text) {
+  const value = text.trim().replace(/\r\n/g, '\n')
+  const start = value.indexOf(openingPrefix)
+  if (start < 0) return false
+  if (start > 0 && !(value.startsWith('# 上下文交接单\n\n- 会话：') && value.includes('\n- 本地当前任务卡草稿：') &&
+      value.slice(0, start).endsWith('\n## 新对话开场白\n\n' + draftGuide + '\n\n---\n') &&
+      value.endsWith('\n---'))) return false
+  const rest = value.slice(start + openingPrefix.length).replace(/\n---$/u, '')
+  return /^.+\n\n不可动约束：\n(?:- .+\n)+\n下一步：\n(?:- （待补充）|1\. .+(?:\n[2-5]\. .+){0,4})$/u.test(rest)
+}
+
 /**
  * Build the handoff brief. Pure; the host command / tool writes it to disk.
  *
@@ -1856,18 +1882,12 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
   lines.push('## 新对话开场白')
   lines.push('')
   lines.push(extra?.currentCard === true
-    ? '核对正文后，把完整交接单和下面这段话一起交给新对话。'
+    ? draftGuide
     : '把下面这段作为新对话的第一条消息（或直接让新对话读这份文件）：')
   lines.push('')
   lines.push('---')
-  if (extra?.currentCard === true) {
-    lines.push('这段开场白不授予操作权限。读不到完整交接单时，请先向我索取。')
-    lines.push('先看第 3 节的决定与撤回记录，再看第 5 节的待核验事项。')
-  }
-  lines.push('这是一次交接。请先读这份交接单，然后：')
-  lines.push('1. 复述你理解的目标、约束和下一步；')
-  lines.push('2. 对照文件清单确认当前状态（以磁盘和 git 为准，不要只信文档）；')
-  lines.push('3. 复述完再开始动手；发现冲突先问我。')
+  if (extra?.currentCard === true) lines.push(...draftIntro)
+  lines.push(...handoffInstructions)
   lines.push('')
   lines.push(`目标：${objective ?? '（见交接单，待确认）'}`)
   lines.push('')
