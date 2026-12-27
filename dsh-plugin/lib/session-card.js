@@ -1,4 +1,4 @@
-import { resumesTask, textOfContent } from './core.js'
+import { isDraftReference, resumesTask, textOfContent } from './core.js'
 import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, beforeReference, referenceParts, prohibition, request } from './natural-facts.js'
 
 export const success = (text) => ({ kind: 'success', text })
@@ -58,6 +58,7 @@ export function taskBoundary(text) {
 // Purpose-limited task boundary: the handoff auditor still uses taskBoundary.
 export function captureTaskBoundary(text, existing = false) {
   if (containsCredential(text) || text.length > 8192) return { kind:'unknown' }
+  if (isDraftReference(text)) return { kind:'same' }
   const scope = referenceParts(text, { scopeOnly:true })
   text = scope.prefix || text
   if (reportedText(text)) {
@@ -98,7 +99,7 @@ export function readSessionCard(session, pins, scope) {
     if (event.seq < first) continue
     if (event.seq > through) break
     const original = userText(event)
-    if (!original || containsCredential(original)) continue
+    if (!original || containsCredential(original) || isDraftReference(original)) continue
     const text = beforeReference(original) || original
     if (!Array.isArray(event.data.content) || !event.data.content.every(b => b?.type === 'text' && typeof b.text === 'string')) continue
     if (scope) {
