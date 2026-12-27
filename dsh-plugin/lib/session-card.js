@@ -57,8 +57,10 @@ export function taskBoundary(text) {
 
 // Purpose-limited task boundary: the handoff auditor still uses taskBoundary.
 export function captureTaskBoundary(text, existing = false) {
-  if (containsCredential(text) || text.length > 8192) return { kind:'unknown' }
+  if (containsCredential(text)) return { kind:'unknown' }
+  // A complete generated draft can exceed the free-text parser's input limit.
   if (isDraftReference(text)) return { kind:'same' }
+  if (text.length > 8192) return { kind:'unknown' }
   const scope = referenceParts(text, { scopeOnly:true })
   text = scope.prefix || text
   if (reportedText(text)) {

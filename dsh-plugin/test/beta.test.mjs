@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { apply } from '../index.js'
-import { readSessionCard, handoffCardSections } from '../lib/session-card.js'
+import { captureTaskBoundary, readSessionCard, handoffCardSections } from '../lib/session-card.js'
 import { PROBE_SOURCE, REPORT_FIELD, buildView, initialGuardState, applyGuardEvent, isDraftReference } from '../lib/core.js'
 
 // CI checks out a detached merge commit. Make the branch contract explicit.
@@ -1340,6 +1340,29 @@ test('manual draft recognition is limited to the template and standalone opener'
   assert.doesNotMatch(panel, /核对海报|不要变更插画|比较纸张样本/u)
   assert.match((await h.execute('find 插画')).text, /原话记录/u)
   assert.equal(h.followups.length, 0)
+})
+
+test('manual draft recognition preserves long complete references without parsing arbitrary long input', async t => {
+  const cwd = await project(t)
+  const sender = harness(cwd, { autoProbe:false }, { id:'sender' })
+  const receiver = harness(cwd, { autoProbe:false }, { id:'receiver' })
+  t.after(sender.close)
+  t.after(receiver.close)
+  await sender.user('目标：核对纸质样张')
+  for (let i = 0; i < 36; i++) await sender.user('不要更改色样' + i + '的' + '样'.repeat(152))
+  const draft = await sender.execute('handoff draft')
+  assert.equal(draft.kind, 'success')
+  const file = draft.text.split('\n---\n').slice(1).join('\n---\n').trim()
+  assert.ok(file.length > 8192 && file.includes('色样35'))
+  assert.ok(isDraftReference(file))
+  await receiver.user('目标：整理画册\n不要更改标题')
+  assert.deepEqual(await receiver.step(file), [])
+  const local = await receiver.execute('handoff draft')
+  assert.match(local.text, /整理画册/u)
+  assert.doesNotMatch(local.text, /色样35|纸质样张/u)
+  assert.equal(receiver.followups.length, 0)
+  assert.equal(captureTaskBoundary('目标：' + '样'.repeat(8192), true).kind, 'unknown')
+  assert.equal(captureTaskBoundary(file + '\n目标：切换任务', true).kind, 'unknown')
 })
 
 test('unknown or guest scope does not export previous-task draft text', async (t) => {
