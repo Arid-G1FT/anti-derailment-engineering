@@ -55,12 +55,17 @@ export function taskBoundary(text) {
   return { kind: lines.every((entry) => entry === '' || prohibition.test(entry) || continuingLines.test(entry)) ? 'same' : 'unknown' }
 }
 
+// The generated usage lines contain the otherwise private word "tokens".
+// Only discount a whole numeric line when deciding whether to pause a task.
+const draftUsage = /^- (?:当前计量：total≈|下一请求预估：|压缩次数：\d+；最近一次 (?:[\d/: .-]+|未知时间)，回收 ≈)\d+ tokens(?=\r?$)/gmu
+
 // Purpose-limited task boundary: the handoff auditor still uses taskBoundary.
 export function captureTaskBoundary(text, existing = false) {
-  if (containsCredential(text)) return { kind:'unknown' }
   // A complete generated draft can exceed the free-text parser's input limit.
-  if (isDraftReference(text)) return { kind:'same' }
-  if (text.length > 8192) return { kind:'unknown' }
+  if (isDraftReference(text)) {
+    return { kind:containsCredential(text.replace(draftUsage, '')) ? 'unknown' : 'same' }
+  }
+  if (text.length > 8192 || containsCredential(text)) return { kind:'unknown' }
   const scope = referenceParts(text, { scopeOnly:true })
   text = scope.prefix || text
   if (reportedText(text)) {

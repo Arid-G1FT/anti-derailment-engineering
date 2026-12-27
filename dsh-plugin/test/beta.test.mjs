@@ -1365,6 +1365,38 @@ test('manual draft recognition preserves long complete references without parsin
   assert.equal(captureTaskBoundary(file + '\n目标：切换任务', true).kind, 'unknown')
 })
 
+test('manual draft recognition separates numeric host usage from private fields', async t => {
+  const cwd = await project(t)
+  const services = { tokenMeter:{ measure:() => ({ totalTokens:4433 }) } }
+  const sender = harness(cwd, { autoProbe:false, services }, { id:'sender' })
+  const receiver = harness(cwd, { autoProbe:false }, { id:'receiver' })
+  t.after(sender.close)
+  t.after(receiver.close)
+  const stateOf = sender.ctx.sessionProjections.stateOf
+  sender.ctx.sessionProjections.stateOf = (session, name) =>
+    name === 'contextPressure' ? { projectedTokens:5566 } : stateOf(session, name)
+  await sender.user('目标：核对纸质样张')
+  const draft = await sender.execute('handoff draft')
+  assert.equal(draft.kind, 'success')
+  const file = draft.text.split('\n---\n').slice(1).join('\n---\n').trim()
+  assert.match(file, /当前计量：total≈4433 tokens/u)
+  assert.match(file, /下一请求预估：5566 tokens/u)
+  await receiver.user('目标：整理画册\n不要更改标题')
+  assert.deepEqual(await receiver.step(file), [])
+  const local = await receiver.execute('handoff draft')
+  assert.match(local.text, /整理画册/u)
+  assert.doesNotMatch(local.text, /纸质样张/u)
+  assert.equal(receiver.followups.length, 0)
+  const compacted = file.replace('- 当前计量', '- 压缩次数：1；最近一次 2026/5/20 09:30:00，回收 ≈1122 tokens\n- 当前计量')
+  assert.equal(captureTaskBoundary(compacted, true).kind, 'same')
+  for (const input of [
+    file.replace('4433 tokens', '4433 tokens 口令'),
+    file.replace('## 1.', 'access_token\n## 1.'),
+    file.replace('4433 tokens', '口令'),
+    '- 当前计量：total≈4433 tokens\n目标：新工作',
+  ]) assert.equal(captureTaskBoundary(input, true).kind, 'unknown')
+})
+
 test('unknown or guest scope does not export previous-task draft text', async (t) => {
   const h = harness(await project(t), {autoProbe:false})
   t.after(h.close)
