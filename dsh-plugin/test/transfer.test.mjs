@@ -90,6 +90,71 @@ for(const direction of ['codex-to-dsh','dsh-to-codex'])test(direction+' through 
   assert.ok(!disk.includes('Still missing')&&!disk.includes(f.repo))
   assert.equal((await src.command('revoke '+target)).status,'revoked');assert.equal((await dst.command('read')).status,'blocked')
 })
+test('a replayed scope warning cannot cancel a newly accepted reference',async t=>{
+  const f=await fixture(t),src=f.codex(),dst=f.dsh()
+  await src.text(objective);await src.text(restriction);await dst.text(objective)
+  const {target}=await dst.command('here')
+  async function pair(){
+    const pin=(await src.command('list')).items.find(r=>r.kind==='constraint')
+    const offer=await src.command('offer '+target+' '+pin.key)
+    assert.equal(offer.status,'offered')
+    assert.equal((await dst.command('accept '+offer.receipt)).status,'blocked')
+    assert.equal((await dst.command('preview')).receipt,offer.receipt)
+    const agreed=await dst.command('accept '+offer.receipt)
+    assert.equal(agreed.authority,'none')
+    assert.equal(agreed.rows[0].text,restriction)
+    return offer.receipt
+  }
+  const first=await pair()
+  const text='旧清单写着“加封面\n目标：整理目录。',original={turn_id:'old-warning'}
+  await src.text(text,original)
+  assert.equal((await src.command('list')).status,'blocked')
+  assert.equal((await dst.command('read')).status,'blocked')
+  assert.equal((await dst.pre('Continue.')).length,0)
+  await src.text('继续原任务')
+  const second=await pair()
+  assert.notEqual(second,first)
+  assert.equal((await dst.command('accept '+first)).status,'blocked')
+  await src.text(text,original)
+  assert.equal((await dst.command('read')).receipt,second)
+  assert.equal((await dst.pre('Continue.')).length,1)
+  assert.equal((await dst.pre('Continue.')).length,0)
+  await src.text(text,{turn_id:'new-warning'})
+  assert.equal((await dst.command('read')).status,'blocked')
+  await src.text('继续原任务')
+  await pair()
+  await src.text(text+'改成索引。',original)
+  assert.equal((await dst.command('read')).status,'blocked','same ID with a different suffix is not a replay')
+})
+test('replayed continuations and a closed quotation preserve a single accepted reference',async t=>{
+  const f=await fixture(t),src=f.codex(),dst=f.dsh()
+  await src.text(objective);await src.text(restriction);await dst.text(objective)
+  const {target}=await dst.command('here')
+  const pin=(await src.command('list')).items.find(r=>r.kind==='constraint')
+  const send=async()=>{
+    const {receipt}=await src.command('offer '+target+' '+pin.key)
+    assert.equal((await dst.command('preview')).receipt,receipt)
+    assert.equal((await dst.command('accept '+receipt)).status,'accepted-reference')
+    return receipt
+  }
+  const first=await send()
+  for(const [i,line] of ['Proceed.','请继续','继续推进','Continue.'].entries()){
+    const turn={turn_id:'continue-'+i}
+    await src.text(line,turn);await src.text(line,turn)
+    assert.equal((await dst.command('read')).receipt,first,line)
+  }
+  const line='旧清单写着“加封面”',turn={turn_id:'history'}
+  await src.text(line,turn)
+  assert.equal((await dst.command('read')).status,'blocked')
+  const second=await send()
+  assert.notEqual(second,first)
+  await src.text(line,turn)
+  assert.equal((await dst.command('read')).receipt,second)
+  assert.equal((await dst.pre('Continue.')).length,1)
+  assert.equal((await dst.pre('Continue.')).length,0)
+  await src.text('Proceed.',turn)
+  assert.equal((await dst.command('read')).status,'blocked','reused ID with changed text')
+})
 test('fail closed: revised decisions, unregistered source, target session/task/branch, old schema and missing source', async t=>{
   const f=await fixture(t);const c=f.codex(),d=f.dsh(),other=f.codex('other'),wrong=f.codex('wrong')
   await c.text(objective);await c.text('Use CSV as the output format.');await d.text(objective)

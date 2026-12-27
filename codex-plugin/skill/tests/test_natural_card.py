@@ -147,6 +147,71 @@ class SpontaneousCard(unittest.TestCase):
         self.assertIn("postcard", card)
         self.assertNotIn("release note", card)
 
+    def test_transfer_replay_needs_same_scope_and_recent_event(self):
+        name = "transfer"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="goal", prompt="Please prepare a timetable.")
+
+        def current():
+            return session_state.load(name, self.root, self.store)
+
+        def offer(state):
+            state.update(transferOffered=True, transferGeneration="reaccepted")
+
+        def submit(turn, text):
+            self.event(name, "UserPromptSubmit", turn_id=turn, prompt=text)
+
+        self.assertNotIn("transferTurns", current())
+        session_state.mutate(name, self.root, offer, self.store)
+        warning = '旧清单写着“加封面\n目标：改写索引。'
+        submit("warning", warning)
+        submit("resume", "继续原任务")
+        session_state.mutate(name, self.root, offer, self.store)
+        submit("warning", warning)
+        self.assertEqual(current()["transferGeneration"], "reaccepted")
+        self.assertNotIn("改写索引", json.dumps(current(), ensure_ascii=False))
+        with patch.object(codex_hook.context_card, "branch", return_value="different"):
+            submit("warning", warning)
+        self.assertNotEqual(current()["transferGeneration"], "reaccepted")
+        submit("new", "New task: Prepare a different summary.")
+        session_state.mutate(name, self.root, offer, self.store)
+        submit("warning", warning)
+        self.assertNotEqual(current()["transferGeneration"], "reaccepted")
+        for i in range(18):
+            submit(f"turn-{i}", "Please check the item number.")
+        self.assertLessEqual(len(current()["transferTurns"]), 16)
+        session_state.mutate(name, self.root, offer, self.store)
+        submit("turn-0", "Please check the item number.")
+        self.assertNotEqual(current()["transferGeneration"], "reaccepted")
+
+    def test_transfer_replay_keeps_wrapped_whitespace_but_compares_the_full_input(self):
+        name = "whitespace"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="goal", prompt="Please prepare a timetable.")
+        session_state.mutate(name, self.root, lambda state: state.update(
+            transferOffered=True, transferGeneration="initial"), self.store)
+        for _ in range(2):
+            self.event(name, "UserPromptSubmit", turn_id="same", prompt="  Proceed.\n")
+            self.assertEqual(session_state.load(name, self.root, self.store)["transferGeneration"], "initial")
+        self.event(name, "UserPromptSubmit", turn_id="same", prompt="Proceed.\nUse HTML instead.")
+        self.assertNotEqual(session_state.load(name, self.root, self.store)["transferGeneration"], "initial")
+
+    def test_transfer_replay_skips_unidentified_filtered_and_enveloped_input(self):
+        name = "filtered"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="goal", prompt="Please prepare a timetable.")
+        for index, (turn, text) in enumerate([
+            (None, "Please check the title."), ("bad/id", "Please check the heading."),
+            ("filtered", "My password is an example."), ("oversize", "x" * 512),
+            ("envelope", "## My request:\nPlease check the figures."),
+        ]):
+            session_state.mutate(name, self.root, lambda state: state.update(
+                transferOffered=True, transferGeneration=str(index)), self.store)
+            self.event(name, "UserPromptSubmit", turn_id=turn, prompt=text)
+            state = session_state.load(name, self.root, self.store)
+            self.assertNotEqual(state["transferGeneration"], str(index))
+            self.assertFalse(state.get("transferTurns"))
+
     def test_shared_examples_uncertain_reference_keeps_file_protection(self):
         name = "protected"
         self.event(name, "SessionStart", source="startup")
