@@ -4,7 +4,7 @@ import { localAbsolute } from './card-host.js'
 import { directBan, isolatedAside, reviewDraft } from './handoff-review.js'
 import { alignments, restoration } from './handoff-restore.js'
 import { privateOrAuthority } from './session-card.js'
-import { PROBE_SOURCE, parseGuardCommand, handoffLabel } from './core.js'
+import { PROBE_SOURCE, parseGuardCommand, handoffLabel, hasSemanticVerdict } from './core.js'
 
 const MAX_BYTES = 64 * 1024
 const sections = ['任务来源', '目标与完成标准', '进度盘点', '关键决策', '涉及文件', '已知坑', '当前卡点', '下一步', '约束', '复跑命令']
@@ -27,7 +27,9 @@ export function admitHandoffReceipts(messages, sessionId, latest) {
     const { id, session, callId } = check
     const current = { id, session, callId, status, detail: latest.detail ?? null }
     if (latest.review) current.review = latest.review
-    if (status !== 'pending' && latest.reviewedMessages) current.reviewedMessages = latest.reviewedMessages
+    if (status === latest.status && hasSemanticVerdict(current) && latest.reviewedMessages) {
+      current.reviewedMessages = latest.reviewedMessages
+    }
     return [{ ...row, source: { ...row.source, guardHandoff: current }, content: receiptContent(current) }]
   })
 }
@@ -541,7 +543,7 @@ export function installHandoffCheck(ctx, observeRead) {
     if (job.cancelled || exec.signal.aborted) return decision
     const guardHandoff = { id: job.id, session: exec.agent.session.id, callId: exec.callId, status, detail: job.detail ?? null }
     if (job.review) guardHandoff.review = job.review
-    if (status !== 'pending' && job.users?.length) guardHandoff.reviewedMessages = job.users.length
+    if (hasSemanticVerdict(guardHandoff) && job.users?.length) guardHandoff.reviewedMessages = job.users.length
     const receipt = {
       role: 'user', id: randomUUID(),
       source: { kind: PROBE_SOURCE, form: 'notice', summary: '交接单核验', guardHandoff },

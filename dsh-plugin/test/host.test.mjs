@@ -1294,6 +1294,7 @@ test('handoff semantic: unpinned inline ban, uncertain recheck never retries the
   assert.equal(r.edits.length, 1)
   assert.ok(r.content.includes(unpinned))
   assert.equal(r.status, 'pending')
+  assert.match(r.label, /已编辑.*只对照了写单前最近 1 条用户消息.*更早/u)
   assert.equal(llm.calls.length, 2)
 })
 
@@ -1341,6 +1342,31 @@ test('handoff coverage: earlier material stays out and the receipt says what was
     const [admitted] = await r.admit([{ ...r.receipt, source: { ...r.receipt.source, guardHandoff: changed } }])
     assert.equal(admitted.source.guardHandoff.reviewedMessages, 1)
     assert.doesNotMatch(admitted.content[0].text, /8 条/u)
+  }
+})
+
+test('handoff coverage: a completed but uncertain review explains its limited evidence', async t => {
+  const users = ['一号厅在东侧。', '还需留一个扶梯口。', '请按刚才的两条材料写一张告示。']
+  for (const fidelity of ['unclear', 'changed', 'unsupported']) {
+    const llm = reviewer({ ...okReview, fidelity })
+    const r = await handoffCheck(t, handoffBody, { users, llm })
+    assert.equal(r.status, 'pending')
+    assert.equal(r.edits.length, 0)
+    assert.equal(llm.calls.length, 1)
+    assert.deepEqual(JSON.parse(llm.calls[0].messages[0].content[0].text).users, { u1: users[2] })
+    assert.equal(r.receipt.source.guardHandoff.reviewedMessages, 1)
+    assert.equal(r.delivered.source.guardHandoff.reviewedMessages, 1)
+    for (const text of [r.statusText, r.label, r.delivered.content[0].text]) {
+      assert.match(text, /待核验.*只对照了写单前最近 1 条用户消息/u)
+      assert.doesNotMatch(text, /未发现明确偏差|审核通过|一号厅|扶梯口/u)
+    }
+    assert.match(r.label, /更早.*核对/u)
+  }
+  for (const source of [users, ['凭据：合成']]) {
+    const r = await handoffCheck(t, handoffBody, { users: source, llm: reviewer(null) })
+    assert.equal(r.status, 'pending')
+    assert.equal(r.delivered.source.guardHandoff.reviewedMessages, undefined)
+    assert.doesNotMatch(r.label, /条用户消息|未发现明确偏差/u)
   }
 })
 

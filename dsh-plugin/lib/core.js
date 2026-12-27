@@ -429,8 +429,8 @@ export function applyGuardEvent(state, event) {
           ['pending', 'verified', 'repaired'].includes(check.status)) {
         const detail = Object.hasOwn(handoffDetails, check.detail) ? check.detail : null
         const handoff = { ...state.handoff, status: check.status, detail }
-        if (semanticSuccess(handoff) && validReviewCount(check.reviewedMessages)) handoff.reviewedMessages = check.reviewedMessages
         if (['recheck', 'orderOnly', 'conflict', 'workspace'].includes(detail) && check.status === 'pending') handoff.review = reviewIssue(check.review)
+        if (hasSemanticVerdict(handoff) && validReviewCount(check.reviewedMessages)) handoff.reviewedMessages = check.reviewedMessages
         return touch(state, { handoff }, time)
       }
       if (row?.role !== 'user' || source?.kind !== PROBE_SOURCE || source.form !== 'notice' ||
@@ -1581,7 +1581,7 @@ function reviewIssue(value) {
   if (typeof reason !== 'string' || !['changed', 'unsupported', 'ambiguous', 'missing', 'unrelated', 'privacy',
     'unavailable', 'route', 'timeout', 'limit', 'interrupted', 'provider', 'incomplete', 'format'].includes(reason)) return
   const { source, line } = value
-  if (['changed', 'unsupported'].includes(reason) && Number.isInteger(source) && source > 0 && source <= 24 &&
+  if (['changed', 'unsupported'].includes(reason) && Number.isInteger(source) && source > 0 && source <= MAX_REVIEW_MESSAGES &&
       Number.isInteger(line) && line > 0 && line <= 65536) return { reason, source, line }
   return { reason }
 }
@@ -1603,19 +1603,32 @@ function semanticSuccess({ status, detail }) {
     (status === 'repaired' && ['aside', 'restored', 'combined', 'local', 'verbatim', 'pairedAside'].includes(detail))
 }
 
+// A pending decision can follow a real comparison. Never infer one from
+// a local check, an unavailable model, or the mere presence of user text.
+export function hasSemanticVerdict(handoff) {
+  if (semanticSuccess(handoff)) return true
+  if (handoff.status !== 'pending') return false
+  const recheck = ['orderOnly', 'recheck'].includes(handoff.detail)
+  const reason = recheck ? reviewIssue(handoff.review)?.reason : handoff.detail
+  return ['ambiguous', 'changed', 'unsupported'].includes(reason) ||
+    (recheck && ['missing', 'unrelated'].includes(reason))
+}
+
 function validReviewCount(value) {
   return Number.isSafeInteger(value) && value > 0 && value <= MAX_REVIEW_MESSAGES
 }
 
 export function handoffLabel(handoff) {
   const { status, detail, review, reviewedMessages } = handoff
-  const scope = '本回执仅核对文稿，不授予执行权限。'
+  const compared = status === 'pending' && hasSemanticVerdict(handoff) && validReviewCount(reviewedMessages)
+  const scope = (compared ? '模型只对照了写单前最近 ' + reviewedMessages + ' 条用户消息。' : '') +
+    '本回执仅核对文稿，不授予执行权限。'
   if (semanticSuccess(handoff)) {
     const action = status === 'verified' ? '交接单已读回。' : '交接单已自动' + handoffDetails[detail] + '并读回。'
     const check = status === 'verified' ? '模型审核' : '模型复核'
     const coverage = validReviewCount(reviewedMessages)
       ? '时只对照了写单前最近 ' + reviewedMessages + ' 条用户消息，未发现明确偏差。'
-      : '未发现明确偏差。旧回执未记录送审的消息条数。'
+      : '未发现明确偏差。回执未记录有效的送审消息条数。'
     return action + check + coverage + scope
   }
   if (status === 'verified') return '交接单已读回，仅核验结构与固定约束，缺少本轮原话，未审语义。' + scope
@@ -1650,7 +1663,7 @@ export function handoffLabel(handoff) {
 function handoffDisplay(handoff, inDock = false) {
   if (handoff.status === 'cancelled') return '交接请求已取消。请勿把旧文件当作本次成稿。'
   const label = handoffLabel(handoff)
-  if (semanticSuccess(handoff)) return label + '涉及更早的材料或更正，请回原会话核对。'
+  if (hasSemanticVerdict(handoff)) return label + '涉及更早的材料或更正，请回原会话核对。'
   if (handoff.status === 'requested' || handoff.status === 'unconfirmed') {
     const lookup = inDock ? '用 /guard status 查看本次目标文件名' : '按本次请求的文件名查找文稿'
     const retry = '确认没有生成文件后，可在原会话输入 /guard handoff 重新请求，可能计费。'
@@ -1763,7 +1776,8 @@ export function buildHandoffInstruction(state, { draftPath = '', marker = '' } =
   lines.push('- 开头只列现行要求。仅有明确依据时才把旧版与现行要求的区别写入第 4 节。任务变化和授权变化分开记录。')
   lines.push('- 用户未指定的交付形式或验收口径标为未指定。')
   lines.push('- 文件用工作区相对路径和行号定位，不补写本机绝对路径或账号信息。需要逐字保留的约束不得改写。')
-  lines.push('- 只写你确实记得的；记不清的明确标注“无法确认”，禁止编造。')
+  lines.push('- 写作规则只适用于这份交接单。不得把模板、缺项标注、文件定位或核验提示变成接手人的动作、交付格式或验收条件。只按原话记录用户的要求。')
+  lines.push('- 只写有依据的事实。必要材料按原意在最相关的一节完整保留，后文引用节号，不重复展开。不得删减原话中的条件和禁令。')
   lines.push('- 区分用户提供的材料和亲自核对的结果。没有依据的旧要求或建议不写入交接单。')
   lines.push('- 用中文写；代码/命令保持原样。')
   lines.push('')

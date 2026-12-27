@@ -41,6 +41,7 @@ test('handoff coverage: an older receipt or invalid count never implies full cov
   for (const reviewedMessages of [undefined, -1, 0, 25, 1.5, '2', 'PRIVATE']) {
     const r = { status: 'verified', detail: 'reviewed', reviewedMessages }
     assert.match(handoffLabel(r), /未记录.*消息条数/u)
+    assert.doesNotMatch(handoffLabel(r), /旧回执/u)
     assert.doesNotMatch(handoffLabel(r), /PRIVATE|最近.*条用户消息|本轮原话未发现/u)
   }
   assert.match(handoffLabel({ status: 'verified', detail: 'reviewed', reviewedMessages: 24 }), /最近 24 条用户消息/u)
@@ -1245,6 +1246,9 @@ test('handoff instruction keeps history and evidence proportional to the actual 
   assert.match(prompt, /短任务.*十节.*无.*不得.*补写/u)
   assert.match(prompt, /撤回.*旧说法.*倒推.*旧任务/u)
   assert.match(prompt, /纯对话.*原话.*回复.*不.*查文件/u)
+  assert.match(prompt, /写作规则.*只适用于.*交接单.*不得.*接手人.*验收条件/u)
+  assert.match(prompt, /材料.*原意.*后文.*不重复/u)
+  assert.doesNotMatch(prompt, /明确标注“无法确认”/u)
   assert.doesNotMatch(prompt, /状态必须对应真实文件|结论必须能被文件或命令复核/u)
 })
 
