@@ -1,12 +1,12 @@
 # CTX Guard 本地公测候选
 
-本页对应的是插件版本 Codex 0.2.1 与 DSH 0.4.20，而非宿主版本。Codex 和 DSH 各自内置上下文能力。选用对应宿主的一个插件即可，无需另装 Context Mode 或 DSH Conversation Memory。两端用原生实现，不包含这两个项目的代码、模型或服务。宿主、Git、Python 或 Node 的基础要求仍按各自安装说明执行。
+本页对应的是插件版本 Codex 0.2.2 与 DSH 0.4.21，而非宿主版本。Codex 和 DSH 各自内置上下文能力。选用对应宿主的一个插件即可，无需另装 Context Mode 或 DSH Conversation Memory。两端用原生实现，不包含这两个项目的代码、模型或服务。宿主、Git、Python 或 Node 的基础要求仍按各自安装说明执行。
 
 确认 DSH「写交接单」或输入 `/guard handoff` 后，当前模型会另行审核本轮用户原话和新稿，可能经云端并计费。换说法或多处错写的候选修正会增加一次编辑前核对。最多编辑一次，编辑后再复核一次，合计最多三次审核请求。只想生成本地模板可输入 `/guard handoff draft`。详见 [审核边界](../dsh-plugin/README.md#成本与隐私)。
 
 ## 一分钟试用
 
-先安装对应原生插件。Codex 请按[市场构建、安装与 Hook 信任说明](../codex-plugin/README.md)检查新会话事件；仅安装通用 skill 不会触发 Hook。DSH 安装后完全重启，用 `/guard status` 核对插件（它是只读状态命令，并非启用或自检命令）；profile 中 `enabled: true`、`autoProbe: true` 为默认值，自动自检可能发生宿主模型调用。手动自检用 `/guard check`。
+先安装对应原生插件。Codex 请按[市场构建、安装与 Hook 信任说明](../codex-plugin/README.md)检查新会话事件；仅安装通用 skill 不会触发 Hook。DSH 安装后完全重启，用 `/guard status` 核对插件（它是只读状态命令，并非启用或自检命令）；profile 中 `enabled: true`、`autoProbe: true` 为默认值，自动自检可能发生宿主模型调用。若只想手动自检，请将插件配置中的 `manualChecksOnly` 设为 `true`，彻底重启后用 `/guard status` 确认「仅手动」。单独关闭 `autoProbe` 仍可能触发其他自检。主动运行 `/guard check` 或请求正式交接仍可能产生费用。
 
 在有活动分支的测试项目中，把下面三行作为一条普通用户消息发送。请只用合成资料。
 
