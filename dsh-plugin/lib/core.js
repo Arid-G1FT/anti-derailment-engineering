@@ -1683,7 +1683,7 @@ export function buildHandoffInstruction(state, { draftPath = '', marker = '' } =
     lines.push('')
   }
   if (report !== null && report.verify.length > 0) {
-    lines.push('本会话用过的验证命令：')
+    lines.push('自检建议的验证命令（不表示已执行，也不自动成为下一步）：')
     for (const command of report.verify) lines.push(`- \`${command}\``)
     lines.push('')
   }
@@ -1809,29 +1809,21 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
     lines.push('')
     lines.push('验收标准：')
     for (const item of acceptance) lines.push(`- ${item}`)
-  } else if (report !== null && report.verify.length > 0) {
-    lines.push('')
-    lines.push('验收标准（可执行）：')
-    lines.push('```sh')
-    for (const command of report.verify) lines.push(command)
-    lines.push('```')
   } else {
     lines.push('')
-    lines.push('⚠️ 未提供验收标准；补上可执行的验证命令后再交付。')
+    lines.push('⚠️ 未记录独立的验收标准。')
   }
   lines.push('')
 
   lines.push('## 2. 当前状态')
   lines.push('')
   lines.push('### 已完成')
-  if (done.length === 0) lines.push(extra?.currentCard === true ? '- （当前卡未记录可核验的已完成事项；在原会话核对证据。）' : '- （模型未提供；请对照文件清单与 git 状态补全）')
+  if (done.length === 0) lines.push(extra?.currentCard === true ? '- （当前卡未记录可核验的已完成事项；在原会话核对证据。）' : '- （未记录可核验的已完成事项。）')
   else for (const item of done) lines.push(`- ${item}`)
   lines.push('')
   lines.push('### 已验证')
-  if (verified.length === 0 && (report === null || report.verify.length === 0)) {
-    lines.push(extra?.currentCard === true ? '- （没有记录验证结果；按当前范围核对原始证据。）' : '- （没有记录验证结果；交接前至少跑一遍验证命令）')
-  } else if (verified.length === 0) {
-    lines.push('- 只有验证命令、没有结果记录：交接后必须先跑一遍再开始改动。')
+  if (verified.length === 0) {
+    lines.push('- （没有记录验证结果，不能据此推断成功或失败。）')
   } else {
     for (const entry of verified) {
       if (typeof entry === 'string') lines.push(`- ✅ ${entry}`)
@@ -1841,6 +1833,11 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
         lines.push(`- \`${command}\`${result.length > 0 ? ` → ${result}` : ''}`)
       }
     }
+  }
+  if (report !== null && report.verify.length > 0) {
+    lines.push('', '### 自检建议的验证命令（不表示已执行，也不自动成为下一步）', '```sh')
+    for (const command of report.verify) lines.push(command)
+    lines.push('```')
   }
   if (report !== null && report.assessment !== null) {
     const counts = report.assessment.counts
@@ -1872,7 +1869,7 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
   if (report === null) {
     lines.push(extra?.currentCard === true ? '- （当前卡未提供可核验的文件清单；未默认导出会话级历史文件。）' : '- （没有结构化自检报告；以下只有原生写入记录，改动原因需人工补全）')
   } else if (report.files.length === 0) {
-    lines.push('- ⚠️ 自检报告没有列出任何文件，但本会话有原生写入记录（见下）。先运行 `/guard check` 重新核对。')
+    lines.push('- ⚠️ 自检报告没有列出任何文件，但本会话有原生写入记录（见下）。记录不一致，文件清单待核对。')
   } else {
     for (const file of report.files) {
       const abs = normalizePath(state.cwd, file.path)
@@ -1917,18 +1914,11 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
   if (steps.length === 0) lines.push('- ⚠️ 未提供。请核对原要求，无法确认时再问用户。')
   else steps.slice(0, 5).forEach((step, index) => lines.push(`${index + 1}. ${step}`))
   lines.push('')
-  if (report !== null && report.verify.length > 0) {
-    lines.push('验证命令：')
-    lines.push('```sh')
-    for (const command of report.verify) lines.push(command)
-    lines.push('```')
-    lines.push('')
-  }
 
   lines.push('## 7. 约束（不能动的部分、风格、环境限制）')
   lines.push('')
   if (state.pins.length === 0 && reportConstraints.length === 0 && extraConstraints.length === 0) {
-    lines.push('- ⚠️ 没有固定约束，也没有自检报告。交接前请用 `/guard pin <约束>` 补充。')
+    lines.push('- ⚠️ 本稿未列出约束，不能据此推断没有限制。')
   } else {
     state.pins.forEach((pin, index) => lines.push(`${index + 1}. **[固定]** ${pin.text}`))
     for (const constraint of reportConstraints) {

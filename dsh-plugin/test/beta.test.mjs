@@ -1473,6 +1473,7 @@ test('manual draft recognition is limited to the template and standalone opener'
     '3. 复述完再开始动手；发现冲突先问我。',
   ].join('\n')
   const legacy = text => text.replace(/这是一次交接。[\s\S]*?\n\n目标：/u, legacyOpening + '\n\n目标：')
+  assert.doesNotMatch(file, /补上可执行的验证命令|交接前请用|至少跑一遍验证命令/u)
   assert.notEqual(opener, legacy(opener))
   for (const paste of [file, opener, legacy(file), legacy(opener)]) {
     assert.equal(isDraftReference(paste), true)
