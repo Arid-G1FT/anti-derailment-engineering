@@ -367,7 +367,7 @@ export function applyGuardEvent(state, event) {
           ['pending', 'verified', 'repaired'].includes(check.status)) {
         const detail = Object.hasOwn(handoffDetails, check.detail) ? check.detail : null
         const handoff = { ...state.handoff, status: check.status, detail }
-        if (['recheck', 'orderOnly', 'conflict'].includes(detail) && check.status === 'pending') handoff.review = reviewIssue(check.review)
+        if (['recheck', 'orderOnly', 'conflict', 'workspace'].includes(detail) && check.status === 'pending') handoff.review = reviewIssue(check.review)
         return touch(state, { handoff }, time)
       }
       if (row?.role !== 'user' || source?.kind !== PROBE_SOURCE || source.form !== 'notice' ||
@@ -1500,6 +1500,8 @@ const handoffDetails = {
   recheck: '已编辑一次，复核未通过，请核对文稿',
   pins: '补回固定禁令', tail: '修复尾行', both: '补回固定禁令并清理尾行',
   scope: HANDOFF_SCOPE_NOTICE,
+  workspace: '文稿含本机工作目录，请核对副本后再交接',
+  workspaceSource: '本轮原话含本机工作目录，未提交单独审核。请保留原文，人工核对可分享的范围',
   boundary: '结束标记缺失或不唯一', structure: '章节或正文不完整',
   extra: '疑似多写，原文已保留', conflict: '约束存在歧义或冲突', missing: '缺少可核实的约束原文',
 }
@@ -1507,7 +1509,7 @@ const handoffDetails = {
 // Only bounded numeric locations and known reasons cross the event boundary.
 function reviewIssue(value) {
   const reason = value?.reason
-  if (reason === 'conflict') {
+  if (reason === 'conflict' || reason === 'workspace') {
     const { line } = value
     if (Number.isInteger(line) && line > 0 && line <= 65536) return { reason, line }
     return
@@ -1551,11 +1553,16 @@ export function handoffLabel({ status, detail, review }) {
     }
     const issue = detail === 'recheck' && reviewIssue(review)
     if (issue) return '交接单待核验，已编辑一次并逐字读回。' + reviewLabel(issue) + '。' + scope
+    if (detail === 'workspace') {
+      const issue = reviewIssue(review)
+      const location = issue?.reason === 'workspace' ? '文稿第 ' + issue.line + ' 行' : '文稿'
+      return '交接单待核验，' + location + '含本机工作目录，未提交单独审核。请保留原件，在副本中改用相对路径，核对原有限制后再交接。' + scope
+    }
     const conflict = detail === 'conflict' && reviewIssue(review)
     if (conflict?.reason === 'conflict') {
       return '交接单待核验，请对照原话核对文稿第 ' + conflict.line + ' 行涉及的对象和适用范围。此提示并未判定原约束已撤回。' + scope
     }
-    const reason = ['boundary', 'structure', 'extra', 'conflict', 'missing', 'scope', 'privacy', 'unavailable', 'route', 'timeout', 'limit', 'interrupted', 'provider', 'incomplete', 'format', 'ambiguous', 'changed', 'unsupported', 'recheck'].includes(detail)
+    const reason = ['boundary', 'structure', 'extra', 'conflict', 'missing', 'scope', 'workspaceSource', 'privacy', 'unavailable', 'route', 'timeout', 'limit', 'interrupted', 'provider', 'incomplete', 'format', 'ambiguous', 'changed', 'unsupported', 'recheck'].includes(detail)
       ? handoffDetails[detail] : '请检查文稿和写入版本'
     return '交接单待核验，' + reason + '。' + scope
   }
