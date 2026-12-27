@@ -1013,6 +1013,19 @@ test('handoff instruction distinguishes the host request from evidence of user a
   assert.match(prompt, /未指定.*标为未指定/)
 })
 
+test('handoff instruction never treats a risk verdict as confirmation of handoff', () => {
+  const state = baseState()
+  state.report = parseReport('DSH_GUARD_JSON: ' + JSON.stringify(report()), 15000, 15, null)
+  state.report.assessment = assessReport(state, state.report)
+  assert.ok(effectiveVerdict(state))
+  for (const userVerdict of [null, { level: 'red', at: 21000, seq: 21, reason: 'review' }]) {
+    const subject = { ...state, userVerdict }
+    const prompt = buildHandoffInstruction(subject)
+    assert.ok(prompt.includes(effectiveVerdict(subject).level.toUpperCase()))
+    assert.doesNotMatch(prompt, /人工确认后的交接|用户已确认要写交接单/)
+  }
+})
+
 test('handoff markdown uses the seven-section framework', () => {
   const state = compact(baseState())
   state.report = parseReport(

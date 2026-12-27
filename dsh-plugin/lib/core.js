@@ -1663,7 +1663,7 @@ export function buildHandoffInstruction(state, { draftPath = '', marker = '' } =
   lines.push('仅创建这一个新文件。宿主会核对结构、固定约束和结束标记，另由当前模型核对本轮原话与新稿，限一次补回直接禁令、清理独立闲聊或明确改稿残句。写完后回复文件路径和三句话以内的摘要，说明核验回执。无回执或自知仍有错误时标为待核验，不再自行写入。不要把整篇文档粘贴回对话。')
   if (effective !== null) {
     lines.push('')
-    lines.push(`（哨兵判定：${effective.level.toUpperCase()}；本次为人工确认后的交接。）`)
+    lines.push(`当前上下文风险等级为 ${effective.level.toUpperCase()}。该等级只反映上下文状态。`)
   }
   return lines.join('\n')
 }
