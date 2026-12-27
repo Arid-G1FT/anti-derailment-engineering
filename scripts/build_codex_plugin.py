@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "codex-plugin"
@@ -46,12 +47,10 @@ def matches_cache(home, relative, expected):
 def check_installed(home):
     version = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
     base = Path("plugins/cache/context-sentinel-local/ctx-guard") / version
-    if not (home / base).is_dir():
-        print(f"未找到 Codex 插件 {version} 的缓存。请核对当前 Codex 目录、本地市场来源和安装版本。")
-        return 1
     for rel, expected in package_files():
         if not matches_cache(home, base / rel, expected):
-            print(f"{version} 的 {rel} 缺失、内容不同或无法安全读取。请核对本地市场来源与缓存，检查本地改动后再更新。")
+            print(f"未找到可核验的 Codex 插件 {version} 缓存。{rel} 缺失、内容不同或无法安全读取。"
+                  "请核对当前 Codex 目录、本地市场来源和版本，检查本地改动后再更新。")
             return 1
     print(f"Codex {version} 缓存中随包分发的文件与当前源码一致。未验证启用、信任或运行状态。请审阅 Hook 后新建会话，用 guard status 核对本次响应。")
     return 0
@@ -88,5 +87,11 @@ if __name__ == "__main__":
     mode.add_argument("--check-installed", action="store_true", help="compare local Codex cache to this checkout without installing")
     args = parser.parse_args()
     if args.check_installed:
-        raise SystemExit(check_installed(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")))
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
+        try:
+            raise SystemExit(check_installed(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")))
+        except (OSError, ValueError, KeyError):
+            print("无法读取当前构建所需的源码或插件清单。请在完整仓库中检查。")
+            raise SystemExit(1)
     build(args.output or ROOT / "dist/codex-marketplace")

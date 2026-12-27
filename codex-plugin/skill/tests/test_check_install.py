@@ -2,11 +2,14 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import runtime_status
@@ -67,3 +70,24 @@ class CheckInstallTests(unittest.TestCase):
     def test_check_mode_cannot_overwrite_a_market(self):
         self.run_cli("--check-installed", "--output", self.market, expected=2)
         self.assertFalse(self.home.exists())
+
+    def test_cache_lookup_does_not_follow_links_or_expose_inaccessible_paths(self):
+        check = runpy.run_path(str(SCRIPT))["check_installed"]
+        with patch.object(Path, "is_dir", side_effect=PermissionError("private-home")), \
+                patch.object(Path, "lstat", side_effect=PermissionError("private-home")), \
+                patch("builtins.print") as output:
+            self.assertEqual(check(self.home), 1)
+            self.assertNotIn("private-home", str(output.call_args))
+
+    def test_redirected_output_is_utf8_without_requiring_chinese_system_encoding(self):
+        self.env.update(PYTHONUTF8="0", PYTHONIOENCODING="cp1252")
+        self.assertIn("未找到", self.check(1))
+
+    def test_linked_cache_stops_at_first_link(self):
+        matches = runpy.run_path(str(SCRIPT))["matches_cache"]
+        for mode, attributes in [(stat.S_IFLNK, 0), (stat.S_IFDIR, stat.FILE_ATTRIBUTE_REPARSE_POINT)]:
+            with self.subTest(mode=mode), patch.object(Path, "lstat") as metadata:
+                metadata.return_value.st_mode = mode
+                metadata.return_value.st_file_attributes = attributes
+                self.assertFalse(matches(self.home, Path("plugins/cache/test"), b""))
+                metadata.assert_called_once()
