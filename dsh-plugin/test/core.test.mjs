@@ -108,6 +108,184 @@ test('handoff: the newest queued request supersedes old deliveries and receipts'
   assert.doesNotMatch(buildStatusText(state), /unsafe-dir|HANDOFF-text/)
 })
 
+function writerEvents() {
+  let state = initialGuardState({ id: 'S', cwd })
+  const send = (seq, type, data) => {
+    state = applyGuardEvent(state, event(type, data, seq))
+    return state
+  }
+  const queue = (seq, id) => {
+    const source = { kind: PROBE_SOURCE, form: 'notice', guardDraft: 'S', guardDraftSeq: seq,
+      guardDraftPath: '.dsh-handoff/HANDOFF-2026-12-27T06-00-00-000Z-' + id + '.md' }
+    const row = { id, role: 'user', source }
+    send(seq, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [row] })
+    return row
+  }
+  return { send, queue }
+}
+
+test('handoff terminal: a delivered request stops waiting without implying a missing or usable file', () => {
+  for (const [kind, cause] of [
+    ['max-tokens', '输出上限'], ['aborted', '中断'], ['error', '错误'],
+    ['completed', '已结束'], ['private-unknown', '已结束'],
+  ]) {
+    const { send, queue } = writerEvents()
+    const draft = queue(34, 'aabbccdd')
+    send(36, 'turn/start', { turn: 3 })
+    const active = send(40, 'user/message', draft)
+    assert.match(buildStatusText(active), /请等本轮结束/)
+    const done = send(43, 'turn/end', { turn: 3, reason: { kind, error: { message: 'private-error' } } })
+    const view = buildView(done).handoff
+    assert.equal(view.status, 'unconfirmed')
+    assert.ok(buildStatusText(done).includes('aabbccdd.md'))
+    assert.match(view.label, /\/guard status/)
+    for (const text of [view.label, buildStatusText(done)]) {
+      assert.ok(text.includes(cause), kind)
+      assert.match(text, /尚无核验回执.*本次.*文件名.*保留.*确认.*没有.*\/guard handoff.*计费/)
+      assert.doesNotMatch(text, /请等|仍在|private-|写入失败|已保存|核验通过/)
+    }
+    assert.equal(JSON.stringify(done).includes('private-'), false)
+    assert.equal(buildView(send(44, 'turn/end', { turn: 3, reason: { kind: 'error' } })).handoff.label, view.label)
+  }
+})
+
+test('handoff terminal: queued and superseded requests cannot borrow an unrelated turn', () => {
+  const { send, queue } = writerEvents()
+  send(0, 'turn/start', { turn: 1 })
+  const old = queue(1, '11111111')
+  const waiting = send(2, 'turn/end', { turn: 1, reason: { kind: 'aborted' } })
+  assert.equal(waiting.handoff.status, 'requested')
+  assert.match(buildStatusText(waiting), /排队/)
+  send(3, 'turn/start', { turn: 2 })
+  send(4, 'user/message', old)
+  const fresh = queue(5, '22222222')
+  assert.equal(send(6, 'turn/end', { turn: 2 }).handoff.status, 'requested')
+  send(7, 'turn/start', { turn: 3 })
+  send(8, 'user/message', old)
+  send(9, 'user/message', { ...fresh, source: { ...fresh.source, guardDraftSeq: 1 } })
+  send(10, 'user/message', { ...fresh, source: { ...fresh.source, guardDraftPath: old.source.guardDraftPath } })
+  assert.equal(send(11, 'turn/end', { turn: 3 }).handoff.status, 'requested')
+  send(12, 'turn/start', { turn: 4 })
+  send(13, 'user/message', fresh)
+  assert.equal(send(14, 'turn/end', { turn: 3 }).handoff.status, 'requested')
+  assert.equal(send(15, 'turn/end', { turn: 4 }).handoff.status, 'unconfirmed')
+})
+
+test('handoff terminal: a matching write and verification take precedence, including late receipts', () => {
+  for (const late of [false, true]) {
+    const { send, queue } = writerEvents()
+    const draft = queue(1, 'aabbccdd')
+    send(2, 'turn/start', { turn: 1 })
+    send(3, 'user/message', draft)
+    send(4, 'tool/call', { name: 'write', callId: 'C', arguments: JSON.stringify({
+      file_path: draft.source.guardDraftPath, content: 'example',
+    }) })
+    send(5, 'tool/result', { message: { callId: 'C' } })
+    const finish = seq => send(seq, 'turn/end', { turn: 1, reason: { kind: 'max-tokens' } })
+    const receipt = seq => send(seq, 'agent/inbox/spliced', { target: 'next-step', inserted: [
+      { role: 'user', source: { kind: PROBE_SOURCE, form: 'notice',
+        guardHandoff: { session: 'S', id: draft.id, callId: 'C', status: 'verified' } } },
+    ] })
+    if (late) assert.equal(finish(6).handoff.status, 'unconfirmed')
+    else receipt(6)
+    const result = late ? receipt(7) : finish(7)
+    assert.equal(result.handoff.status, 'verified')
+    assert.doesNotMatch(buildView(result).handoff.label, /输出上限|重新请求/)
+  }
+})
+
+test('handoff terminal: legacy delivery uses a known turn and never blocks a simultaneous probe', () => {
+  const source = { kind: PROBE_SOURCE, form: 'notice', guardDraft: 'S', guardDraftPath: 'draft.md' }
+  const message = { id: 'legacy', role: 'user', source }
+  const { send } = writerEvents()
+  send(1, 'user/message', message)
+  assert.equal(send(2, 'turn/end', { turn: 1 }).handoff.status, 'requested')
+  send(3, 'turn/start', { turn: 2 })
+  const admitted = send(4, 'user/message', { ...message, id: 'active' })
+  const queued = { ...admitted, probe: { ...admitted.probe, status: 'queued', requestedBy: 'manual' } }
+  const result = applyGuardEvent(queued, event('turn/end', { turn: 2, reason: { kind: 'error' } }, 5))
+  assert.equal(result.handoff.status, 'unconfirmed')
+  assert.equal(result.probe.status, 'answered')
+  const reopened = stateSchema.parse(JSON.parse(JSON.stringify(result)))
+  assert.equal(buildStatusText(reopened), buildStatusText(result))
+  assert.match(buildStatusText(reopened), /交接写作遇到错误/)
+})
+
+test('handoff terminal: cancel follows the specific queue position across replay', () => {
+  const { send, queue } = writerEvents()
+  const draft = queue(0, 'ab12cd34')
+  const splice = (seq, start, removedCount, inserted = [], target = 'next-turn') =>
+    send(seq, 'agent/inbox/spliced', { target, start, removedCount, inserted, outcome: removedCount ? 'canceled' : undefined })
+  // Two unrelated messages are inserted ahead of this draft.
+  splice(1, 0, 0, [{ id: 'first' }, { id: 'second' }])
+  splice(2, 2, 1, [], 'next-step')
+  splice(3, 0, 1)
+  const queued = splice(4, 2, 1)
+  assert.equal(queued.handoff.status, 'requested')
+  const cancelled = splice(5, 0, 2)
+  const reopened = stateSchema.parse(JSON.parse(JSON.stringify(cancelled)))
+  const view = buildView(reopened).handoff
+  assert.equal(view.id, draft.id)
+  assert.equal(view.status, 'cancelled')
+  for (const text of [view.label, buildStatusText(reopened)]) {
+    assert.match(text, /已取消/)
+    assert.doesNotMatch(text, /排队|请等|ab12cd34|重新请求/)
+  }
+  send(6, 'turn/start', { turn: 1 })
+  send(7, 'user/message', draft)
+  assert.equal(send(8, 'turn/end', { turn: 1 }).handoff.status, 'cancelled')
+})
+
+test('handoff terminal: a dequeue is not a cancellation and a later cancel cannot cancel claimed input', () => {
+  const { send, queue } = writerEvents()
+  const draft = queue(1, 'ab12cd34')
+  send(2, 'turn/start', { turn: 1 })
+  send(3, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
+  send(4, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [{ id: 'other' }] })
+  send(5, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, outcome: 'canceled', inserted: [] })
+  send(6, 'user/message', draft)
+  assert.equal(send(7, 'turn/end', { turn: 1 }).handoff.status, 'unconfirmed')
+})
+
+test('handoff terminal: reproject old caches and ignore duplicate legacy delivery after ending', () => {
+  const { send } = writerEvents()
+  const draft = { role: 'user', id: 'old', source: { kind: PROBE_SOURCE, guardDraft: 'S', guardDraftPath: 'draft.md' } }
+  send(1, 'turn/start', { turn: 1 })
+  send(2, 'user/message', draft)
+  send(3, 'turn/end', { turn: 1, reason: { kind: 'aborted' } })
+  const duplicate = send(4, 'user/message', draft)
+  assert.equal(duplicate.handoff.status, 'unconfirmed')
+  assert.equal(duplicate.handoff.detail, 'aborted')
+  assert.throws(() => stateSchema.parse({ ...duplicate, v: 15 }), /unsupported/)
+})
+
+test('handoff terminal: claimed input may end before a message reaches the model', () => {
+  for (const kind of ['blocked', 'aborted', 'error']) {
+    const { send, queue } = writerEvents()
+    queue(1, 'ab12cd34')
+    send(2, 'turn/start', { turn: 1 })
+    send(3, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
+    const result = send(4, 'turn/end', { turn: 1, reason: { kind } })
+    assert.equal(result.handoff.status, 'unconfirmed')
+    for (const text of [buildView(result).handoff.label, buildStatusText(result)]) {
+      assert.match(text, /本轮已结束.*无法确认.*送达.*保留/)
+      assert.doesNotMatch(text, /请等|正在排队|写作遇到错误|写作已中断/)
+    }
+  }
+})
+
+test('handoff terminal: changing a pin cannot hide a queued cancellation', () => {
+  const { send, queue } = writerEvents()
+  queue(1, 'ab12cd34')
+  send(2, 'command/run', { name: 'guard', args: 'pin 保留原件', source: { kind: 'user' }, commandId: 'q' })
+  assert.equal(send(3, 'command/done', { commandId: 'q', kind: 'success' }).handoff.status, 'pending')
+  const result = send(4, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1,
+    outcome: 'canceled', inserted: [] })
+  assert.equal(result.handoff.status, 'cancelled')
+  assert.match(buildView(result).handoff.label, /已取消/)
+  assert.doesNotMatch(buildStatusText(result), /ab12cd34/)
+})
+
 function event(type, data, seq, time = seq * 1000) {
   return { type, data, seq, time }
 }
@@ -805,7 +983,7 @@ test('view is stable for unchanged state', () => {
   const second = buildView(state)
   assert.notEqual(first, second) // buildView returns a fresh object; the plugin caches it by state
   assert.equal(first.headline, second.headline)
-  assert.equal(first.v, 15)
+  assert.equal(first.v, 16)
   assert.throws(() => stateSchema.parse({ ...state, v: 7 }), /unsupported/)
 })
 
