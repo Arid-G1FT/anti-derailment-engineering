@@ -1663,10 +1663,10 @@ const openingPrefix = [...draftIntro, ...handoffInstructions, '', '目标：'].j
 // Recognize a whole local draft or its standalone opening, never a bare goal.
 // This marker can only exclude material from capture. It proves no provenance.
 export function isDraftReference(text) {
-  const value = text.replace(/\r\n/g, '\n')
+  const value = text.trim().replace(/\r\n/g, '\n')
   const start = value.indexOf(openingPrefix)
   if (start < 0) return false
-  if (start > 0 && !(value.startsWith('# 上下文交接单\n\n- 会话：') &&
+  if (start > 0 && !(value.startsWith('# 上下文交接单\n\n- 会话：') && value.includes('\n- 本地当前任务卡草稿：') &&
       value.slice(0, start).endsWith('\n## 新对话开场白\n\n' + draftGuide + '\n\n---\n') &&
       value.endsWith('\n---'))) return false
   const rest = value.slice(start + openingPrefix.length).replace(/\n---$/u, '')

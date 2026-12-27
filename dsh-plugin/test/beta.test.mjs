@@ -1324,6 +1324,7 @@ test('manual draft recognition is limited to the template and standalone opener'
   assert.match(opener, /下一步：\n1\. .*比较纸张样本/u)
   for (const paste of [file, opener]) {
     assert.equal(isDraftReference(paste), true)
+    assert.equal(isDraftReference(paste+'\n'), true)
     assert.equal(isDraftReference(paste+'\n目标：绘制车站地图'), false)
     assert.equal(isDraftReference('目标：绘制车站地图\n'+paste), false)
     assert.equal(isDraftReference(paste.replace('\n不可动约束：', '\n目标：绘制车站地图\n\n不可动约束：')), false)
