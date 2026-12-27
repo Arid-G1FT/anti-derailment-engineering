@@ -328,8 +328,15 @@ export function apply(ctx, config) {
     if (committed === undefined || committed.seq < (session.inheritedEventCount ?? 0)) return
     const hint = draftHints.get(session)
     const latest = committed.seq === session.seq - 1 && committed.seq !== hint?.seq
-    if (latest) draftHints.delete(session)
-    if (committed.data?.source?.kind === 'user' && committed.data.source.principal !== undefined) {
+    const source = committed.data?.source
+    if (latest && hint) {
+      // DSH commits its startup messages after the first owner message.
+      const startup = committed.seq === event.seq && committed.type === 'user/message' &&
+        committed.data?.role === 'user' && source?.principal === undefined &&
+        (source?.kind === 'runtime-context' || source?.kind === 'skill-catalog')
+      if (!startup || hint.note || hint.project !== projectScope(session)) draftHints.delete(session)
+    }
+    if (source?.kind === 'user' && source.principal !== undefined) {
       guestTurns.add(session)
       compactTasks.delete(session)
       pendingAudits.delete(session)
