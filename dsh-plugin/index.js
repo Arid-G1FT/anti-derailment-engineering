@@ -1425,7 +1425,10 @@ export function apply(ctx, config) {
         // Default: the model writes the document. It is the only participant
         // that knows why plans were rejected and what was tried and failed, so
         // asking it beats emitting a sparse file from deterministic state.
-        if (command.text !== 'draft') {
+        if (command.text !== '' && command.text !== 'draft') {
+          return failure('未执行。用 `/guard handoff draft` 生成本地草稿，或用 `/guard handoff` 请求模型写交接单，可能计费。')
+        }
+        if (command.text === '') {
           const requested = requestHandoff(session, agent)
           if (!requested) {
             return failure('未能确认模型收到本次交接单请求。先检查原会话，避免重复生成。需要手动整理时，可由所有者输入 /guard handoff draft 生成本地草稿。')
@@ -1497,7 +1500,8 @@ export function apply(ctx, config) {
           await writeFile(file, markdown, 'utf8')
           return {
             kind: 'success',
-            text: `交接单已写入：\n${file}\n\n---\n${markdown}`,
+            text: (extra.objective ? '' : '草稿未识别当前目标，先别交接。请对照原话补齐副本。\n') +
+              `交接单已写入：\n${file}\n\n---\n${markdown}`,
           }
         } catch (error) {
           return {

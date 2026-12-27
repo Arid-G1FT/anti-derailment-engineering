@@ -1565,6 +1565,35 @@ test('manual draft recognition separates numeric host usage from private fields'
   ]) assert.equal(captureTaskBoundary(input, true).kind, 'unknown')
 })
 
+test('handoff mode: unknown arguments cannot wake the model, write a draft or replace a queued request', async t => {
+  const cwd = await project(t)
+  const h = harness(cwd, { autoProbe: false })
+  t.after(h.close)
+  await h.user('目标：整理入馆须知')
+  const entries = await readdir(cwd)
+  const reject = async raw => {
+    const result = await h.execute(raw)
+    assert.equal(result.kind, 'error', raw)
+    assert.match(result.text, /\/guard handoff draft.*本地.*\/guard handoff.*可能计费/u)
+    assert.doesNotMatch(result.text, /入馆须知|private-note/u)
+    assert.deepEqual(await readdir(cwd), entries)
+  }
+  for (const tail of ['drfat', 'DRAFT', 'draft。', 'draft private-note', 'draft\nprivate-note']) {
+    await reject('handoff ' + tail)
+  }
+  assert.equal(h.followups.length, 0)
+  assert.equal((await h.execute('handoff  ')).kind, 'success')
+  assert.equal(h.followups.length, 1)
+  const original = h.followups[0]
+  await reject('handoff --draft')
+  assert.deepEqual(h.followups, [original])
+  const local = await h.execute('handoff   draft  ')
+  assert.equal(local.kind, 'success')
+  assert.match(local.text, /整理入馆须知/u)
+  assert.doesNotMatch(local.text, /未识别当前目标/u)
+  assert.deepEqual(h.followups, [original])
+})
+
 test('unknown or guest scope does not export previous-task draft text', async (t) => {
   const h = harness(await project(t), {autoProbe:false})
   t.after(h.close)
@@ -1574,6 +1603,10 @@ test('unknown or guest scope does not export previous-task draft text', async (t
   const result = await h.execute('handoff draft')
   assert.equal(result.kind,'success')
   assert.match(result.text,/待确认/)
+  assert.match(result.text.split('\n')[0], /未识别当前目标.*先别交接/u)
+  const draft = result.text.split('\n---\n').slice(1).join('\n---\n')
+  assert.match(draft, /原会话.*\/guard find.*\/guard read.*补齐/u)
+  assert.equal(isDraftReference(draft), true)
   assert.ok(!result.text.includes('旧任务内容不可公开'))
   assert.ok(!result.text.includes('不要编辑旧文件'))
   await h.user('目标：访客内容', {kind:'user',principal:{kind:'guest'}})
