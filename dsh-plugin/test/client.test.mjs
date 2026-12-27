@@ -50,7 +50,8 @@ async function loadClient(t) {
     visit(tree)
     const button = (name) => elements.find(([tag, , label]) => tag === 'button' && label === name)?.[1]
     const has = (className) => elements.some(([, attrs]) => attrs?.className === className)
-    return { button, has, done: elements.find(([, attrs]) => attrs?.className === 'dcg_offer_done')?.[2] }
+    const textOf = (name) => elements.find(([, attrs]) => attrs?.className === name)?.[2]
+    return { button, has, done: textOf('dcg_offer_done'), offer: textOf('dcg_offer_meta') }
   }
   return { exports, render, remount: () => { hooks.length = 0 } }
 }
@@ -105,7 +106,9 @@ const ack = (decision) => ({ ok: true, json: async () => ({ ok: true, decision }
 test('only show verification for the requested handoff', async (t) => {
   const { render } = await loadClient(t)
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ ok: true, decision: 'yes', requestId: 'R' }) }))
-  await render('A', red).button('写交接单').onClick()
+  const prompt = render('A', red)
+  assert.match(prompt.offer, /云端.*计费.*较早.*可能.*范围/u)
+  await prompt.button('写交接单').onClick()
   const status = (id, status, detail = 'tail') =>
     render('A', red, null, 0, { id, status, label: handoffLabel({ status, detail }) }).done
   assert.match(status('R', 'repaired', 'pins'), /补回固定禁令/)

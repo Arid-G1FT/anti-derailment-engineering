@@ -1270,6 +1270,8 @@ test('handoff semantic: use only current owner task and new draft, repair once a
   assert.equal(r.status, 'repaired')
   assert.equal(r.edits.length, 1)
   assert.ok(!r.content.includes(tangent))
+  assert.match(r.label, /只对照了写单前最近 2 条用户消息.*更早.*核对/u)
+  assert.match(r.delivered.content[0].text, /最近 2 条用户消息/u)
   assert.ok(r.content.includes('- ' + unpinned))
   assert.equal(llm.calls.length, 2)
   for (const call of llm.calls) {
@@ -1318,6 +1320,27 @@ test('handoff semantic: unsafe claims, ambiguous scope, credentials and invalid 
     assert.equal(r.edits.length, 0)
     assert.equal(r.content, body)
     if (msg.includes('密码')) assert.equal(llm.calls.length, 0)
+  }
+})
+
+test('handoff coverage: earlier material stays out and the receipt says what was compared', async t => {
+  const next = '请按刚才的资料在对话里写一条通知。'
+  for (const room of ['甲', '乙']) {
+    const llm = reviewer(okReview)
+    const r = await handoffCheck(t, handoffBody, { llm, users: ['会场是' + room + '厅。', next] })
+    assert.equal(r.status, 'verified')
+    assert.equal(llm.calls.length, 1)
+    assert.deepEqual(JSON.parse(llm.calls[0].messages[0].content[0].text).users, { u1: next })
+    for (const text of [r.statusText, r.label, r.delivered.content[0].text]) {
+      assert.match(text, /只对照了写单前最近 1 条用户消息/u)
+      assert.doesNotMatch(text, /[甲乙]厅|本轮原话未发现/u)
+    }
+    assert.match(r.requestText, /选入的用户消息.*另行计费.*较早.*范围/u)
+    assert.match(r.label, /更早.*核对/u)
+    const changed = { ...r.receipt.source.guardHandoff, reviewedMessages: 8 }
+    const [admitted] = await r.admit([{ ...r.receipt, source: { ...r.receipt.source, guardHandoff: changed } }])
+    assert.equal(admitted.source.guardHandoff.reviewedMessages, 1)
+    assert.doesNotMatch(admitted.content[0].text, /8 条/u)
   }
 })
 

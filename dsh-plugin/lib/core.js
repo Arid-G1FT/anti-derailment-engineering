@@ -429,6 +429,7 @@ export function applyGuardEvent(state, event) {
           ['pending', 'verified', 'repaired'].includes(check.status)) {
         const detail = Object.hasOwn(handoffDetails, check.detail) ? check.detail : null
         const handoff = { ...state.handoff, status: check.status, detail }
+        if (semanticSuccess(handoff) && validReviewCount(check.reviewedMessages)) handoff.reviewedMessages = check.reviewedMessages
         if (['recheck', 'orderOnly', 'conflict', 'workspace'].includes(detail) && check.status === 'pending') handoff.review = reviewIssue(check.review)
         return touch(state, { handoff }, time)
       }
@@ -1544,6 +1545,7 @@ export function buildVerdictNotice(report, assessment) {
   return { level, label, summary: headline.length > 0 ? headline : `交接哨兵 ${label}`, text: lines.join('\n') }
 }
 
+export const MAX_REVIEW_MESSAGES = 24
 export const HANDOFF_SCOPE_NOTICE = '有固定约束未自动纳入，请对照原会话仍生效的约束与完整正文'
 
 const handoffDetails = {
@@ -1596,15 +1598,27 @@ function reviewLabel({ reason, source, line }) {
   return handoffDetails[reason]
 }
 
-export function handoffLabel({ status, detail, review }) {
+function semanticSuccess({ status, detail }) {
+  return (status === 'verified' && detail === 'reviewed') ||
+    (status === 'repaired' && ['aside', 'restored', 'combined', 'local', 'verbatim', 'pairedAside'].includes(detail))
+}
+
+function validReviewCount(value) {
+  return Number.isSafeInteger(value) && value > 0 && value <= MAX_REVIEW_MESSAGES
+}
+
+export function handoffLabel(handoff) {
+  const { status, detail, review, reviewedMessages } = handoff
   const scope = '本回执仅核对文稿，不授予执行权限。'
-  if (status === 'verified') return detail === 'reviewed'
-    ? '交接单已读回，模型对照本轮原话未发现明确偏差。' + scope
-    : '交接单已读回，仅核验结构与固定约束，缺少本轮原话，未审语义。' + scope
+  if (semanticSuccess(handoff)) {
+    const action = status === 'verified' ? '交接单已读回。' : '交接单已自动' + handoffDetails[detail] + '并读回。'
+    const coverage = validReviewCount(reviewedMessages)
+      ? '模型只对照了写单前最近 ' + reviewedMessages + ' 条用户消息，'
+      : '本次未记录送审的消息条数，'
+    return action + coverage + '审核未发现明确偏差。' + scope
+  }
+  if (status === 'verified') return '交接单已读回，仅核验结构与固定约束，缺少本轮原话，未审语义。' + scope
   if (status === 'repaired') {
-    if (['aside', 'restored', 'combined', 'local', 'verbatim', 'pairedAside'].includes(detail)) {
-      return '交接单已自动' + handoffDetails[detail] + '，读回后模型复核未发现进一步问题。' + scope
-    }
     const action = ['pins', 'tail', 'both'].includes(detail) ? handoffDetails[detail] : '修复'
     return '交接单已自动' + action + '，重新读回核验通过。缺少本轮原话，未审语义。' + scope
   }
@@ -1635,6 +1649,7 @@ export function handoffLabel({ status, detail, review }) {
 function handoffDisplay(handoff, inDock = false) {
   if (handoff.status === 'cancelled') return '交接请求已取消。请勿把旧文件当作本次成稿。'
   const label = handoffLabel(handoff)
+  if (semanticSuccess(handoff)) return label + '涉及更早的材料或更正，请回原会话核对。'
   if (handoff.status === 'requested' || handoff.status === 'unconfirmed') {
     const lookup = inDock ? '用 /guard status 查看本次目标文件名' : '按本次请求的文件名查找文稿'
     const retry = '确认没有生成文件后，可在原会话输入 /guard handoff 重新请求，可能计费。'

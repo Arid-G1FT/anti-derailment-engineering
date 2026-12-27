@@ -37,6 +37,18 @@ function baseState() {
   return initialGuardState({ cwd })
 }
 
+test('handoff coverage: an older receipt or invalid count never implies full coverage', () => {
+  for (const reviewedMessages of [undefined, -1, 0, 25, 1.5, '2', 'PRIVATE']) {
+    const r = { status: 'verified', detail: 'reviewed', reviewedMessages }
+    assert.match(handoffLabel(r), /未记录.*消息条数/u)
+    assert.doesNotMatch(handoffLabel(r), /PRIVATE|最近.*条用户消息|本轮原话未发现/u)
+  }
+  assert.match(handoffLabel({ status: 'verified', detail: 'reviewed', reviewedMessages: 24 }), /最近 24 条用户消息/u)
+  for (const r of [{ status: 'pending', detail: 'limit' }, { status: 'verified' }, { status: 'repaired', detail: 'pins' }]) {
+    assert.doesNotMatch(handoffLabel({ ...r, reviewedMessages: 4 }), /最近 4 条用户消息/u)
+  }
+})
+
 test('handoff recovery is conditional and visible only to the user', () => {
   const display = (status, detail) => {
     const handoff = { id: 'A', status, detail, path: native('.dsh-handoff/HANDOFF-2026-12-27T06-00-00-000Z-aabbccdd.md') }

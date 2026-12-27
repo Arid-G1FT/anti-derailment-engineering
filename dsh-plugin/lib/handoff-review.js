@@ -1,5 +1,5 @@
 import { containsCredential, privateOrAuthority, taskBoundary, userText } from './session-card.js'
-import { resumesTask } from './core.js'
+import { MAX_REVIEW_MESSAGES, resumesTask } from './core.js'
 import { projectScope } from './project-scope.js'
 
 // Live owner messages only. Remember positions, never search an old transcript
@@ -25,13 +25,13 @@ export function reviewScope(safeBan) {
     // Never cut a quotation, revocation or condition off a multi-line
     // message. Neither sending the prefix nor assuming it is irrelevant is safe.
     const mixed = boundary.kind === 'start' && !/^(?:本轮)?目标\s*[:：]/u.test(text)
-    if (rows.length <= 24) rows.push(mixed || boundary.line > 0 ? null : event.seq)
+    if (rows.length <= MAX_REVIEW_MESSAGES) rows.push(mixed || boundary.line > 0 ? null : event.seq)
     scopes.set(session, { project, rows })
   }
   function capture(session, project) {
     const scope = scopes.get(session)
     if (!scope) return null
-    if (scope.project !== project || scope.rows.length > 24) return []
+    if (scope.project !== project || scope.rows.length > MAX_REVIEW_MESSAGES) return []
     const users = []
     for (const seq of scope.rows) {
       if (seq === null) return []

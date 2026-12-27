@@ -337,7 +337,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dcg_offer_meta' },
                 offerError.length > 0
                   ? '发送失败：' + offerError
-                  : '确认后由当前模型审核本轮用户原话和新稿，可能经云端。明确问题最多修订一次。'),
+                  : '写单和审核可能经云端并计费。较早的消息可能不在审核范围内。明确问题最多修订一次。'),
             ),
             h('div', { className: 'dcg_offer_actions' },
               h('button', {
