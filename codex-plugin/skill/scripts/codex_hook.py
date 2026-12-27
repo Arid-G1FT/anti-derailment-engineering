@@ -105,13 +105,17 @@ def record_request(state, text, turn_id, switch):
     if switch and len(switch[1]) <= 160:
         sessions.add_pin(state, switch[1], "UserPromptSubmit", kind="objective")
     requests = state.setdefault("taskRequests", [])
-    requests.append({"text": text.splitlines()[0], "turn": turn_id, "at": time.time()})
+    lines = text.splitlines()
+    excerpt = {"text": lines[0], "turn": turn_id, "at": time.time()}
+    if any(line.strip() for line in lines[1:]):
+        excerpt["omittedLines"] = True
+    requests.append(excerpt)
     del requests[:-16]
     # A user-provided label is authoritative. Never infer progress or decisions from a tool call.
     labels = {"目标": "objective", "任务目标": "objective", "进度": "progress", "当前进度": "progress",
               "决策": "decision", "决定": "decision", "objective": "objective", "goal": "objective",
               "progress": "progress", "decision": "decision"}
-    for line in text.splitlines()[:16]:
+    for line in lines[:16]:
         match = re.fullmatch(r"\s*([\w ]+?)\s*[:：]\s*(.{1,160})", line)
         if not match or not (kind := labels.get(match[1].casefold())) or not match[2].strip():
             break  # Do not interpret a pasted note below the user's own request.

@@ -302,7 +302,8 @@ def show(state, command, request_filter=None):
     if action in ("find", "read") or export:
         # Existing, bounded task-local request excerpts are data, not new facts.
         # Keep them out of entries(), packs, permissions and behavioral checks.
-        sources = [dict(kind="请求首行（不保证完整消息）", text=r["text"], source=r["turn"])
+        sources = [dict(kind="请求首行（已省略后文，请核对原消息）" if r.get("omittedLines") is True
+                        else "请求首行（不保证完整消息）", text=r["text"], source=r["turn"])
                    for r in reversed(state.get("taskRequests", []))
                    if request_filter and isinstance(r, dict)
                    and isinstance(r.get("turn"), str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", r["turn"])
