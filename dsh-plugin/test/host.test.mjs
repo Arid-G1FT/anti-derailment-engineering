@@ -1427,6 +1427,23 @@ test('handoff semantic: inline restriction requires a current label and literal 
   }
 })
 
+test('handoff semantic: the review checks historical attribution without turning progress into an instruction', async t => {
+  const message = '请撤回旧说法中的“已发车”。现在只在这里写一行候车提示。'
+  const invented = '用户先前要求印一张时刻表，现改为一句候车提示。'
+  const body = handoffBody.replace('记录 4', invented)
+  const llm = reviewer({ ...okReview, fidelity: 'changed' })
+  const r = await handoffCheck(t, body, { llm, users: [message] })
+  assert.equal(r.status, 'pending')
+  assert.equal(r.content, body)
+  assert.equal(r.edits.length, 0)
+  const [call] = llm.calls
+  const input = JSON.parse(call.messages[0].content[0].text)
+  assert.equal(input.users.u1, message)
+  assert.ok(Object.values(input.draft).includes(invented))
+  assert.match(call.system, /撤回.*旧说法.*旧任务.*changed/u)
+  assert.match(call.system, /一般工作进度不在本次审核范围/u)
+})
+
 test('handoff semantic: distinguish model stop reasons and never echo remote failure messages', async t => {
   for (const [kind, detail] of [['max-tokens', 'limit'], ['aborted', 'interrupted'], ['error', 'provider']]) {
     const llm = { async *stream() { yield { type: 'finish', reason: { kind, failure: { message: 'PRIVATE' } } } } }

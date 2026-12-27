@@ -44,6 +44,11 @@ test('handoff recovery is conditional and visible only to the user', () => {
     assert.doesNotMatch(handoffLabel(handoff), /\/guard handoff|重新生成/)
     return [buildStatusText(state), buildView(state).handoff.label]
   }
+  for (const text of display('pending', 'limit')) {
+    assert.match(text, /审核答复达到输出上限.*保留原稿.*原话.*撤回.*授权.*下一步/u)
+    assert.doesNotMatch(text, /请等|重新请求|写作已达到|审核通过/u)
+  }
+  assert.doesNotMatch(handoffLabel({ status: 'pending', detail: 'limit' }), /保留原稿/)
   const waiting = display('requested')
   assert.doesNotMatch(waiting[0], /\/guard status/)
   assert.match(waiting[1], /\/guard status/)
@@ -1221,6 +1226,14 @@ test('handoff instruction demands the full session content', () => {
   assert.match(prompt, /do not touch the public API/)
   assert.match(prompt, /\.dsh-handoff\/HANDOFF-x\.md/)
   assert.ok(!prompt.includes('要我写交接单'), 'the popup asks; the instruction does not')
+})
+
+test('handoff instruction keeps history and evidence proportional to the actual request', () => {
+  const prompt = buildHandoffInstruction(baseState())
+  assert.match(prompt, /短任务.*十节.*无.*不得.*补写/u)
+  assert.match(prompt, /撤回.*旧说法.*倒推.*旧任务/u)
+  assert.match(prompt, /纯对话.*原话.*回复.*不.*查文件/u)
+  assert.doesNotMatch(prompt, /状态必须对应真实文件|结论必须能被文件或命令复核/u)
 })
 
 test('handoff instruction keeps only the supported next steps and prior evidence', () => {

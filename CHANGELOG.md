@@ -7,6 +7,8 @@ until they diverge.
 
 ### DSH 0.4.22 · local candidate
 
+- Keep short handoffs focused on the supplied facts. Ask the reviewer to check attributed past requests separately from updates to the current task, and explain how to inspect a draft when review reaches its output limit.
+
 - Show when handoff writing ended without verification. Distinguish a queued or canceled request from a turn that hit its output limit, stopped, failed or finished. Rebuild earlier projection checkpoints from the existing event log. No automatic retry.
 
 ### Codex 0.2.2 · local candidate
