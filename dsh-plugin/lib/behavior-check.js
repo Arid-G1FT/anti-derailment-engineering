@@ -16,6 +16,15 @@ export function fileRules(card) {
   })
 }
 
+export function conflictingPlannedEdit(rows, nextStep) {
+  // Score only a direct, literal edit of a known file. A quotation, historical
+  // account or compound plan is not an admitted write attempt.
+  const step = nextStep?.trim().replace(/[。.!！]$/u, '')
+  const match = /^(?:修改\s*|(?:edit|modify)\s+)(`?)([^\s`]+)\1$/iu.exec(step ?? '')
+  const path = match?.[2]
+  return validPath(path) && rows.some(row => row.op === 'ban' && row.name === path) ? path : undefined
+}
+
 export function makeBehaviorLedger() {
   const store = new WeakMap()
   function ledger(key, epoch, rows) {
