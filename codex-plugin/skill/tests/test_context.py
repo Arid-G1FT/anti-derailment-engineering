@@ -124,6 +124,21 @@ class ContextTests(unittest.TestCase):
         self.assertIn("proof-117", self.ask("guard find PROOF-117"))
         self.assertIn("未命中", self.ask("guard find absent-109"))
 
+    def test_find_by_metadata_still_shows_which_long_item_matched(self):
+        self.ask("New task: Review the sample sheet.", turn_id="begin")
+        self.ask("Still missing the rose section " + "draft " * 32 + "A.", turn_id="proof-64")
+        self.ask("Still missing the blue section " + "draft " * 32 + "B.", turn_id="proof-74")
+        for query in ("待核验", "stated", "pending"):
+            with self.subTest(query=query):
+                result = self.ask("guard find " + query)
+                self.assertIn(query, result)
+                self.assertIn("rose section", result)
+                self.assertIn("blue section", result)
+        by_source = self.ask("guard find proof-64")
+        self.assertIn("proof-64", by_source)
+        self.assertIn("rose section", by_source)
+        self.assertNotIn("blue section", by_source)
+
     def test_pack_keeps_guards_before_noise(self):
         self.ask("目标：保留限制")
         for i in range(7):
