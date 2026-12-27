@@ -2213,6 +2213,71 @@ test('/guard check reviews in the background and returns the full status', async
   for (const cleanup of harness.cleanups) cleanup()
 })
 
+test('manual checks only: restoring the bar preserves the chosen mode', async t => {
+  const h = createHarness(tmpdir())
+  apply(h.ctx, { manualChecksOnly: true })
+  t.after(() => h.cleanups.forEach(fn => fn()))
+  const shown = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'show' })
+  assert.match(shown.text, /恢复显示.*不改变自检设置/u)
+  assert.doesNotMatch(shown.text, /从未停止/u)
+})
+
+test('manual checks only: no automatic forks or queued questions on any trigger', async t => {
+  for (const backgroundProbe of [true, false]) {
+    for (const trigger of ['compaction', 'pressure', 'steps', 'drop']) {
+      const activations = []
+      let totalTokens = 200000
+      const services = { ...forkServices(activations), tokenMeter: { measure: () => ({ totalTokens }) } }
+      const h = createHarness(tmpdir(), { services })
+      apply(h.ctx, {
+        manualChecksOnly: true, backgroundProbe, autoProbe: true, pressureProbe: true,
+        stepProbeInterval: 1, probeDelayMs: 0, cooldownMs: 0,
+      })
+      t.after(() => h.cleanups.forEach(fn => fn()))
+      if (trigger === 'compaction') {
+        await h.feed(summary(10))
+        await h.feed(end(11))
+        await new Promise(resolve => setTimeout(resolve, 25))
+      } else if (trigger === 'steps') {
+        await h.feed({ type: 'step/end', seq: 1, data: { step: 1 } })
+      } else {
+        const contextWindow = trigger === 'pressure' ? 250000 : 1000000
+        await h.feed({ type: 'request/context', seq: 1, data: { contextWindow } })
+        await h.feed({ type: 'turn/end', seq: 2, data: { turn: 1 } })
+        totalTokens = 60000
+        await h.feed({ type: 'turn/end', seq: 3, data: { turn: 2 } })
+      }
+      const execute = rawInput => h.commands.get('guard').handler({ agent: h.agent, rawInput })
+      const status = await execute('status')
+      assert.deepEqual([activations.length, h.followups.length, h.injections.length], [0, 0, 0], trigger)
+      assert.match(status.text, /自检方式：仅手动.*可能计费/u)
+      assert.doesNotMatch(status.text, /后台自检一直在跑/u)
+      assert.equal((await execute('check')).kind, 'success')
+      assert.equal(activations.length, backgroundProbe ? 1 : 0)
+      assert.equal(h.followups.length, backgroundProbe ? 0 : 1)
+    }
+  }
+})
+
+test('manual checks only: retain old profiles, report partial switches and stay disabled when requested', async t => {
+  for (const [extra, manual] of [[{}, false], [{ manualChecksOnly: 'false' }, false],
+    [{ manualChecksOnly: 'true' }, true], [{ manualChecksOnly: 'typo' }, true]]) {
+    const activations = []
+    const h = createHarness(tmpdir(), { services: forkServices(activations) })
+    apply(h.ctx, { autoProbe: false, pressureProbe: false, stepProbeInterval: 1, ...extra })
+    t.after(() => h.cleanups.forEach(fn => fn()))
+    const status = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'status' })
+    if (manual) assert.match(status.text, /自检方式：仅手动/u)
+    else assert.match(status.text, /原生压缩.*关闭.*仍可能计费.*manualChecksOnly/u)
+    await h.feed({ type: 'step/end', seq: 1, data: { step: 1 } })
+    assert.equal(activations.length, manual ? 0 : 1)
+  }
+  const off = createHarness(tmpdir())
+  apply(off.ctx, { enabled: false, manualChecksOnly: true })
+  assert.equal(off.commands.size, 0)
+  assert.equal(off.eventHandlers.length, 0)
+})
+
 test('bundle config sets the default pressure threshold to 70%', async () => {
   const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.match(patch, /^\s*pressureThreshold:\s*0\.70?\s*$/m)

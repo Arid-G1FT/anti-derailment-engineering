@@ -2,7 +2,7 @@
 
 [防脱轨工程](README.md) · [English](README.en.md) · [中文](README.zh-CN.md) · [Architecture](docs/how-it-works.md)
 
-[本地公测候选 · 插件版本 Codex 0.2.1 / DSH 0.4.20 · Quick start](docs/ctx-guard-beta.md)
+[本地公测候选 · 插件版本 Codex 0.2.2 / DSH 0.4.21 · Quick start](docs/ctx-guard-beta.md)
 
 > **DSH 市场旧名条目**（[市场页面](https://awesome-dsh-plugin.com/p/Arid-G1FT/ctx-handoff-sentinel--dsh-plugin/)，分类 `session`）：
 >

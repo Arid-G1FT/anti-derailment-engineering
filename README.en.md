@@ -75,6 +75,12 @@ Then confirm `@local/dsh-context-guard` is in the profile's
 `dsh.profile.bundles`. Restart the app; **host changes require a full restart**,
 client-only changes need a page refresh.
 
+Automatic checks may incur model charges. To keep checks manual, set
+`manualChecksOnly: true` under the plugin's `config` in the target profile
+and restart. Verify the mode with `/guard status`. Turning off `autoProbe`
+alone leaves other automatic triggers active. Explicit checks and handoff
+requests can still incur charges.
+
 Commands inside a conversation:
 
 | Command | Effect |

@@ -4,7 +4,7 @@
 
 这个适配器通过 Codex 生命周期事件触发回忆检查。原有独立技能的 `--task-dir` 及 DSH 的 `/guard reconcile` 继续核对用户提供的结构化材料，不能用来证明宿主已读取压缩后的回忆。
 
-[插件 0.2.1 公测候选使用说明](../docs/ctx-guard-beta.md) · 用 `guard panel` 查看状态、影响和处理办法。
+[插件 0.2.2 公测候选使用说明](../docs/ctx-guard-beta.md) · 用 `guard panel` 查看状态、影响和处理办法。
 
 ## 构建和验证
 
@@ -30,6 +30,16 @@ codex plugin add ctx-guard@context-sentinel-local --json
 1. **看安装状态。** 在同一个 Codex 环境运行 `codex plugin list --marketplace context-sentinel-local --json`。核对 `ctx-guard` 的来源目录、版本、`installed` 和 `enabled`。列表可能含本机路径，无需公开粘贴。
 2. **看安装内容。** 在准备使用的仓库版本运行 `python -B scripts/build_codex_plugin.py --check-installed`。它只读比对当前版本随包分发的文件。默认检查 `~/.codex`，设置了 `CODEX_HOME` 时按该目录检查。相同版本号也可能有不同内容。它不会安装、授信或执行缓存中的脚本，也不检测额外文件。
 3. **看本次响应。** 在 Codex 中审阅 Hook 命令和来源，只批准你确认要运行的命令。Windows 需要能执行 `python`，其他系统需要 `python3`。完全重开并新建一个测试会话，输入 `guard status`。看到「本次消息 Hook 已响应」并核对版本，才能确认本次消息触发了检查。历史记录、信任计数和普通文字回复都不能证明本次生效。工具读取和压缩后的检查还需各自的实际事件。
+
+### 初次使用 CLI 时如何逐项审阅
+
+如果看到 `Hooks need review`，选择 `Review hooks`。进入对话后也能用 `/hooks`。这是审阅面板，在面板内看不到聊天输入框。
+
+1. 想先启用会话启动和消息检查，分别选 `SessionStart` 和 `UserPromptSubmit`，按 Enter 打开单项。即使界面显示 `Unnamed hook`，也要核对事件、来源 `ctx-guard@context-sentinel-local` 和命令。先审阅安装包中的 `skill/scripts/codex_hook.py` 及相关脚本。信任后命令可以在沙箱外执行。
+2. 只在单项页底部显示 `t trust` 且你认可该命令时，才按 `t`。看到 `[x]` 和 `Trusted` 就已保存，按 Esc 返回。总表的 `t trust all` 会一次信任所有项。不同版本请以当前界面为准。
+3. 回到总表确认这两项的 `Active` 都是 1，按 Esc 退出。用 `/new` 新建会话，若询问位置，可选 `Use current Git worktree` 留在当前项目。单独发送 `guard status`，不加斜杠。
+
+「本次消息 Hook 已响应」只证明本次消息触发了检查。要确认启动检查也已运行，请单独核对新会话的 `SessionStart` 事件记录。只启用上述两项时，信任记录可以是 2/6。空白任务显示「尚未评估」很正常。若要观察工具读写、模型请求或会话结束，请分别审阅对应事件。信任记录的数量不能证明事件实际运行。[Codex Hook 说明](https://developers.openai.com/codex/hooks/)列出了各事件和退出检查的 3 秒上限。
 
 **更新本地市场。** 先保留旧包并确认本地改动。用目标提交构建到新的空目录，核对后更新原注册位置里的市场内容。重新运行 `codex plugin add ctx-guard@context-sentinel-local --json`，再按上面三步核对。单独重开或查看列表可能仍使用旧缓存。若未收到本次响应，检查当前环境、来源、Hook 信任和 Python 命令。
 

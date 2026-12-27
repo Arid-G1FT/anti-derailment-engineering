@@ -4,7 +4,10 @@
       name: '@local/dsh-context-guard'
       config:
         enabled: true
-        # true: queue the three-test probe automatically after a successful compaction
+        # true: only start self-checks on explicit /guard check. This overrides
+        # all four automatic model triggers, including external compression.
+        manualChecksOnly: false
+        # Native compaction trigger. This is not a global off switch.
         autoProbe: true
         # Optional local reconciliation. Set only in a trusted profile.
         # taskCardDir: '/absolute/private/directory'

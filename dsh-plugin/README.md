@@ -2,7 +2,7 @@
 
 `/guard reconcile final` 可分别核对提交、合并、测试、独立验收、实际部署。见[证据要求与示例](../docs/final-delivery.md)。
 
-[插件 0.4.20 公测候选使用说明](../docs/ctx-guard-beta.md) · 只安装本插件即可。用 `/guard panel` 查看当前任务和待核验步骤。
+[插件 0.4.21 公测候选使用说明](../docs/ctx-guard-beta.md) · 只安装本插件即可。用 `/guard panel` 查看当前任务和待核验步骤。
 
 | 结果 | 判定 | 动作 |
 | --- | --- | --- |
@@ -74,7 +74,17 @@ dsh plugin --profile desktop add link:/path/to/ctx-handoff-sentinel/dsh-plugin
 
 安装后完全重启，在目标 profile 中输入 `/guard status`。看到「上下文交接哨兵」说明当前会话能调用插件。首次还没有自检判定是正常的。用「目标：…」明确任务，压缩后用独立一条「继续」承接已确认任务。
 
-默认启用自动自检，可能调用模型并产生费用。只想手动运行 `/guard check`，可将该 profile 的 `autoProbe` 改为 `false`。要停用整个插件，将 `enabled` 改为 `false` 并完全重启。点 `×` 只会隐藏哨兵条。[卸载步骤](#卸载)
+**自检可能产生模型费用。** 默认允许自动自检。在目标 profile 的 `cordis.patch.yml` 中找到 `id: dsh-context-guard` 那一项，按需要修改它的 `config`，然后彻底重启 DSH。
+
+| 想要的效果 | 如何设置 | 重新打开后如何确认 |
+| --- | --- | --- |
+| 保留命令，只在我要求时自检 | 设置 `manualChecksOnly: true` | `/guard status` 显示「自检方式：仅手动」 |
+| 恢复原来的触发方式 | 设置 `manualChecksOnly: false` | `/guard status` 显示自动模式或单项关闭提示 |
+| 完全停用这个插件 | 设置 `enabled: false` | 新进程中不再注册此插件的命令 |
+
+仅手动模式会停止四类**自动模型自检**。本地记录和核对仍按原设置工作。手动 `/guard check`、正式 `/guard handoff` 以及宿主自己的模型请求仍可能计费。单独关闭 `autoProbe` 只能关闭原生压缩触发，不会停掉其他触发器。
+
+0.4.20 及以前的版本没有这个总开关。若没有看到「仅手动」，先核对当前版本和 profile，必要时停用整个插件。点 `×` 只会隐藏哨兵条。[卸载步骤](#卸载)
 
 在对话里输入：
 
@@ -90,7 +100,7 @@ dsh plugin --profile desktop add link:/path/to/ctx-handoff-sentinel/dsh-plugin
 | `/guard pin <约束正文>` | 固定一条不可动约束；之后每次自检和交接单都会拿它核对 |
 | `/guard unpin <序号|all>` | 删除固定约束 |
 | `/guard handoff` | 请求生成完整交接单。命令先告知目标文件，写入仍待确认。符合条件时当前模型会另行比对本轮原话与新稿。生成和审核都可能经云端并计费。用 `/guard status` 查看最近正式请求的目标文件和核验状态。 |
-| `/guard show` | 恢复被 `×` 隐藏的哨兵条（后台自检从未停止） |
+| `/guard show` | 恢复被 `×` 隐藏的哨兵条，不改变自检设置 |
 | `/guard reset` | 清空当前自检/判定/压缩记录；保留固定约束和文件记录 |
 
 跨宿主接手前，请粘贴完整正文或上传新会话可读的交接文件，然后另行说明「当前目标是……。请先核对交接单，缺少信息先问我。只做我这次授权的下一步。」只有路径、摘要或草稿开场白时，先补取正文。
@@ -113,20 +123,21 @@ dsh plugin --profile desktop add link:/path/to/ctx-handoff-sentinel/dsh-plugin
 - `交接单` = 复制 `/guard handoff`
 - `状态` = 复制 `/guard status`
 - `详情` 展开：固定约束、证据核对（漏报/未记录/约束命中）、报告内容、下一步/验证命令、原生写入文件。
-- `×` 关闭哨兵条：**完全隐藏状态条，不留小圆条、不占位**；后台自检照常运行，`/guard check` 仍可用。**红色交接弹窗不受影响**，仍会出现在输入框上方。输入 `/guard show` 随时恢复状态条（浏览器按会话保存隐藏状态，刷新后保持）。
+- `×` 关闭哨兵条：**完全隐藏状态条，不留小圆条、不占位**；不改变自检设置，`/guard check` 仍可用。**红色交接弹窗不受影响**，仍会出现在输入框上方。输入 `/guard show` 随时恢复状态条（浏览器按会话保存隐藏状态，刷新后保持）。
 
 按钮只复制命令，不会自动发消息；你可以先改一下再发。
 
 ## 配置
 
-`desktop` profile 的 `cordis.patch.yml` 已经写入默认配置，可直接改：
+以下是插件的默认设置。若目标 profile 已有这一项，请更新已有配置，避免重复注册。只想调整自检方式时，在已有的 `config` 下修改 `manualChecksOnly` 即可。
 
 ```yaml
 - id: dsh-context-guard
   name: '@local/dsh-context-guard'
   config:
     enabled: true
-    autoProbe: true       # 压缩后自动做一次自检；false = 只提醒，手动 /guard check
+    manualChecksOnly: false  # true 时只允许手动自检
+    autoProbe: true       # 原生压缩后的自动检查
     backgroundProbe: true # 自检在 fork 子代理里跑，A/B/C 不进对话，只回判定
     probeProvider: fork   # 'fork' 继承本对话已完成轮次（记忆测试）；'spawn' 是新对话，不测记忆
     probeTimeoutMs: 120000 # 单次后台自检的硬超时
@@ -142,7 +153,7 @@ dsh plugin --profile desktop add link:/path/to/ctx-handoff-sentinel/dsh-plugin
 
 ### 什么时候测（四个结构触发）
 
-判定永远只看行为测试；**结构信号只决定「什么时候测」**：
+下列触发方式只在允许自动自检时生效。结构信号决定何时检查，判定依据是行为测试结果。
 
 1. **压缩后**（`autoProbe`）：成功压缩会让模型的工作记忆被重写。
 2. **上下文压力**（`pressureProbe`）：`tokenMeter` 的下一请求预估占窗口比例 ≥ `pressureThreshold` 时触发。默认值为 70%，原有 profile 明确设置的值继续生效。
@@ -252,7 +263,7 @@ billion-context 的压缩阈值是 `compress.maxContextLimit`，**默认 `"75%"`
 ## 成本与隐私
 
 - 插件不自行连接外部服务或读取凭据。符合审核条件时通过 DSH 当前模型另行审核，可能经云端，遵循宿主中间件与模型提供商的数据处理规则。首次审核后，涉及多行比对或换说法修正时，编辑前会多一次信息保留检查。编辑后再复核一次。每份新稿最多发起三次审核请求，均可能计费。仅在宿主公开模型能力时，审核请求优先选择该模型支持的 high、其次 medium 推理档位，其他情况沿用宿主默认值。主对话配置不变。审核结果未经人工抽验。
-- 每次自检会额外消耗**一次子代理**的模型调用（`backgroundProbe`），但不再占用主对话上下文；把它设为 `false` 则退回旧的「在对话里回答 A/B/C」模式，或把 `autoProbe` 设为 `false` 只用 `/guard check` 手动触发。
+- 后台自检会请求子代理，可能产生额外模型费用。`backgroundProbe: false` 让模型在当前对话回答，也可能计费。若只想手动触发，请用 `manualChecksOnly: true`。
 - 交接单写在本地 `<session cwd>/.dsh-handoff/`。审核只附当前任务可定位的用户文本和新稿正文，不附工具、其他会话、外部文件或历史工具输出。稿件本身可能含敏感信息。不要在含秘密的任务中启用模型交接，使用 `/guard handoff draft` 可跳过生成和审核模型。
 - 使用本次激活后当前主会话所有者的纯文本消息。用「目标：」标明任务起点。普通请求重新起算，仅独立的继续指令或简单禁令沿用同一作用域。消息在目标行前还有其他内容时，拒绝截断送审。插件不回溯重启前的聊天。缺少本轮原话时只做本地核验。超过 24 条、原话超过 16 KiB、疑似凭据、未获完整模型答复或范围不明时，不按语义审核成功处理。
 
@@ -301,7 +312,7 @@ subagents / session events / client slots）。**DSH 升级后的核对清单、
 - **`/guard` 找不到**：Host 侧代码在应用启动时加载，**必须完全重启 DSH**；只刷新页面不够。
 - **Dock 没出现**：Dock 只在会话里发生过压缩、自检或判定后出现；新会话空白时故意不占位置。先 `/guard status` 或 `/guard check`。如果之前点过 `×`，状态条会一直隐藏，`/guard show` 恢复；**红色交接弹窗不依赖状态条**，隐藏时也会出现。
 - **判红但没看到弹窗**：确认已完全重启 DSH（客户端模块在启动时加载）；判红且助手空闲时，插件会唤醒一个步骤让判定立刻落盘——如果对话里没有出现这次唤醒，说明宿主还是旧版本。仍没有就 `/guard show` 或直接 `/guard handoff`。弹窗本身不依赖 dock 可见性。
-- **自动自检太吵**：把 `autoProbe` 改成 `false`，只保留 `/guard check` 手动触发。
+- **只想手动自检**。设置 `manualChecksOnly: true`，完全重启，用 `/guard status` 检查是否显示「仅手动」。
 - **模型没按要求输出 JSON**：Dock 会显示「已回答，待人工判定」，直接用 `/guard green|yellow|red` 记录你的判断即可；插件不会替你猜。
 - **想撤销判定**：`/guard reset` 清空自检/判定，再用 `/guard check` 重测。
 

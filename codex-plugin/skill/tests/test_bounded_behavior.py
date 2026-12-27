@@ -77,6 +77,10 @@ class Behavior(unittest.TestCase):
                    "CTX_GUARD_STATE_DIR":str(Path(tmp)/"state"), "PYTHONUTF8":"1"}
             hooks = json.loads((plugin/"hooks/hooks.json").read_text(encoding="utf8"))["hooks"]
             self.assertTrue(any("apply_patch" in row["matcher"] for row in hooks["PreToolUse"]))
+            timeouts = {event: [hook["timeout"] for group in groups for hook in group["hooks"]]
+                        for event, groups in hooks.items()}
+            self.assertEqual(timeouts.pop("SessionEnd"), [3])
+            self.assertTrue(all(values == [20] for values in timeouts.values()))
             def send(event, **fields):
                 proc = subprocess.run([sys.executable,"-B",str(plugin/"skill/scripts/codex_hook.py")],
                     input=json.dumps(dict(session_id="s1",cwd=str(root),hook_event_name=event,**fields)),

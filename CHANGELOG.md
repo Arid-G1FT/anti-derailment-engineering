@@ -5,6 +5,14 @@ until they diverge.
 
 ## Unreleased
 
+### Codex 0.2.2 · local candidate
+
+- Match the host's three-second limit for SessionEnd without changing the other hooks. Explain how to review and verify two events individually in the CLI.
+
+### DSH 0.4.21 · local candidate
+
+- Set `manualChecksOnly: true` to disable all automatic model self-checks while keeping explicit checks available. Existing trigger combinations remain unchanged when this option is absent. Verify the effective setting with `/guard status`.
+
 ### Codex 0.2.1 · local candidate
 
 - Distinguish the current constraint checks from older 0.2.0 builds. Compare the packaged files in the local cache with this checkout using `python -B scripts/build_codex_plugin.py --check-installed`. Check actual Hook activity separately in a new session.
