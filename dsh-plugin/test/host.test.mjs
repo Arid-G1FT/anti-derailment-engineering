@@ -2464,6 +2464,16 @@ test('red verdict wakes an idle agent so the popup state is committed', async ()
   for (const cleanup of harness.cleanups) cleanup()
 })
 
+test('handoff terminal: reopening a cancelled request does not point to a file', async t => {
+  const h = createHarness(tmpdir())
+  apply(h.ctx, { autoProbe: false })
+  t.after(() => h.cleanups.forEach(fn => fn()))
+  h.state.handoff = { id: 'cancelled', status: 'cancelled' }
+  const result = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'status' })
+  assert.match(result.text, /交接请求已取消/)
+  assert.doesNotMatch(result.text, /目标文件名|请等/)
+})
+
 test('handoff legacy queue: status tracks the latest request before its user event', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'guard-handoff-queued-'))
   const h = createHarness(cwd, { services: forkServices([]) })

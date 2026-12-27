@@ -259,6 +259,33 @@ test('handoff terminal: reproject old caches and ignore duplicate legacy deliver
   assert.throws(() => stateSchema.parse({ ...duplicate, v: 15 }), /unsupported/)
 })
 
+test('handoff terminal: claimed input may end before a message reaches the model', () => {
+  for (const kind of ['blocked', 'aborted', 'error']) {
+    const { send, queue } = writerEvents()
+    queue(1, 'ab12cd34')
+    send(2, 'turn/start', { turn: 1 })
+    send(3, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
+    const result = send(4, 'turn/end', { turn: 1, reason: { kind } })
+    assert.equal(result.handoff.status, 'unconfirmed')
+    for (const text of [buildView(result).handoff.label, buildStatusText(result)]) {
+      assert.match(text, /本轮已结束.*无法确认.*送达.*保留/)
+      assert.doesNotMatch(text, /请等|正在排队|写作遇到错误|写作已中断/)
+    }
+  }
+})
+
+test('handoff terminal: changing a pin cannot hide a queued cancellation', () => {
+  const { send, queue } = writerEvents()
+  queue(1, 'ab12cd34')
+  send(2, 'command/run', { name: 'guard', args: 'pin 保留原件', source: { kind: 'user' }, commandId: 'q' })
+  assert.equal(send(3, 'command/done', { commandId: 'q', kind: 'success' }).handoff.status, 'pending')
+  const result = send(4, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1,
+    outcome: 'canceled', inserted: [] })
+  assert.equal(result.handoff.status, 'cancelled')
+  assert.match(buildView(result).handoff.label, /已取消/)
+  assert.doesNotMatch(buildStatusText(result), /ab12cd34/)
+})
+
 function event(type, data, seq, time = seq * 1000) {
   return { type, data, seq, time }
 }

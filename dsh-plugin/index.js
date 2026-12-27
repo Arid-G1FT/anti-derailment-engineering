@@ -261,7 +261,7 @@ export function apply(ctx, config) {
     if (latest?.status === 'cancelled') {
       return buildStatusText({ ...state, handoff: null }) + '\n- 最近的交接请求已取消。请勿把旧文件当作本次成稿。'
     }
-    if (!latest && state.handoff) {
+    if (!latest && state.handoff && state.handoff.status !== 'cancelled') {
       return buildStatusText(state) + '\n- 这里只显示宿主已记录的请求。重新打开会话后，请按原请求的目标文件名核对。'
     }
     if (!latest || latest.id === state.handoff?.id) return buildStatusText(state)

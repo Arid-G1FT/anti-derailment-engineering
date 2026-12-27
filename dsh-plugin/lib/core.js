@@ -180,14 +180,14 @@ function moveHandoffSlot(state, data, time) {
   const draft = state.handoff
   const slot = draft?.slot
   const count = data.removedCount ?? 0
-  if (!slot || draft.status !== 'requested' || data.target !== slot.target ||
+  if (!slot || data.target !== slot.target ||
       !Number.isSafeInteger(data.start) || data.start < 0 || data.start > slot.index ||
       !Number.isSafeInteger(count) || count < 0) return state
   if (slot.index - data.start < count) {
     // Claiming input also removes it, but only discarded input is canceled.
     const handoff = data.outcome === 'canceled'
       ? { id: draft.id, status: 'cancelled' }
-      : { ...draft, slot: null }
+      : { ...draft, slot: null, claimedAt: state.openTurn?.seq }
     return touch(state, { handoff }, time)
   }
   const index = slot.index - count + data.inserted.length
@@ -224,11 +224,13 @@ function finishHandoffTurn(state, data, seq, time) {
   const turn = state.openTurn
   if (!turn || turn.id !== data.turn || !Number.isSafeInteger(seq) || seq <= turn.seq) return state
   const draft = state.handoff
-  if (draft?.status !== 'requested' || !(draft.writerSeq > turn.seq && draft.writerSeq < seq)) {
+  const delivered = draft?.writerSeq > turn.seq && draft.writerSeq < seq
+  if (draft?.status !== 'requested' || (!delivered && draft.claimedAt !== turn.seq)) {
     return { ...state, openTurn: null }
   }
+  // pre-step can stop after claiming the draft but before user/message.
   const reason = data.reason?.kind
-  const detail = ['max-tokens', 'aborted', 'error'].includes(reason) ? reason : null
+  const detail = !delivered ? 'undelivered' : ['max-tokens', 'aborted', 'error'].includes(reason) ? reason : null
   return touch(state, { openTurn: null, handoff: { ...draft, status: 'unconfirmed', detail } }, time)
 }
 
@@ -1637,9 +1639,13 @@ function handoffDisplay(handoff, inDock = false) {
     const lookup = inDock ? '用 /guard status 查看本次目标文件名' : '按本次请求的文件名查找文稿'
     const retry = '确认没有生成文件后，可在原会话输入 /guard handoff 重新请求，可能计费。'
     if (handoff.status === 'unconfirmed') {
-      const reason = handoff.detail === 'max-tokens' ? '交接写作已达到输出上限'
-        : handoff.detail === 'aborted' ? '交接写作已中断'
-          : handoff.detail === 'error' ? '交接写作遇到错误' : '交接写作回合已结束'
+      const reasons = {
+        'max-tokens': '交接写作已达到输出上限',
+        aborted: '交接写作已中断',
+        error: '交接写作遇到错误',
+        undelivered: '本轮已结束，无法确认写作请求已送达模型',
+      }
+      const reason = Object.hasOwn(reasons, handoff.detail) ? reasons[handoff.detail] : '交接写作回合已结束'
       return reason + '，尚无核验回执。先别交接。请' + lookup + '，保留已有原件。' + retry
     }
     const waiting = handoff.slot
