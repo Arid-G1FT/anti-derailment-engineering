@@ -1259,6 +1259,11 @@ test('handoff instruction separates a supplied follow-up from a missing original
   assert.match(prompt, /未核对原件.*不能.*用户.*补交/u)
 })
 
+test('handoff instruction distinguishes unseen commands from proof that nothing ran', () => {
+  const prompt = buildHandoffInstruction(baseState())
+  assert.match(prompt, /10\. .*复跑命令与结果.*实际执行.*可核实.*未见记录.*不要断言没有执行/u)
+})
+
 test('handoff instruction labels only the pins supplied for this draft', () => {
   const state = baseState()
   state.report = parseReport('DSH_GUARD_JSON: ' + JSON.stringify(report()), 15000, 15, null)

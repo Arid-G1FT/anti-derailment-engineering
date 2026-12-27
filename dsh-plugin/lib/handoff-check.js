@@ -143,14 +143,24 @@ function clearSource(section, action) {
   })
 }
 
+// A decision note can explain a supplement without withdrawing a rule.
+// Recognize only a complete final statement. Keep earlier clauses, original
+// evidence and all action-specific checks intact, including during repair.
+const supplementNote = /(?:^|[。！？][”」]?)(?:(?:该|此|这项|相关)?(?:信息|资料|材料)已补齐|(?:这|这次|此次|本次)(?:只)?是补(?:充|交)?(?:资料|材料|信息|件))[，,](?:不是|并非)对(?:旧|原有|现行)(?:规则|约束|禁令)的(?:撤回|撤销)。$/u
+
 function checkPins(pins, rows, document, originals) {
   const missing = []
   const directBans = new Set(pins.filter(pin => pin.direct && safeBan(pin.text)).map(pin => pin.text.replace(/。$/u, '')))
   const active = new Set(rows.filter(r => r.active && !r.historical).map(r => r.text))
   const mentions = compact(document)
-  const withdrawal = pins.length && rows.find(row =>
-    (row.active || /禁令|约束|全部|所有|限制|规则|rules?|constraints?|restrictions?/iu.test(row.plain)) &&
-    inactive.test(row.plain))
+  const listed = new Set(rows.filter(r => r.section === 9 && !r.historical).map(r => r.text))
+  const complete = pins.every(pin => pin.restore && listed.has(pin.text))
+  const withdrawal = pins.length && rows.find(row => {
+    if (!row.active && !/禁令|约束|全部|所有|限制|规则|rules?|constraints?|restrictions?/iu.test(row.plain)) return false
+    const evidence = complete && row.section === 4 && supplementNote.test(row.text)
+      ? row.plain.replace(supplementNote, '') : row.plain
+    return inactive.test(evidence)
+  })
   if (withdrawal) return { detail: 'conflict', line: withdrawal.line }
   for (const { text, restore, direct } of pins) {
     const action = compact(text.replace(denial, ''))
