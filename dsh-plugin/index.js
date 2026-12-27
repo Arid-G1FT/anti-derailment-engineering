@@ -737,6 +737,7 @@ export function apply(ctx, config) {
       })
       if (uncertain) message.source.guardDraftScopePending = true
       if (durableInbox(agent)) message.source.guardDraftSeq = session.seq
+      let finishCheck
       if (isOwner() && isMainSession(session) && !guestTurns.has(session)) {
         const task = currentTask(session)
         const pins = active.map(({ text }) => ({ text, restore: true }))
@@ -755,17 +756,22 @@ export function apply(ctx, config) {
           const selected = agent.model?.current?.()
           if (selected) route = { provider: selected.provider, model: selected.model }
         } catch { /* unavailable */ }
-        handoffCheck.track(agent, message, draftPath, { pins, marker, current, uncertain, users, route })
+        finishCheck = handoffCheck.track(agent, message, draftPath, { pins, marker, current, uncertain, users, route })
       }
       const previous = latestHandoffs.get(session)
-      latestHandoffs.set(session, { id: message.id, status: 'requested', path: draftPath, scopePending: uncertain })
+      const queued = { id: message.id, status: 'requested', path: draftPath, scopePending: uncertain }
+      latestHandoffs.set(session, queued)
       try {
         agent.followup(message)
       } catch (error) {
-        if (previous) latestHandoffs.set(session, previous)
-        else latestHandoffs.delete(session)
+        const rolledBack = finishCheck?.(false) ?? true
+        if (rolledBack && latestHandoffs.get(session) === queued) {
+          if (previous) latestHandoffs.set(session, previous)
+          else latestHandoffs.delete(session)
+        }
         throw error
       }
+      finishCheck?.(true)
       return { id: message.id, target: handoffTargetLabel(state.cwd, draftPath), uncertain }
     } catch {
       logger.warn('dsh-context-guard: cannot confirm the handoff request')

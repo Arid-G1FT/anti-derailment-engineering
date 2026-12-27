@@ -160,6 +160,11 @@ async function handoffCheck(t, body, options = {}) {
   }
   const request = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'handoff' })
   const [message] = h.followups
+  if (options.rejectedReplacement) {
+    h.agent.followup = () => { throw new Error('QUEUE_UNAVAILABLE') }
+    const rejected = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'handoff' })
+    assert.equal(rejected.kind, 'error')
+  }
   const path = message.content[0].text.match(/\.dsh-handoff\/HANDOFF-[\w.-]+\.md/)[0]
   const marker = message.content[0].text.match(/<!-- ctx-guard-end:[a-f0-9]+ -->/)?.[0]
   assert.ok(marker)
@@ -2319,6 +2324,24 @@ test('handoff legacy queue: discarding the latest request clears its destination
   const current = (await run('status')).text
   assert.ok(current.includes(h.followups[2].source.guardDraftPath))
   assert.doesNotMatch(current, /交接请求已取消/)
+  // A discard observed during a failed handoff is authoritative.
+  h.agent.followup = message => {
+    for (const entry of h.eventHandlers.filter(e => e.name === 'agent/inbox/discarded')) {
+      entry.handler({ agent: h.agent, message })
+    }
+    throw new Error('DISCARDED')
+  }
+  assert.equal((await run('handoff')).kind, 'error')
+  const discarded = (await run('status')).text
+  assert.match(discarded, /交接请求已取消/)
+  assert.ok(!discarded.includes(h.followups[2].source.guardDraftPath))
+})
+
+test('handoff retained: a rejected replacement leaves the queued original eligible for readback', async t => {
+  const result = await handoffCheck(t, handoffBody, { rejectedReplacement: true })
+  assert.equal(result.status, 'verified')
+  assert.equal(result.receipt.source.guardHandoff.id, result.message.id)
+  assert.equal(result.edits.length, 0)
 })
 
 test('handoff unavailable: do not silently write a session-wide draft when model submission fails', async t => {
