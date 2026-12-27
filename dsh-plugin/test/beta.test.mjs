@@ -1310,9 +1310,61 @@ for (const [language, goal, local, source, keep, foreign] of [
     const fresh = make('fresh')
     assert.deepEqual(await fresh.step(paste), [])
     assert.doesNotMatch(await draft(fresh), /CSV|PDF|整理纸样|Prepare paper samples/u)
+    const declared = local.split('\n')[0]
+    const seq = fresh.session.seq
+    assert.deepEqual(await fresh.step(declared), [])
+    const supplemented = await draft(fresh)
+    assert.match(supplemented, /用户陈述.*PDF/u)
+    assert.match(supplemented, /任务待确认/u)
+    assert.ok(supplemented.includes('来源 m'+seq))
+    assert.ok((await fresh.execute('read m'+seq)).text.includes(declared))
+    assert.doesNotMatch(supplemented, /CSV|整理纸样|Prepare paper samples/u)
+    assert.doesNotMatch((await fresh.execute('panel')).text, /PDF|CSV/u)
+    await fresh.user('目标：绘制插图')
+    assert.doesNotMatch(await draft(fresh), /PDF|CSV/u)
     assert.equal(fresh.followups.length, 0)
   })
 }
+
+test('draft-only format hints cannot revive, inherit or cross an uncertain owner scope', async t => {
+  const cwd = await project(t)
+  const make = (id, inherited=[]) => {
+    const h=harness(cwd, { autoProbe:false, handoffDir:join(cwd,id) }, { id }, inherited)
+    t.after(h.close)
+    return h
+  }
+  const sender=make('original')
+  await sender.user('目标：整理画册\n输出格式用 CSV。')
+  const draft=async h=>{
+    const r=await h.execute('handoff draft')
+    assert.equal(r.kind,'success')
+    return r.text.split('\n---\n').slice(1).join('\n---\n')
+  }
+  const paste=await draft(sender)
+  const declared='输出格式用 PDF。'
+  const seed=make('seed')
+  await seed.user(paste)
+  for(const scenario of ['guest','branch','fork','suspended','quoted','question','mixed','continued','none']){
+    const h=make(scenario,scenario==='fork'?structuredClone(seed.events):[])
+    if(scenario==='suspended'){
+      await h.user('目标：整理样张')
+      await h.user('先聊聊别的事情')
+    }
+    if(!['fork','none'].includes(scenario))await h.user(paste)
+    if(scenario==='branch')await writeFile(join(cwd,'.git','HEAD'),'ref: refs/heads/other\n')
+    if(scenario==='guest')await h.user(declared,{kind:'user',principal:{kind:'guest'}})
+    if(scenario==='quoted')await h.user('引用：输出格式用 PDF。')
+    if(scenario==='question')await h.user('输出格式用 PDF？')
+    if(scenario==='mixed')await h.user(declared+'\n还缺样张。')
+    if(scenario==='continued')await h.user('继续')
+    if(['quoted','question','mixed'].includes(scenario))assert.doesNotMatch(await draft(h),/PDF|CSV/u)
+    await h.user(declared)
+    assert.doesNotMatch(await draft(h),/PDF|CSV/u,scenario)
+    assert.equal(h.followups.length,0)
+    assert.equal(h.injected.length,0)
+    if(scenario==='branch')await writeFile(join(cwd,'.git','HEAD'),'ref: refs/heads/main\n')
+  }
+})
 
 test('manual draft recognition is limited to the template and standalone opener', async t => {
   const cwd = await project(t)

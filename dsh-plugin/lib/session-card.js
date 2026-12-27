@@ -94,6 +94,14 @@ export function captureTaskBoundary(text, existing = false) {
   return legacy.kind === 'same' || (rows.length && rows.every(r => r.kind)) ? { kind:'same' } : { kind:'unknown' }
 }
 
+// Without a task, a format is a local statement to verify, never a task fact.
+export function draftFormatNote(text, seq) {
+  if (privateOrAuthority(text) || /[?？\r\n]/u.test(text)) return
+  const rows = naturalRows(text)
+  if (rows.length !== 1 || rows[0].status !== 'stated' || rows[0].edit?.op !== 'set') return
+  return '本会话用户陈述（任务待确认）：' + rows[0].text + ' · 来源 m' + seq
+}
+
 /** Select explicit facts from the owned log. Other text remains available by lookup. */
 export function readSessionCard(session, pins, scope) {
   const { first = 0, line: firstLine = 0, clause: firstClause = 0, through = Infinity } = scope ?? {}
