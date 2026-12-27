@@ -1045,6 +1045,48 @@ test('handoff instruction demands the full session content', () => {
   assert.ok(!prompt.includes('要我写交接单'), 'the popup asks; the instruction does not')
 })
 
+test('handoff instruction keeps only the supported next steps and prior evidence', () => {
+  const prompt = buildHandoffInstruction(baseState())
+  assert.doesNotMatch(prompt, /3[–-]5 条|第一步应该跑什么/u)
+  assert.match(prompt, /只有一步就只写一步.*未指定.*不添加.*确认.*读取.*命令/u)
+  assert.match(prompt, /本次写入.*尚无回执.*旧.*回执/u)
+  assert.match(prompt, /无法核实.*不得.*本人.*没有/u)
+  assert.match(prompt, /只列现行要求.*旧.*第 4 节/u)
+  assert.match(prompt, /相对路径.*本机绝对路径/u)
+})
+
+test('handoff draft never prescribes a file check or pads a chat-only action', () => {
+  for (const nextSteps of [[], ['只在聊天里回答两行'], ['核对排序', '给出两行结果']]) {
+    const draft = buildHandoffMarkdown({
+      state: baseState(), sessionId: 'single-owner', extra: { currentCard: true, nextSteps },
+    })
+    const section = draft.split('## 6. 下一步')[1].split('## 7.')[0]
+    const opening = draft.split('## 新对话开场白')[1]
+    assert.doesNotMatch(draft, /3[–-]5 条|以磁盘和 git 为准|复述完再开始动手/u)
+    assert.match(opening, /只按.*下一步.*不授予执行权限/u)
+    assert.doesNotMatch(draft, /补上可执行的验证命令|交接前请用|没有固定约束，也没有自检报告/u)
+    for (const part of [section, opening.split('\n下一步：\n')[1]]) {
+      assert.deepEqual(part.split('\n').filter(line => /^\d+\. /u.test(line)),
+        nextSteps.map((step, i) => `${i + 1}. ${step}`))
+    }
+  }
+})
+
+test('a suggested command is neither an executed check nor a handoff prerequisite', () => {
+  const state = baseState()
+  state.report = parseReport('DSH_GUARD_JSON: ' + JSON.stringify({
+    ...report(), verify: ['node hypothetical-check.mjs'], verified: [], nextStep: '只在聊天里回复两行',
+  }), 15000, 15, null)
+  const prompt = buildHandoffInstruction(state)
+  const draft = buildHandoffMarkdown({ state, sessionId: 'commands' })
+  for (const text of [prompt, draft]) {
+    assert.match(text, /自检建议.*不.*已执行.*\n[\s\S]*node hypothetical-check\.mjs/u)
+    assert.doesNotMatch(text, /本会话用过的验证命令|验收标准（可执行）|交接后必须先跑|交接前至少跑/u)
+  }
+  assert.equal(draft.split('node hypothetical-check.mjs').length, 2)
+  assert.doesNotMatch(draft.split('## 6. 下一步')[1], /node hypothetical-check/u)
+})
+
 test('handoff instruction distinguishes the host request from evidence of user authority', () => {
   const prompt = buildHandoffInstruction(baseState(), { draftPath: '.dsh-handoff/HANDOFF-x.md' })
   assert.match(prompt, /这是宿主发出的交接单写作指示/)

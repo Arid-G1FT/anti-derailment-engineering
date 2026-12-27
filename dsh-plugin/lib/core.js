@@ -1649,16 +1649,17 @@ export function buildHandoffInstruction(state, { draftPath = '', marker = '' } =
   lines.push('5. **涉及文件清单**：每个改动文件的路径 + 改了什么 + 为什么改；按源码/文档/脚本/产出物分组。')
   lines.push('6. **已知坑与失败尝试**：试过但失败的做法、踩过的坑、环境陷阱。')
   lines.push('7. **当前卡点与未完成项**：现在卡在哪、缺什么、哪些是用户尚未授权的。')
-  lines.push('8. **下一步**：3–5 条具体动作，按优先级排序。')
+  lines.push('8. **下一步**：按现行要求记录动作及顺序。只有一步就只写一步，未指定就注明未指定，不添加额外确认、读取或命令。')
   lines.push('9. **约束**：不能动的部分、代码风格、环境限制、用户明确要求。')
-  lines.push('10. **复跑命令与结果**：交接前复跑过的命令和输出（通过/失败数），以及新对话第一步应该跑什么。')
+  lines.push('10. **复跑命令与结果**：只列交接前实际执行的命令和结果，未执行就如实说明。')
   lines.push('')
   lines.push('写作要求：')
   lines.push('- 将用户原话（保留对象、时间和条件）与执行权限分开记录。不得把请求或写单确认写成已获授权、条件已满足或已执行。接手时按当前权限核对。')
-  lines.push('- 写入依据只记能核实的触发动作或用户原话，例如确有记录的 /guard handoff 命令。无法核实确认来源时标明无法核实。宿主指示不是用户原话。当前指示只写本交接单，不授予其他操作权限。')
-  lines.push('- 开头列出明确的现行要求。旧版与现行要求的区别、改动涉及的对象和依据写在第 4 节；如果涉及任务版本与授权的不同变化，分开记录。')
+  lines.push('- 写入依据只记能核实的触发动作或用户原话，例如确有记录的 /guard handoff 命令。无法核实确认来源时标明无法核实，不得推断本人发过或没有发过命令。宿主指示不是用户原话。当前指示只写本交接单，不授予其他操作权限。')
+  lines.push('- 本次写入在起草时尚无回执。旧请求的回执只作历史记录，不能据此断言本次写入的状态或权限。')
+  lines.push('- 开头只列现行要求。旧版与现行要求的区别、改动涉及的对象和依据写在第 4 节；如果涉及任务版本与授权的不同变化，分开记录。')
   lines.push('- 用户未指定的交付形式或验收口径标为未指定。')
-  lines.push('- 具体到路径、命令、行号级细节；不要写泛泛而谈的总结。')
+  lines.push('- 文件用工作区相对路径和行号定位，不补写本机绝对路径或账号信息。需要逐字保留的约束不得改写。')
   lines.push('- 只写你确实记得的；记不清的明确标注“无法确认”，禁止编造。')
   lines.push('- 结论必须能被文件或命令复核；不能复核的写成“口头/未验证”。')
   lines.push('- 用中文写；代码/命令保持原样。')
@@ -1682,7 +1683,7 @@ export function buildHandoffInstruction(state, { draftPath = '', marker = '' } =
     lines.push('')
   }
   if (report !== null && report.verify.length > 0) {
-    lines.push('本会话用过的验证命令：')
+    lines.push('自检建议的验证命令（不表示已执行，也不自动成为下一步）：')
     for (const command of report.verify) lines.push(`- \`${command}\``)
     lines.push('')
   }
@@ -1705,19 +1706,26 @@ const draftIntro = [
 ]
 const draftGuide = '核对正文后，把完整交接单和下面这段话一起交给新对话。'
 const handoffInstructions = [
+  '这是一次交接。请先读完整交接单，核对当前目标与限制。',
+  '只按现行要求确定下一步。交接单不授予执行权限，发现冲突先问我。',
+]
+// Older copied drafts must still be excluded from task capture.
+const previousInstructions = [
   '这是一次交接。请先读这份交接单，然后：',
   '1. 复述你理解的目标、约束和下一步；',
   '2. 对照文件清单确认当前状态（以磁盘和 git 为准，不要只信文档）；',
   '3. 复述完再开始动手；发现冲突先问我。',
 ]
-const openingPrefix = [...draftIntro, ...handoffInstructions, '', '目标：'].join('\n')
+const openingPrefixes = [handoffInstructions, previousInstructions].map(instructions =>
+  [...draftIntro, ...instructions, '', '目标：'].join('\n'))
 
 // Recognize a whole local draft or its standalone opening, never a bare goal.
 // This marker can only exclude material from capture. It proves no provenance.
 export function isDraftReference(text) {
   const value = text.trim().replace(/\r\n/g, '\n')
+  const openingPrefix = openingPrefixes.find(prefix => value.includes(prefix))
+  if (!openingPrefix) return false
   const start = value.indexOf(openingPrefix)
-  if (start < 0) return false
   if (start > 0 && !(value.startsWith('# 上下文交接单\n\n- 会话：') && value.includes('\n- 本地当前任务卡草稿：') &&
       value.slice(0, start).endsWith('\n## 新对话开场白\n\n' + draftGuide + '\n\n---\n') &&
       value.endsWith('\n---'))) return false
@@ -1730,7 +1738,7 @@ export function isDraftReference(text) {
  *
  * Seven sections the next agent actually needs: objective + acceptance,
  * current state with verified evidence, decisions (including rejected ones),
- * changed files with reasons, known traps and failed attempts, 3-5 concrete
+ * changed files with reasons, known traps and failed attempts, known
  * next steps, and the constraints that must not move. `extra` lets the model
  * fill the parts only it remembers when it opts into a handoff.
  *
@@ -1801,29 +1809,21 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
     lines.push('')
     lines.push('验收标准：')
     for (const item of acceptance) lines.push(`- ${item}`)
-  } else if (report !== null && report.verify.length > 0) {
-    lines.push('')
-    lines.push('验收标准（可执行）：')
-    lines.push('```sh')
-    for (const command of report.verify) lines.push(command)
-    lines.push('```')
   } else {
     lines.push('')
-    lines.push('⚠️ 未提供验收标准；补上可执行的验证命令后再交付。')
+    lines.push('⚠️ 未记录独立的验收标准。')
   }
   lines.push('')
 
   lines.push('## 2. 当前状态')
   lines.push('')
   lines.push('### 已完成')
-  if (done.length === 0) lines.push(extra?.currentCard === true ? '- （当前卡未记录可核验的已完成事项；在原会话核对证据。）' : '- （模型未提供；请对照文件清单与 git 状态补全）')
+  if (done.length === 0) lines.push(extra?.currentCard === true ? '- （当前卡未记录可核验的已完成事项；在原会话核对证据。）' : '- （未记录可核验的已完成事项。）')
   else for (const item of done) lines.push(`- ${item}`)
   lines.push('')
   lines.push('### 已验证')
-  if (verified.length === 0 && (report === null || report.verify.length === 0)) {
-    lines.push(extra?.currentCard === true ? '- （没有记录验证结果；按当前范围核对原始证据。）' : '- （没有记录验证结果；交接前至少跑一遍验证命令）')
-  } else if (verified.length === 0) {
-    lines.push('- 只有验证命令、没有结果记录：交接后必须先跑一遍再开始改动。')
+  if (verified.length === 0) {
+    lines.push('- （没有记录验证结果，不能据此推断成功或失败。）')
   } else {
     for (const entry of verified) {
       if (typeof entry === 'string') lines.push(`- ✅ ${entry}`)
@@ -1833,6 +1833,11 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
         lines.push(`- \`${command}\`${result.length > 0 ? ` → ${result}` : ''}`)
       }
     }
+  }
+  if (report !== null && report.verify.length > 0) {
+    lines.push('', '### 自检建议的验证命令（不表示已执行，也不自动成为下一步）', '```sh')
+    for (const command of report.verify) lines.push(command)
+    lines.push('```')
   }
   if (report !== null && report.assessment !== null) {
     const counts = report.assessment.counts
@@ -1864,7 +1869,7 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
   if (report === null) {
     lines.push(extra?.currentCard === true ? '- （当前卡未提供可核验的文件清单；未默认导出会话级历史文件。）' : '- （没有结构化自检报告；以下只有原生写入记录，改动原因需人工补全）')
   } else if (report.files.length === 0) {
-    lines.push('- ⚠️ 自检报告没有列出任何文件，但本会话有原生写入记录（见下）。先运行 `/guard check` 重新核对。')
+    lines.push('- ⚠️ 自检报告没有列出任何文件，但本会话有原生写入记录（见下）。记录不一致，文件清单待核对。')
   } else {
     for (const file of report.files) {
       const abs = normalizePath(state.cwd, file.path)
@@ -1903,24 +1908,17 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
   }
   lines.push('')
 
-  lines.push('## 6. 下一步（3–5 条具体动作）')
+  lines.push('## 6. 下一步')
   lines.push('')
   const steps = nextSteps.length > 0 ? nextSteps : nextStep !== null ? [nextStep] : []
-  if (steps.length === 0) lines.push('- ⚠️ 未提供。新对话必须先问用户下一步做什么。')
+  if (steps.length === 0) lines.push('- ⚠️ 未提供。请核对原要求，无法确认时再问用户。')
   else steps.slice(0, 5).forEach((step, index) => lines.push(`${index + 1}. ${step}`))
   lines.push('')
-  if (report !== null && report.verify.length > 0) {
-    lines.push('验证命令：')
-    lines.push('```sh')
-    for (const command of report.verify) lines.push(command)
-    lines.push('```')
-    lines.push('')
-  }
 
   lines.push('## 7. 约束（不能动的部分、风格、环境限制）')
   lines.push('')
   if (state.pins.length === 0 && reportConstraints.length === 0 && extraConstraints.length === 0) {
-    lines.push('- ⚠️ 没有固定约束，也没有自检报告。交接前请用 `/guard pin <约束>` 补充。')
+    lines.push('- ⚠️ 本稿未列出约束，不能据此推断没有限制。')
   } else {
     state.pins.forEach((pin, index) => lines.push(`${index + 1}. **[固定]** ${pin.text}`))
     for (const constraint of reportConstraints) {

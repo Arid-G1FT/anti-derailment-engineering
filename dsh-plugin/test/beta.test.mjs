@@ -1466,7 +1466,16 @@ test('manual draft recognition is limited to the template and standalone opener'
   const file = (await source.execute('handoff draft')).text.split('\n---\n').slice(1).join('\n---\n').trim()
   const opener = file.split('## 新对话开场白')[1].split('\n---\n')[1].replace(/\n---$/u,'')
   assert.match(opener, /下一步：\n1\. .*比较纸张样本/u)
-  for (const paste of [file, opener]) {
+  const legacyOpening = [
+    '这是一次交接。请先读这份交接单，然后：',
+    '1. 复述你理解的目标、约束和下一步；',
+    '2. 对照文件清单确认当前状态（以磁盘和 git 为准，不要只信文档）；',
+    '3. 复述完再开始动手；发现冲突先问我。',
+  ].join('\n')
+  const legacy = text => text.replace(/这是一次交接。[\s\S]*?\n\n目标：/u, legacyOpening + '\n\n目标：')
+  assert.doesNotMatch(file, /补上可执行的验证命令|交接前请用|至少跑一遍验证命令/u)
+  assert.notEqual(opener, legacy(opener))
+  for (const paste of [file, opener, legacy(file), legacy(opener)]) {
     assert.equal(isDraftReference(paste), true)
     assert.equal(isDraftReference(paste+'\n'), true)
     assert.equal(isDraftReference(paste+'\n目标：绘制车站地图'), false)
