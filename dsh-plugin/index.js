@@ -27,7 +27,7 @@ import { projectScope } from './lib/project-scope.js'
 import { dshSourceWitnesses } from './lib/transfer-witness.js'
 import { dshRows, runTransfer } from './lib/transfer.js'
 import { defaultMemoryDir, executeMemory } from './lib/project-memory.js'
-import { explicitCommand, failure, handoffCardSections, lookupSession, readSessionCard, success, captureTaskBoundary, userText } from './lib/session-card.js'
+import { explicitCommand, failure, handoffCardSections, lookupSession, readSessionCard, success, captureTaskBoundary, userText, draftFormatNote } from './lib/session-card.js'
 import { availableRules, probeInputs, recoveryStatus, recoveryText, latestCompaction, noticeReport, renderPanel } from './lib/session-recovery.js'
 import {
   ADVICE_MARKER,
@@ -51,6 +51,7 @@ import {
   buildView,
   checkTaskCard,
   initialGuardState,
+  isDraftReference,
   matchesAuditCompaction,
   parseGuardCommand,
   parseReport,
@@ -224,6 +225,9 @@ export function apply(ctx, config) {
   const stepCounts = new Map()
   const lastTotals = new Map()
   const tasks = new WeakMap()
+  // A reference in an empty session can be followed by one owner statement.
+  // Keep it out of task state, automatic recovery, audits and transfers.
+  const draftHints = new WeakMap()
   const compactTasks = new WeakMap()
   const pendingAudits = new WeakMap()
   const reportedAudits = new WeakMap()
@@ -322,6 +326,9 @@ export function apply(ctx, config) {
     if (typeof session.eventAt !== 'function' || !Number.isSafeInteger(event.seq)) return
     const committed = session.eventAt(event.seq)
     if (committed === undefined || committed.seq < (session.inheritedEventCount ?? 0)) return
+    const hint = draftHints.get(session)
+    const latest = committed.seq === session.seq - 1 && committed.seq !== hint?.seq
+    if (latest) draftHints.delete(session)
     if (committed.data?.source?.kind === 'user' && committed.data.source.principal !== undefined) {
       guestTurns.add(session)
       compactTasks.delete(session)
@@ -334,6 +341,15 @@ export function apply(ctx, config) {
     const plainOwnerText = committed.data.content.every(b => b?.type === 'text' && typeof b.text === 'string')
     const existing = currentTask(session)
     const boundary = plainOwnerText ? captureTaskBoundary(text, Boolean(existing)) : { kind:'unknown' }
+    if (latest && boundary.kind === 'same' && !tasks.has(session)) {
+      if (isDraftReference(text)) {
+        const project = projectScope(session)
+        if (project !== null) draftHints.set(session, { project, seq:committed.seq })
+      } else if (hint && !hint.note && hint.project === projectScope(session)) {
+        const note = draftFormatNote(text, committed.seq)
+        if (note) draftHints.set(session, { project:hint.project, seq:committed.seq, note })
+      }
+    }
     if (boundary.kind === 'unknown' && existing) tasks.set(session, { ...existing, through: event.seq - 1 })
     if (existing && !resumesTask(text)) existing.changed = event.seq
     if (boundary.kind === 'start') {
@@ -1383,7 +1399,12 @@ export function apply(ctx, config) {
         const task = draft ? readScope(session) : null
         const card = task === null ? null : readSessionCard(session, trustedPins(session, state), task)
         const extra = draft ? { ...handoffCardSections(card), currentCard: true } : null
-        if (extra && task === null) extra.pending.push(...suspendedReference(session, trustedPins(session, state)).slice(0, 1))
+        if (extra && task === null) {
+          extra.pending.push(...suspendedReference(session, trustedPins(session, state)).slice(0, 1))
+          const hint = draftHints.get(session)
+          if (hint && hint.project !== projectScope(session)) draftHints.delete(session)
+          else if (hint?.note && !tasks.has(session)) extra.pending.push(hint.note)
+        }
         const prior = draft ? reportedAudits.get(session) : null
         if (extra && task && state.report && prior?.seq === state.report.seq && matchesScope(session, prior.scope)) {
           extra.pending.push(`当前任务有自检回执（序号 ${prior.seq}）；原会话 /guard status 可核对，不作为独立验证。`)
