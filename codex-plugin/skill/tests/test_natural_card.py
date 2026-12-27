@@ -54,6 +54,9 @@ class SpontaneousCard(unittest.TestCase):
         state = session_state.load(name, self.root, self.store)
         self.assertIn(need, [h["text"] for h in state.get("contextHints", []) if h["kind"] == "gap"])
         self.assertNotIn("请帮我准备地图", self.event(name, "UserPromptSubmit", prompt="guard card"))
+        excerpt = self.event(name, "UserPromptSubmit", prompt="guard find request")
+        self.assertIn("请求首行（已省略后文，请核对原消息）", excerpt)
+        self.assertNotIn("加封面", excerpt)
 
     def test_shared_examples_history_must_not_hide_an_example_label(self):
         samples = [
@@ -360,6 +363,45 @@ class SpontaneousCard(unittest.TestCase):
         self.event(name, "UserPromptSubmit", prompt="新任务：检查别的资料", turn_id="switch")
         for key in keys:
             self.assertIn("未命中", ask("read "+key))
+
+    def test_omitted_request_lines_are_marked_without_storing_the_tail(self):
+        name = "request-lines"
+        self.event(name, "SessionStart", source="startup")
+        first = "签收单只对应旧版 PLUM-2。"
+        for turn, text in (("multi", first + "\r\n\r\n新版 PLUM-3 另核。"),
+                           ("single", first + "  \n   \n"),
+                           ("long", "Prior receipt " + "x" * 190 + "\nNew version pending."),
+                           ("filtered", first + "\nPassword: fake-test-value")):
+            self.event(name, "UserPromptSubmit", prompt=text, turn_id=turn)
+        before = session_state.load(name, self.root, self.store)
+        self.assertEqual([r["turn"] for r in before["taskRequests"]], ["multi", "single", "long"])
+        self.assertEqual(before["taskRequests"][0]["text"], first)
+        self.assertNotIn("PLUM-3", str(before["taskRequests"]))
+        note = "请求首行（已省略后文，请核对原消息）"
+        draft = codex_hook.handle(dict(hook_event_name="UserPromptSubmit", session_id=name,
+            cwd=str(self.root), prompt="guard card export"), self.store)["systemMessage"]
+        self.assertEqual(draft.count(note), 2)
+        self.assertEqual(draft.count("请求首行（不保证完整消息）"), 1)
+        self.assertNotIn("fake-test-value", draft)
+        def ask(command):
+            return self.event(name, "UserPromptSubmit", prompt="guard " + command)
+        for turn in ("multi", "long"):
+            line = next(v for v in ask("find " + turn).splitlines() if note in v)
+            key = re.match(r"\[([a-f0-9]{16})\]", line)[1]
+            row = json.loads(ask("read " + key).splitlines()[-1])
+            self.assertEqual((row["kind"], row["source"]), (note, turn))
+            self.assertNotIn("\n", row["text"])
+        self.assertNotIn("请求首行", ask("find 已省略后文"))
+        self.assertEqual(before, session_state.load(name, self.root, self.store))
+
+    def test_filtered_history_alone_does_not_count_as_omitted_owner_text(self):
+        name = "history-lines"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="plain",
+                   prompt="New task: Draft the release note.\n旧清单写着“加封面”。")
+        excerpt = self.event(name, "UserPromptSubmit", prompt="guard find plain")
+        self.assertIn("请求首行（不保证完整消息）", excerpt)
+        self.assertNotIn("加封面", excerpt)
 
     def test_manual_card_export_owner_scope_and_return(self):
         name = "manual-export"

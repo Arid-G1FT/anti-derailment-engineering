@@ -96,7 +96,7 @@ def remember_switch(state, turn_id):
         state["taskSwitches"] = (state.get("taskSwitches", []) + [turn_id])[-16:]
 
 
-def record_request(state, text, turn_id, switch):
+def record_request(state, text, turn_id, switch, *, more_parts):
     if switch:
         sessions.begin_task(state)
         remember_switch(state, turn_id)
@@ -105,13 +105,18 @@ def record_request(state, text, turn_id, switch):
     if switch and len(switch[1]) <= 160:
         sessions.add_pin(state, switch[1], "UserPromptSubmit", kind="objective")
     requests = state.setdefault("taskRequests", [])
-    requests.append({"text": text.splitlines()[0], "turn": turn_id, "at": time.time()})
+    lines = text.splitlines()
+    excerpt = {"text": lines[0], "turn": turn_id, "at": time.time()}
+    # Only count eligible owner text, never filtered quotations or attachments.
+    if more_parts or any(line.strip() for line in lines[1:]):
+        excerpt["omittedText"] = True
+    requests.append(excerpt)
     del requests[:-16]
     # A user-provided label is authoritative. Never infer progress or decisions from a tool call.
     labels = {"目标": "objective", "任务目标": "objective", "进度": "progress", "当前进度": "progress",
               "决策": "decision", "决定": "decision", "objective": "objective", "goal": "objective",
               "progress": "progress", "decision": "decision"}
-    for line in text.splitlines()[:16]:
+    for line in lines[:16]:
         match = re.fullmatch(r"\s*([\w ]+?)\s*[:：]\s*(.{1,160})", line)
         if not match or not (kind := labels.get(match[1].casefold())) or not match[2].strip():
             break  # Do not interpret a pasted note below the user's own request.
@@ -433,7 +438,7 @@ def handle(payload, state_dir=None):
                 remember_switch(state, turn)
                 sessions.advance_revision(state)
             elif not duplicate:
-                record_request(state, request, turn, switch)
+                record_request(state, request, turn, switch, more_parts=len(requests) > 1)
             if request and not duplicate and (not paused or switch):
                 before = (list(state.get("contextHints", [])), natural_revision(state), state.get("hintOverflow"))
                 for text, source_offset in requests:
