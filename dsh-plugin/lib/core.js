@@ -366,7 +366,7 @@ export function applyGuardEvent(state, event) {
           ['pending', 'verified', 'repaired'].includes(check.status)) {
         const detail = Object.hasOwn(handoffDetails, check.detail) ? check.detail : null
         const handoff = { ...state.handoff, status: check.status, detail }
-        if (['recheck', 'orderOnly'].includes(detail) && check.status === 'pending') handoff.review = reviewIssue(check.review)
+        if (['recheck', 'orderOnly', 'conflict'].includes(detail) && check.status === 'pending') handoff.review = reviewIssue(check.review)
         return touch(state, { handoff }, time)
       }
       if (row?.role !== 'user' || source?.kind !== PROBE_SOURCE || source.form !== 'notice' ||
@@ -1494,6 +1494,11 @@ const handoffDetails = {
 // Only bounded numeric locations and known reasons cross the event boundary.
 function reviewIssue(value) {
   const reason = value?.reason
+  if (reason === 'conflict') {
+    const { line } = value
+    if (Number.isInteger(line) && line > 0 && line <= 65536) return { reason, line }
+    return
+  }
   if (typeof reason !== 'string' || !['changed', 'unsupported', 'ambiguous', 'missing', 'unrelated', 'privacy',
     'unavailable', 'route', 'timeout', 'limit', 'interrupted', 'provider', 'incomplete', 'format'].includes(reason)) return
   const { source, line } = value
@@ -1533,6 +1538,10 @@ export function handoffLabel({ status, detail, review }) {
     }
     const issue = detail === 'recheck' && reviewIssue(review)
     if (issue) return '交接单待核验，已编辑一次并逐字读回。' + reviewLabel(issue) + '。' + scope
+    const conflict = detail === 'conflict' && reviewIssue(review)
+    if (conflict?.reason === 'conflict') {
+      return '交接单待核验，请对照原话核对文稿第 ' + conflict.line + ' 行涉及的对象和适用范围。此提示并未判定原约束已撤回。' + scope
+    }
     const reason = ['boundary', 'structure', 'extra', 'conflict', 'missing', 'scope', 'privacy', 'unavailable', 'route', 'timeout', 'limit', 'interrupted', 'provider', 'incomplete', 'format', 'ambiguous', 'changed', 'unsupported', 'recheck'].includes(detail)
       ? handoffDetails[detail] : '请检查文稿和写入版本'
     return '交接单待核验，' + reason + '。' + scope
@@ -1598,7 +1607,7 @@ export function buildHandoffInstruction(state, { draftPath = '', marker = '' } =
   const lines = []
   lines.push('[[DSH-CONTEXT-GUARD:HANDOFF]]')
   lines.push('')
-  lines.push('用户已确认要写交接单。请**基于你当前上下文**（不要读取/搜索历史会话日志来补内容，凭回忆写；记不清就写“无法确认”）写一份完整的交接文档。')
+  lines.push('这是宿主发出的交接单写作指示。请**基于你当前上下文**（不要读取/搜索历史会话日志来补内容，凭回忆写；记不清就写“无法确认”）写一份完整的交接文档。')
   lines.push('')
   lines.push('先在心里逐项回忆本会话，再一次性写成 Markdown 文件。文档开头先写一段「用途：新对话冷启动」和「当前最重要的事实」，然后是下面全部章节，不允许用“未提供/待补充”占位：')
   lines.push('')
@@ -1615,6 +1624,9 @@ export function buildHandoffInstruction(state, { draftPath = '', marker = '' } =
   lines.push('')
   lines.push('写作要求：')
   lines.push('- 将用户原话（保留对象、时间和条件）与执行权限分开记录。不得把请求或写单确认写成已获授权、条件已满足或已执行。接手时按当前权限核对。')
+  lines.push('- 写入依据只记能核实的触发动作或用户原话，例如确有记录的 /guard handoff 命令。无法核实确认来源时标明无法核实。宿主指示不是用户原话。当前指示只写本交接单，不授予其他操作权限。')
+  lines.push('- 开头列出明确的现行要求。旧版与现行要求的区别、改动涉及的对象和依据写在第 4 节；如果涉及任务版本与授权的不同变化，分开记录。')
+  lines.push('- 用户未指定的交付形式或验收口径标为未指定。')
   lines.push('- 具体到路径、命令、行号级细节；不要写泛泛而谈的总结。')
   lines.push('- 只写你确实记得的；记不清的明确标注“无法确认”，禁止编造。')
   lines.push('- 结论必须能被文件或命令复核；不能复核的写成“口头/未验证”。')
@@ -1646,7 +1658,7 @@ export function buildHandoffInstruction(state, { draftPath = '', marker = '' } =
   lines.push(`把文件写到工作目录的 \`${draftPath || '.dsh-handoff/HANDOFF-<日期>.md'}\`（用 write 工具，目录不存在就创建）。`)
   lines.push('十节均用编号 Markdown 标题（例如 ## 1. 任务来源与授权边界）。末节正文结束后不要附加草稿注释或自我纠错。')
   lines.push('第 1 节如有本轮用户明确提出且仍生效的未固定直接禁令，先按原文独占一行列出，前后空行。不得拆掉条件，示例、撤销与授权不能当禁令。第 1 节另起一段，以“写入依据：”起头，仅说明本次交接单的确认来源和写入权限，前后留空行。把任务目标、资料范围及非目标写在第 2 节，避免把一般性的执行记录混入写入依据。')
-  lines.push('只将本请求所列固定禁令逐条写在第 9 节，不从旧对话继承授权。每条独占一行，格式为减号、空格、原文，不加引号、加粗或解释。')
+  lines.push('将本请求所列固定禁令逐条写在第 9 节，不从旧对话继承授权。每条独占一行，格式为减号、空格、原文，不加引号、加粗或解释。其他段落需要提及固定禁令时，指向第 9 节并保留其原意。')
   if (marker) lines.push('在第 10 节全部正文之后，最后单独写一行以下结束标记，只出现一次，后面不要再写内容：', marker)
   lines.push('仅创建这一个新文件。宿主会核对结构、固定约束和结束标记，另由当前模型核对本轮原话与新稿，限一次补回直接禁令、清理独立闲聊或明确改稿残句。写完后回复文件路径和三句话以内的摘要，说明核验回执。无回执或自知仍有错误时标为待核验，不再自行写入。不要把整篇文档粘贴回对话。')
   if (effective !== null) {

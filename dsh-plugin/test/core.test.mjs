@@ -1002,6 +1002,17 @@ test('handoff instruction demands the full session content', () => {
   assert.ok(!prompt.includes('要我写交接单'), 'the popup asks; the instruction does not')
 })
 
+test('handoff instruction distinguishes the host request from evidence of user authority', () => {
+  const prompt = buildHandoffInstruction(baseState(), { draftPath: '.dsh-handoff/HANDOFF-x.md' })
+  assert.match(prompt, /这是宿主发出的交接单写作指示/)
+  assert.doesNotMatch(prompt, /用户已确认要写交接单/)
+  assert.match(prompt, /能核实的触发动作或用户原话.*无法核实/)
+  assert.match(prompt, /只写本交接单.*其他操作/)
+  assert.match(prompt, /旧版与现行要求.*第 4 节/)
+  assert.match(prompt, /固定禁令.*第 9 节/)
+  assert.match(prompt, /未指定.*标为未指定/)
+})
+
 test('handoff markdown uses the seven-section framework', () => {
   const state = compact(baseState())
   state.report = parseReport(

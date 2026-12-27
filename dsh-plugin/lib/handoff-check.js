@@ -145,19 +145,17 @@ function checkPins(pins, rows, document, originals) {
   const directBans = new Set(pins.filter(pin => pin.direct && safeBan(pin.text)).map(pin => pin.text.replace(/。$/u, '')))
   const active = new Set(rows.filter(r => r.active && !r.historical).map(r => r.text))
   const mentions = compact(document)
-  if (pins.length && rows.some(row =>
+  const withdrawal = pins.length && rows.find(row =>
     (row.active || /禁令|约束|全部|所有|限制|规则|rules?|constraints?|restrictions?/iu.test(row.plain)) &&
-    inactive.test(row.plain))) {
-    return { detail: 'conflict' }
-  }
+    inactive.test(row.plain))
+  if (withdrawal) return { detail: 'conflict', line: withdrawal.line }
   for (const { text, restore, direct } of pins) {
     const action = compact(text.replace(denial, ''))
     if (!action) return { detail: 'conflict' }
-    if (rows.some(row => row.text !== text && row.key.includes(action) &&
-        (row.key === action || inactive.test(row.plain) ||
-        /(?:撤销|已取消|作废|失效|解除|不再|忽略|取消|可以|(?<!不)允许|授权|特批|批准|同意|改为|无需|例外|(?:^|[：: ])(?:请|现在|直接|立即)|\b(?:may|can|allowed?|instead|ignore|revoked|obsolete|now|go ahead)\b)/iu.test(row.plain)))) {
-      return { detail: 'conflict' }
-    }
+    const contrary = rows.find(row => row.text !== text && row.key.includes(action) &&
+      (row.key === action || inactive.test(row.plain) ||
+      /(?:撤销|已取消|作废|失效|解除|不再|忽略|取消|可以|(?<!不)允许|授权|特批|批准|同意|改为|无需|例外|(?:^|[：: ])(?:请|现在|直接|立即)|\b(?:may|can|allowed?|instead|ignore|revoked|obsolete|now|go ahead)\b)/iu.test(row.plain)))
+    if (contrary) return { detail: 'conflict', line: contrary.line }
     if (active.has(text) && !direct) continue
     // The owner can state an unpinned restriction under the authority
     // heading. Only a trailing Chinese full stop is optional. Never relax
@@ -240,13 +238,14 @@ export function inspectHandoff(text, pins, marker, prose) {
       const text = line.trim().replace(/^[-*+] +/u, '')
       const plain = text.normalize('NFKC').replace(/[\x60*_~\p{Cf}]/gu, '')
       if (inactive.test(plain) || /旧要求|历史约束|仅供参考|示例|\bexample\b/iu.test(plain)) historical = true
-      rows.push({ text, plain, key: compact(plain), section, historical, active: section === 0 || section === 9 })
+      rows.push({ text, plain, key: compact(plain), section, historical, line: index + 1, active: section === 0 || section === 9 })
     }
   }
   const intro = rows.filter(r => r.section === 0).map(r => r.text).join('\n')
   if (fence || section !== sections.length || !filled || !intro.includes('用途') ||
       !intro.includes('当前最重要的事实')) return pending('structure')
-  const { missing, detail } = checkPins(pins, rows, text, originals)
+  const { missing, detail, line } = checkPins(pins, rows, text, originals)
+  if (line) return { ...pending(detail), line }
   if (detail) return pending(detail)
   if (!spill && !missing.length) return { status: 'verified' }
   body.splice(insert, 0, ...missing)
@@ -326,6 +325,8 @@ async function checkWrite(ctx, job, exec, result, edits) {
   })
   let unresolved = false
   let plan = inspectHandoff(value.after, initial, job.marker, prose)
+  // Only cite a line from the original version just read back, never a proposed edit.
+  if (plan.detail === 'conflict' && plan.line) job.review = { reason: 'conflict', line: plan.line }
   if (job.users && (plan.status !== 'pending' || plan.detail === 'missing')) {
     const draft = value.after.slice(0, value.after.indexOf(job.marker))
     const rules = { safeBan, clearSource, compact }
