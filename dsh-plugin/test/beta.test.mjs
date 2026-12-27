@@ -1332,3 +1332,78 @@ test('suspended task retains only old reference, not ambiguous message or active
   await h.user('目标：新的隔离任务')
   assert.doesNotMatch((await h.execute('panel')).text,/公开材料|12 个匿名样本/u)
 })
+
+for (const [lang, goal, format, mismatch, withdrawal, pending] of [
+  ['zh', '目标：准备样张。', '输出格式用 CSV。', '把输出格式从 XML 改为 HTML。', '撤销 CSV 输出格式要求。', '还缺校验值。'],
+  ['en', 'New task: Prepare a sample.', 'Use CSV as the output format.', 'Change the output format from XML to HTML.',
+    'Withdraw the CSV output format requirement.', 'Still missing the checksum.'],
+]) {
+  test('owner lookup: distinguish unconfirmed, withdrawn and source text in '+lang, async t => {
+    const h = harness(await project(t), { autoProbe: false })
+    t.after(h.close)
+    await h.user(goal)
+    const original = format+'\n'+pending
+    await h.user(original)
+    await h.user(mismatch)
+    const lookup = async term => (await h.execute('find '+term)).text
+    const read = async id => (await h.execute('read '+id)).text
+    assert.match(await lookup('CSV'), /\[n1-1-1\].*用户陈述.*CSV/u)
+    assert.match(await lookup(pending.slice(0,-1)), /\[n1-2-1\].*待核验/u)
+    assert.match(await lookup('HTML'), /待核对.*HTML/u)
+    assert.match(await read('n2-1-1'), /待核对.*HTML/u)
+    await h.user(withdrawal)
+    const found = await lookup('CSV')
+    assert.match(found, /已撤回.*CSV/u)
+    const id = /\[(n[\d-]+)\].*已撤回/u.exec(found)[1]
+    assert.match(await read(id), /已撤回.*CSV/u)
+    assert.match(found, /\[m1\].*原话.*不代表当前要求.*CSV/u)
+    assert.equal((await h.execute('read n1-1-1')).kind, 'error')
+    await h.user('目标：准备另一张目录。')
+    assert.doesNotMatch(await lookup('CSV'), /用户陈述/u)
+    const source = await read('m1')
+    assert.match(source, /原话.*不代表当前要求/u)
+    assert.ok(source.endsWith(original))
+    assert.doesNotMatch((await h.execute('handoff draft')).text, /CSV|HTML/u)
+    assert.deepEqual(h.followups, [])
+  })
+}
+
+test('owner lookup: mark cropped history and keep the exact source readable', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  const line = 'before '.repeat(18)+'PLAIN-39'+' after'.repeat(22)
+  await h.user(line)
+  const found = (await h.execute('find PLAIN-39')).text
+  assert.match(found, /\[m0\].*….*PLAIN-39.*…/u)
+  assert.ok((await h.execute('read m0')).text.endsWith(line))
+  await h.user('Full short sample.')
+  assert.doesNotMatch((await h.execute('find short sample')).text, /…/u)
+})
+
+test('owner lookup: preserve source IDs, code points and candidate goal labels', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('请帮我整理样张。')
+  assert.match((await h.execute('read u0-1')).text, /待核对.*样张/u)
+  assert.match((await h.execute('read m00')).text, /^\[m0\]/u)
+  await h.user('🌻'.repeat(40)+'NEEDLE'+'🌻'.repeat(40))
+  const preview = (await h.execute('find NEEDLE')).text
+  assert.match(preview, /….*NEEDLE.*…/u)
+  assert.equal(Buffer.from(preview).toString(), preview)
+})
+
+test('owner lookup: local draft asks for the complete file when copying only the starter', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('目标：校对样张。')
+  await h.user('输出格式用 CSV。\n还缺校验值。')
+  const draft = (await h.execute('handoff draft')).text
+  const starter = draft.split('## 新对话开场白')[1].split('---')[1]
+  assert.match(starter, /完整交接单/u)
+  assert.match(starter, /读不到.*先.*索取/u)
+  assert.match(starter, /不授予.*权限/u)
+  assert.match(draft, /用户陈述.*CSV/u)
+  assert.match(draft, /待核验.*还缺校验值/u)
+  assert.doesNotMatch(starter, /CSV|还缺校验值/u)
+  assert.deepEqual(h.followups, [])
+})
