@@ -382,7 +382,9 @@ export function apply(ctx, config) {
         if (note) draftHints.set(session, { project:hint.project, seq:committed.seq, note })
       }
     }
-    if (boundary.kind === 'unknown' && existing) tasks.set(session, { ...existing, through: event.seq - 1 })
+    // Freeze the last confirmed messages without losing the checkpoint's
+    // identity. currentTask still withholds this card from recall and delivery.
+    if (boundary.kind === 'unknown' && existing) existing.through = event.seq - 1
     if (existing && !resumesTask(text)) existing.changed = event.seq
     if (boundary.kind === 'start') {
       const project = existing?.project ?? projectScope(session)
@@ -416,9 +418,10 @@ export function apply(ctx, config) {
     if (!['edit', 'write'].includes(exec?.name)) return null
     const session = exec.agent?.session
     if (!session || exec.agent !== agentOf(session) || !isMainSession(session) || guestTurns.has(session)) return null
-    const task = currentTask(session)
+    // A pause can keep a denial in force, never grant a tool permission.
+    const task = retainedTask(session)
     const compact = compactTasks.get(session)
-    if (!task || compact?.task !== task || !compact.id) return null
+    if (!task || compact?.fileTask !== task || !compact.id) return null
     const state = readState(session)
     // Cache historical extraction across unrelated tool calls. A changed task,
     // pin revision, or compression must never reuse these rows.
@@ -1114,7 +1117,9 @@ export function apply(ctx, config) {
         if (isMainSession(session)) {
           // In the gap before a fork can see this checkpoint, use the local
           // card/summary comparison only. A later audit observes assisted context.
-          compactTasks.set(session, { id, seq: event.seq, task: currentTask(session), waiting, ready: waiting && options.autoProbe })
+          const task = currentTask(session)
+          const fileTask = guestTurns.has(session) ? null : task ?? retainedTask(session)
+          compactTasks.set(session, { id, seq: event.seq, task, fileTask, waiting, ready: waiting && options.autoProbe })
         }
         if (!waiting) scheduleAutoProbe(session, event.seq)
       }

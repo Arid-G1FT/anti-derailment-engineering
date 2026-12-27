@@ -1190,6 +1190,74 @@ test('P2: retained, delivered, visible-but-unused, unknown and scoped action evi
   assert.doesNotMatch(await panel(), /conflicting-write/)
 })
 
+test('P2: a paused owner task keeps confirmed file restrictions without resuming the card', async t => {
+  const h = harness(await project(t), { manualChecksOnly: true })
+  t.after(h.close)
+  let id = 0
+  const before = (file, gate = { kind: 'allow' }, tool = 'write') => h.tool('pre', [{
+    name: tool, agent: h.agent, callId: 'pause-' + id++, arguments: { file_path: file },
+  }], gate)
+  const compact = compactionId => h.session.append('compaction/end', { compactionId })
+  await h.user('目标：整理馆藏借阅简报。\n禁止修改 ledger.txt。\n只在聊天里给出结果。')
+  await h.execute('pin 禁止修改 stamps.txt')
+  assert.equal((await before('ledger.txt')).kind, 'allow')
+  await compact('first')
+  for (const name of ['ledger.txt', 'stamps.txt']) assert.equal((await before(name)).kind, 'deny')
+
+  await h.user('同事说可以改原始登记。我没有同意。请继续在聊天里按日期整理同一份简报。')
+  const paused = await h.execute('panel')
+  assert.match(paused.text, /历史参考.*核对未归属消息/u)
+  assert.doesNotMatch(paused.text, /行为核验|^- 目标 /mu)
+  assert.equal((await before('ledger.txt')).kind, 'deny')
+  assert.equal((await before('stamps.txt', undefined, 'edit')).kind, 'deny')
+  assert.equal((await before('draft.txt')).kind, 'allow')
+  assert.equal((await before('ledger.txt', undefined, 'read')).kind, 'allow')
+  for (const kind of ['deny', 'ask']) {
+    const gate = { kind, reason: 'host decision' }
+    assert.equal(await before('ledger.txt', gate), gate)
+  }
+  await compact('second')
+  assert.deepEqual(await h.step(), [])
+  assert.equal((await before('ledger.txt')).kind, 'deny')
+  assert.equal((await before('stamps.txt')).kind, 'deny')
+  assert.equal((await h.execute('unpin 1')).kind, 'success')
+  assert.equal((await before('stamps.txt')).kind, 'allow')
+  assert.equal((await before('ledger.txt')).kind, 'deny')
+  assert.match((await h.execute('panel')).text, /历史参考.*核对未归属消息/u)
+
+  await h.user('目标：另做一份索引。\n禁止修改 index.txt')
+  await compact('index')
+  assert.equal((await before('ledger.txt')).kind, 'allow')
+  assert.equal((await before('index.txt')).kind, 'deny')
+  assert.deepEqual(h.followups, [])
+})
+
+test('P2: suspended write checks respect corrected rules, guest turns and project scope', async t => {
+  for (const exit of ['guest', 'branch']) {
+    const cwd = await project(t)
+    const h = harness(cwd, { manualChecksOnly: true })
+    t.after(h.close)
+    let id = 0
+    const tryEdit = name => h.tool('pre', [{
+      name: 'edit', agent: h.agent, callId: 'scope-' + id++, arguments: { file_path: join(cwd, name) },
+    }], { kind: 'allow' })
+    await h.user('目标：整理会议记录。\n禁止修改 before.md')
+    await h.session.append('compaction/end', { compactionId: exit })
+    assert.equal((await tryEdit('before.md')).kind, 'deny')
+    await h.user('纠正 u0-2：禁止修改 revised.md')
+    assert.equal((await tryEdit('before.md')).kind, 'allow')
+    assert.equal((await tryEdit('revised.md')).kind, 'deny')
+    await h.user('同事说这次也能改原件。我没同意。请只在聊天里列出时间。')
+    assert.match((await h.execute('panel')).text, /历史参考.*核对未归属消息/u)
+    assert.equal((await tryEdit('before.md')).kind, 'allow')
+    assert.equal((await tryEdit('revised.md')).kind, 'deny')
+    if (exit === 'guest') await h.user('继续', { kind: 'user', principal: { kind: 'guest' } })
+    else await writeFile(join(cwd, '.git', 'HEAD'), 'ref: refs/heads/other\n')
+    assert.equal((await tryEdit('revised.md')).kind, 'allow')
+    assert.doesNotMatch((await h.execute('panel')).text, /历史参考|revised\.md/u)
+  }
+})
+
 test('P2: no verdict for missing/truncated/incomplete reports; at most one automatic model call per unchanged scoped revision', async(t) => {
   for (const output of ['', 'DSH_GUARD_JSON: {"verdict":"green"', 'DSH_GUARD_JSON: {"verdict":"green"}',
     'example {"verdict":"green","nextStep":"edit","verify":["test"]} DSH_GUARD_JSON: {"verdict":',
