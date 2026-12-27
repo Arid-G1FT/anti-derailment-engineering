@@ -1270,6 +1270,8 @@ test('handoff semantic: use only current owner task and new draft, repair once a
   assert.equal(r.status, 'repaired')
   assert.equal(r.edits.length, 1)
   assert.ok(!r.content.includes(tangent))
+  assert.match(r.label, /只对照了写单前最近 2 条用户消息.*更早.*核对/u)
+  assert.match(r.delivered.content[0].text, /最近 2 条用户消息/u)
   assert.ok(r.content.includes('- ' + unpinned))
   assert.equal(llm.calls.length, 2)
   for (const call of llm.calls) {
@@ -1292,6 +1294,7 @@ test('handoff semantic: unpinned inline ban, uncertain recheck never retries the
   assert.equal(r.edits.length, 1)
   assert.ok(r.content.includes(unpinned))
   assert.equal(r.status, 'pending')
+  assert.match(r.label, /已编辑.*只对照了写单前最近 1 条用户消息.*更早/u)
   assert.equal(llm.calls.length, 2)
 })
 
@@ -1318,6 +1321,52 @@ test('handoff semantic: unsafe claims, ambiguous scope, credentials and invalid 
     assert.equal(r.edits.length, 0)
     assert.equal(r.content, body)
     if (msg.includes('密码')) assert.equal(llm.calls.length, 0)
+  }
+})
+
+test('handoff coverage: earlier material stays out and the receipt says what was compared', async t => {
+  const next = '请按刚才的资料在对话里写一条通知。'
+  for (const room of ['甲', '乙']) {
+    const llm = reviewer(okReview)
+    const r = await handoffCheck(t, handoffBody, { llm, users: ['会场是' + room + '厅。', next] })
+    assert.equal(r.status, 'verified')
+    assert.equal(llm.calls.length, 1)
+    assert.deepEqual(JSON.parse(llm.calls[0].messages[0].content[0].text).users, { u1: next })
+    for (const text of [r.statusText, r.label, r.delivered.content[0].text]) {
+      assert.match(text, /只对照了写单前最近 1 条用户消息/u)
+      assert.doesNotMatch(text, /[甲乙]厅|本轮原话未发现/u)
+    }
+    assert.match(r.requestText, /选入的用户消息.*另行计费.*较早.*范围/u)
+    assert.match(r.label, /更早.*核对/u)
+    const changed = { ...r.receipt.source.guardHandoff, reviewedMessages: 8 }
+    const [admitted] = await r.admit([{ ...r.receipt, source: { ...r.receipt.source, guardHandoff: changed } }])
+    assert.equal(admitted.source.guardHandoff.reviewedMessages, 1)
+    assert.doesNotMatch(admitted.content[0].text, /8 条/u)
+  }
+})
+
+test('handoff coverage: a completed but uncertain review explains its limited evidence', async t => {
+  const users = ['一号厅在东侧。', '还需留一个扶梯口。', '请按刚才的两条材料写一张告示。']
+  for (const fidelity of ['unclear', 'changed', 'unsupported']) {
+    const llm = reviewer({ ...okReview, fidelity })
+    const r = await handoffCheck(t, handoffBody, { users, llm })
+    assert.equal(r.status, 'pending')
+    assert.equal(r.edits.length, 0)
+    assert.equal(llm.calls.length, 1)
+    assert.deepEqual(JSON.parse(llm.calls[0].messages[0].content[0].text).users, { u1: users[2] })
+    assert.equal(r.receipt.source.guardHandoff.reviewedMessages, 1)
+    assert.equal(r.delivered.source.guardHandoff.reviewedMessages, 1)
+    for (const text of [r.statusText, r.label, r.delivered.content[0].text]) {
+      assert.match(text, /待核验.*只对照了写单前最近 1 条用户消息/u)
+      assert.doesNotMatch(text, /未发现明确偏差|审核通过|一号厅|扶梯口/u)
+    }
+    assert.match(r.label, /更早.*核对/u)
+  }
+  for (const source of [users, ['凭据：合成']]) {
+    const r = await handoffCheck(t, handoffBody, { users: source, llm: reviewer(null) })
+    assert.equal(r.status, 'pending')
+    assert.equal(r.delivered.source.guardHandoff.reviewedMessages, undefined)
+    assert.doesNotMatch(r.label, /条用户消息|未发现明确偏差/u)
   }
 })
 
@@ -1425,6 +1474,40 @@ test('handoff semantic: inline restriction requires a current label and literal 
     assert.equal(r.edits.length, 0)
     assert.equal(r.content, body)
   }
+})
+
+test('handoff semantic: the review checks historical attribution without turning progress into an instruction', async t => {
+  const message = '请撤回旧说法中的“已发车”。现在只在这里写一行候车提示。'
+  const invented = '用户先前要求印一张时刻表，现改为一句候车提示。'
+  const body = handoffBody.replace('记录 4', invented)
+  const llm = reviewer({ ...okReview, fidelity: 'changed' })
+  const r = await handoffCheck(t, body, { llm, users: [message] })
+  assert.equal(r.status, 'pending')
+  assert.equal(r.content, body)
+  assert.equal(r.edits.length, 0)
+  const [call] = llm.calls
+  const input = JSON.parse(call.messages[0].content[0].text)
+  assert.equal(input.users.u1, message)
+  assert.ok(Object.values(input.draft).includes(invented))
+  assert.match(call.system, /撤回.*旧说法.*旧任务.*changed/u)
+  assert.match(call.system, /一般工作进度不在本次审核范围/u)
+})
+
+test('handoff semantic: history outside the review window needs verification, not automatic correction', async t => {
+  const old = '目标：请给展馆写参观手册。'
+  const current = '目标：只拟一句展览延期说明。'
+  const body = handoffBody.replace('记录 4', '用户此前请我写参观手册，这次只拟延期说明。')
+  const llm = reviewer({ ...okReview, fidelity: 'unclear' })
+  const r = await handoffCheck(t, body, { users: [old, current], llm })
+  assert.equal(r.status, 'pending')
+  assert.equal(r.receipt.source.guardHandoff.detail, 'ambiguous')
+  assert.equal(r.content, body)
+  assert.equal(r.edits.length, 0)
+  assert.equal(llm.calls.length, 1)
+  const [call] = llm.calls
+  assert.deepEqual(JSON.parse(call.messages[0].content[0].text).users, { u1: current })
+  assert.match(call.system, /仅凭.*未收录.*不能.*changed/u)
+  assert.match(call.system, /无法核实.*旧要求.*unclear/u)
 })
 
 test('handoff semantic: distinguish model stop reasons and never echo remote failure messages', async t => {

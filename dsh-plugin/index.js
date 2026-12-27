@@ -1436,7 +1436,7 @@ export function apply(ctx, config) {
               '已把写交接单的请求交给模型，尚未确认写入。生成交接单可能经云端并计费。',
               requested.uncertain
                 ? '本次将跳过写后的模型审核，请手动核对。'
-                : '满足核验条件时，当前模型还会审核本轮用户原话与新稿，可能另行计费。',
+                : '满足核验条件时，当前模型还会对照选入的用户消息审核新稿，可能另行计费。较早的材料可能不在审核范围内。',
               ...(requested.target ? [requested.target] : []),
               ...(requested.uncertain ? [HANDOFF_SCOPE_NOTICE + '。'] : []),
               '用 `/guard status` 查看写入和核验状态。核对后请把完整正文提供给新会话。',

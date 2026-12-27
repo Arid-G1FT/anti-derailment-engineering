@@ -37,6 +37,19 @@ function baseState() {
   return initialGuardState({ cwd })
 }
 
+test('handoff coverage: an older receipt or invalid count never implies full coverage', () => {
+  for (const reviewedMessages of [undefined, -1, 0, 25, 1.5, '2', 'PRIVATE']) {
+    const r = { status: 'verified', detail: 'reviewed', reviewedMessages }
+    assert.match(handoffLabel(r), /未记录.*消息条数/u)
+    assert.doesNotMatch(handoffLabel(r), /旧回执/u)
+    assert.doesNotMatch(handoffLabel(r), /PRIVATE|最近.*条用户消息|本轮原话未发现/u)
+  }
+  assert.match(handoffLabel({ status: 'verified', detail: 'reviewed', reviewedMessages: 24 }), /最近 24 条用户消息/u)
+  for (const r of [{ status: 'pending', detail: 'limit' }, { status: 'verified' }, { status: 'repaired', detail: 'pins' }]) {
+    assert.doesNotMatch(handoffLabel({ ...r, reviewedMessages: 4 }), /最近 4 条用户消息/u)
+  }
+})
+
 test('handoff recovery is conditional and visible only to the user', () => {
   const display = (status, detail) => {
     const handoff = { id: 'A', status, detail, path: native('.dsh-handoff/HANDOFF-2026-12-27T06-00-00-000Z-aabbccdd.md') }
@@ -44,6 +57,11 @@ test('handoff recovery is conditional and visible only to the user', () => {
     assert.doesNotMatch(handoffLabel(handoff), /\/guard handoff|重新生成/)
     return [buildStatusText(state), buildView(state).handoff.label]
   }
+  for (const text of display('pending', 'limit')) {
+    assert.match(text, /审核答复达到输出上限.*保留原稿.*原话.*撤回.*授权.*下一步/u)
+    assert.doesNotMatch(text, /请等|重新请求|写作已达到|审核通过/u)
+  }
+  assert.doesNotMatch(handoffLabel({ status: 'pending', detail: 'limit' }), /保留原稿/)
   const waiting = display('requested')
   assert.doesNotMatch(waiting[0], /\/guard status/)
   assert.match(waiting[1], /\/guard status/)
@@ -1221,6 +1239,17 @@ test('handoff instruction demands the full session content', () => {
   assert.match(prompt, /do not touch the public API/)
   assert.match(prompt, /\.dsh-handoff\/HANDOFF-x\.md/)
   assert.ok(!prompt.includes('要我写交接单'), 'the popup asks; the instruction does not')
+})
+
+test('handoff instruction keeps history and evidence proportional to the actual request', () => {
+  const prompt = buildHandoffInstruction(baseState())
+  assert.match(prompt, /短任务.*十节.*无.*不得.*补写/u)
+  assert.match(prompt, /撤回.*旧说法.*倒推.*旧任务/u)
+  assert.match(prompt, /纯对话.*原话.*回复.*不.*查文件/u)
+  assert.match(prompt, /写作规则.*只适用于.*交接单.*不得.*接手人.*验收条件/u)
+  assert.match(prompt, /材料.*原意.*后文.*不重复/u)
+  assert.doesNotMatch(prompt, /明确标注“无法确认”/u)
+  assert.doesNotMatch(prompt, /状态必须对应真实文件|结论必须能被文件或命令复核/u)
 })
 
 test('handoff instruction keeps only the supported next steps and prior evidence', () => {

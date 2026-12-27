@@ -4,12 +4,12 @@ import { localAbsolute } from './card-host.js'
 import { directBan, isolatedAside, reviewDraft } from './handoff-review.js'
 import { alignments, restoration } from './handoff-restore.js'
 import { privateOrAuthority } from './session-card.js'
-import { PROBE_SOURCE, parseGuardCommand, handoffLabel } from './core.js'
+import { PROBE_SOURCE, parseGuardCommand, handoffLabel, hasSemanticVerdict } from './core.js'
 
 const MAX_BYTES = 64 * 1024
 const sections = ['任务来源', '目标与完成标准', '进度盘点', '关键决策', '涉及文件', '已知坑', '当前卡点', '下一步', '约束', '复跑命令']
-function receiptContent(status, detail, review) {
-  const text = handoffLabel({ status, detail, review }) + ' 未经人工抽验。回复时说明此结果。不要再次写入或另建文件。'
+function receiptContent(receipt) {
+  const text = handoffLabel(receipt) + ' 未经人工抽验。回复时说明此结果。不要再次写入或另建文件。'
   return [{ type: 'text', text }]
 }
 
@@ -27,7 +27,10 @@ export function admitHandoffReceipts(messages, sessionId, latest) {
     const { id, session, callId } = check
     const current = { id, session, callId, status, detail: latest.detail ?? null }
     if (latest.review) current.review = latest.review
-    return [{ ...row, source: { ...row.source, guardHandoff: current }, content: receiptContent(status, current.detail, current.review) }]
+    if (status === latest.status && hasSemanticVerdict(current) && latest.reviewedMessages) {
+      current.reviewedMessages = latest.reviewedMessages
+    }
+    return [{ ...row, source: { ...row.source, guardHandoff: current }, content: receiptContent(current) }]
   })
 }
 
@@ -538,11 +541,13 @@ export function installHandoffCheck(ctx, observeRead) {
       // A missing capability, denied edit or stale target cannot prove repair.
     }
     if (job.cancelled || exec.signal.aborted) return decision
+    const guardHandoff = { id: job.id, session: exec.agent.session.id, callId: exec.callId, status, detail: job.detail ?? null }
+    if (job.review) guardHandoff.review = job.review
+    if (hasSemanticVerdict(guardHandoff) && job.users?.length) guardHandoff.reviewedMessages = job.users.length
     const receipt = {
       role: 'user', id: randomUUID(),
-      source: { kind: PROBE_SOURCE, form: 'notice', summary: '交接单核验',
-        guardHandoff: { id: job.id, session: exec.agent.session.id, callId: exec.callId, status, detail: job.detail ?? null, ...(job.review ? { review: job.review } : {}) } },
-      content: receiptContent(status, job.detail, job.review),
+      source: { kind: PROBE_SOURCE, form: 'notice', summary: '交接单核验', guardHandoff },
+      content: receiptContent(guardHandoff),
     }
     return { ...decision, additionalContexts: [...decision.additionalContexts ?? [], receipt] }
   })

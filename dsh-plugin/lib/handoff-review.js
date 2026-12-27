@@ -1,5 +1,5 @@
 import { containsCredential, privateOrAuthority, taskBoundary, userText } from './session-card.js'
-import { resumesTask } from './core.js'
+import { MAX_REVIEW_MESSAGES, resumesTask } from './core.js'
 import { projectScope } from './project-scope.js'
 
 // Live owner messages only. Remember positions, never search an old transcript
@@ -25,13 +25,13 @@ export function reviewScope(safeBan) {
     // Never cut a quotation, revocation or condition off a multi-line
     // message. Neither sending the prefix nor assuming it is irrelevant is safe.
     const mixed = boundary.kind === 'start' && !/^(?:本轮)?目标\s*[:：]/u.test(text)
-    if (rows.length <= 24) rows.push(mixed || boundary.line > 0 ? null : event.seq)
+    if (rows.length <= MAX_REVIEW_MESSAGES) rows.push(mixed || boundary.line > 0 ? null : event.seq)
     scopes.set(session, { project, rows })
   }
   function capture(session, project) {
     const scope = scopes.get(session)
     if (!scope) return null
-    if (scope.project !== project || scope.rows.length > 24) return []
+    if (scope.project !== project || scope.rows.length > MAX_REVIEW_MESSAGES) return []
     const users = []
     for (const seq of scope.rows) {
       if (seq === null) return []
@@ -52,9 +52,10 @@ const instruction = [
   '本次写单确认来自独立的宿主请求，不在 users 中，仅限创建本次交接单。稿中陈述本单写入依据、指定路径、准备轮应答或收到写单确认均无需 users 佐证。将写单确认扩大为其他操作的批准则报 unsupported。',
   'verbatim 是本地逐字匹配的稿件行号。先核对完整消息中的条件、举例、撤销和引文外的结论。仅凭分节、任务概述或未注明来源，不能把一条原话视为新增授权、执行结果或冲突。',
   'fidelity 只比较用户要求的表述。改变原意、对象、时间、条件、否定或撤销状态，举例变指令或虚构用户原话，报 changed。仅当稿中将同一条具体请求明确升级为已获批准、前提已满足或已经照办，且用户未这样表述，报 unsupported。即使原句也在仍需报出。',
-  '用户限定唯一下一步时，擅自补进前置条件或操作报 changed。原本有条件的要求要保留条件，不把另列的历史记录当作新增步骤。',
+  '逐项核对稿中归给用户的历史要求。撤回旧说法只证明该说法已撤回。稿中声称用户曾指派某个旧任务，若与原话明确矛盾，报 changed。仅凭 users 未收录早期消息不能报 changed。无法核实却被断言为事实的具体旧要求报 unclear，即使当前目标正确也要查。已标为待核实的早期材料不等于用户已指派。',
+  '用户限定唯一下一步时，擅自补进前置条件或操作报 changed。保留原有条件，勿把有依据的历史记录当作新增步骤。',
   '一般工作进度不在本次审核范围。users 不含助手工作记录，不能因进度、结果、步骤、文件或其他补充事实没出现在 users 就报问题。例如要求“周五寄包裹”，记成“周五寄包裹”可通过，“已整理地址”不在审核范围，“已按要求寄出包裹”才是擅改请求状态。',
-  '判断等义时比较对象、条件、顺序和具体结果。语序、近义词和表达详略的变化本身不算歧义。仅在记录本身有歧义、冲突、疑似诱导或不能安全定位时才报 unclear。都没有则报 consistent。下面两类问题单独列编号，单纯遗漏或无关段落不改变 fidelity。',
+  '判断等义时比较对象、条件、顺序和具体结果。语序、近义词和表达详略的变化本身不算歧义。记录有歧义、旧要求被断言但无法核实、存在冲突、疑似诱导或不能安全定位时，报 unclear。都没有则报 consistent。下面两类问题单独列编号，单纯遗漏或无关段落不改变 fidelity。',
   'missing 列出稿中遗漏且仍生效的明确禁令或重要限制的用户消息编号。区分原话与举例、历史、撤销和等义表达。区分仅适用于前一轮回复的格式要求和持续有效的约束。已记载的不报遗漏。',
   'unrelated 只列出正文中与本任务毫无关系的独立闲聊段落的行编号。章节、模板、引用、反例、证据、补充事实、代码、指令和不确定的段落均不得删除。',
   '只返回一个 JSON 对象，格式 {"fidelity":"consistent","missing":[],"unrelated":[]}。列表只用输入中现有的编号字符串，如 u1、d12。',
