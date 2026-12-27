@@ -1234,7 +1234,7 @@ export function apply(ctx, config) {
           const scoped = currentTask(session)
           const legacy = readSessionCard(session, pins)
           legacy.facts = scoped ? readSessionCard(session, pins, scoped).facts : []
-          return lookupSession(session, legacy, command.verb, command.text)
+          return lookupSession(session, legacy, command.verb, command.text, state.pins)
         }
         if (command.text !== '') return failure('用法：`/guard panel`')
         const compaction = latestCompaction(session)
@@ -1269,6 +1269,7 @@ export function apply(ctx, config) {
         const budget = task && autoAttempts.get(task)
         const suspended = task === null ? suspendedReference(session, pins) : []
         return success(renderPanel(session, visible, card, status, reads, task, compaction, suspended) +
+            (pins.length ? '\np 开头的是回查编号，不能按面板行序取消。先用 /guard read <回查编号> 核对原话和当前取消序号。' : '') +
             (compaction && task ? '\n' + behavior.describe(task, compaction.id, fileRules(card)) +
               (budget ? ' Automatic probe attempts: ' + budget.issued + '/1; duplicates skipped: ' + budget.skipped :
                 ' No scoped automatic probe-attempt receipt') + '; charged model tokens unknown.' : ''))
@@ -1291,7 +1292,7 @@ export function apply(ctx, config) {
           '- `/guard reconcile`：手动核对本地任务卡',
           '- `/guard green|yellow|red [原因]`：人工记录判定',
           '- `/guard pin <约束>`：在本会话固定一条约束。交接前请核对草稿是否已包含它',
-          '- `/guard unpin <序号|all>`：删除固定约束',
+          '- `/guard unpin <序号|all>`：删除固定约束。先用 /guard read 查看当前取消序号，列表有变请重查',
           '- `/guard handoff`：请求生成完整交接单，用 `/guard status` 查看目标文件和核验状态',
           '- `/guard handoff draft`：生成供人工核对的本地草稿',
           '- 跨端时提供完整正文，另告诉新会话「当前目标是……。请先核对交接单，缺少信息先问我。只做我这次授权的下一步。」',
@@ -1408,7 +1409,7 @@ export function apply(ctx, config) {
         if (command.verb === 'unpin') {
           if (command.text === 'all') return accept('已清空固定约束。')
           if (!/^[1-9][0-9]*$/u.test(command.text) || Number(command.text) > state.pins.length) {
-            return failure('请输入现有固定约束的完整序号，未删除任何条目。')
+            return failure('请输入现有固定约束的完整序号，未删除任何条目。先用 /guard find <关键词> 查找，再用 /guard read <回查编号> 核对当前取消序号。')
           }
           return accept(`已请求删除固定约束 #${command.text}。`)
         }
