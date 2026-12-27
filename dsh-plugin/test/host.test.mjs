@@ -3,6 +3,7 @@ import test from 'node:test'
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { projectScope } from '../lib/project-scope.js'
 import { inspectHandoff, workspaceLine } from '../lib/handoff-check.js'
 import { apply } from '../index.js'
@@ -94,7 +95,7 @@ const handoffBody = [
 const stray = '}Oops need fix.'
 
 async function handoffCheck(t, body, options = {}) {
-  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'guard-verify-')))
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), options.workspace ? 'guard-verify- local-' : 'guard-verify-')))
   t.after(() => rm(cwd, { recursive: true, force: true }))
   if (options.workspace) {
     options = { ...options, ...options.workspace(cwd) }
@@ -287,6 +288,24 @@ test('handoff workspace: original restrictions stay intact and paths in sources 
   }
 })
 
+test('handoff workspace: encoded file links in either source never reach the reviewer', async t => {
+  for (const inBody of [true, false]) {
+    const llm = reviewer(okReview)
+    const r = await handoffCheck(t, handoffBody, {
+      llm, users: [topic],
+      workspace(cwd) {
+        const url = pathToFileURL(join(cwd, 'notes.md')).href
+        assert.match(url, /%20/u)
+        const link = '[依据](' + url + ')'
+        return inBody ? { body: withAside(link) } : { users: [topic + '\n' + link] }
+      },
+    })
+    assert.equal(r.status, 'pending')
+    assert.equal(llm.calls.length + r.edits.length, 0)
+    assert.doesNotMatch(r.label, /guard-verify-|file:|%20/u)
+  }
+})
+
 test('handoff workspace: never cite a line when the native readback is stale', async t => {
   const llm = reviewer(okReview)
   const r = await handoffCheck(t, handoffBody, {
@@ -302,6 +321,19 @@ test('handoff workspace: relative references still receive normal review', async
   const r = await handoffCheck(t, withAside('参见 `materials/notes.md`。'), { users: [topic], llm })
   assert.equal(r.status, 'verified')
   assert.equal(llm.calls.length, 1)
+})
+
+test('handoff workspace: distinguish local file links, URLs and Unicode relative paths', () => {
+  for (const [cwd, link] of [
+    ['D:\\Office\\New Team', 'file:///D:/Office/New%20Team/notes.md'],
+    ['/srv/New Team', 'file:///srv/New%20Team/notes.md'],
+    ['/srv/样品', 'file://localhost/srv/%E6%A0%B7%E5%93%81/notes.md'],
+  ]) {
+    assert.equal(workspaceLine('[资料](' + link + ')', cwd), 1)
+  }
+  assert.equal(workspaceLine('[资料](资料/srv/samples/notes.md)', '/srv/samples'), 0)
+  assert.equal(workspaceLine('[示例](https://example.test/D:/Office/sample/notes.md)', 'D:\\Office\\sample'), 0)
+  assert.equal(workspaceLine('file:///bad/%ZZ\n项目：/srv/samples/', '/srv/samples'), 2)
 })
 
 test('handoff workspace: match complete directory names on either host', () => {

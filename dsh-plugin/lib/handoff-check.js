@@ -308,13 +308,18 @@ export function workspaceLine(text, cwd) {
   const windows = /^[a-z]:[\\/]/iu.test(cwd)
   const normalize = value => windows ? value.replace(/[\\/]+/gu, '/').toLowerCase() : value
   const root = normalize(cwd).replace(/\/+$/u, '')
+  const embedded = windows ? /[\w./-]/u : /[\p{L}\p{M}\p{N}_./-]/u
   if (!root || (windows && root.length === 2)) return 0
   const lines = text.split('\n')
   for (const [i, line] of lines.entries()) {
-    const value = normalize(line)
+    const value = normalize(line.replace(/\bfile:\/\/(?:localhost)?(\/[^\s`"'<>]+)/giu, (url, path) => {
+      try {
+        const decoded = decodeURIComponent(path)
+        return ' ' + (windows ? decoded.replace(/^\/(?=[a-z]:\/)/iu, '') : decoded)
+      } catch { return url }
+    }))
     for (let at = value.indexOf(root); at >= 0; at = value.indexOf(root, at + 1)) {
-      if (!windows && at && /[\w./-]/u.test(value[at - 1]) &&
-          value.slice(Math.max(0, at - 7), at) !== 'file://') continue
+      if (at && embedded.test(value[at - 1])) continue
       const end = at + root.length
       if (end === value.length || /[\/\s`"'<>)}\],;:!?*|，。；：！？）】」』”’]/u.test(value[end]) ||
           (value[end] === '.' && (end + 1 === value.length || /\s/u.test(value[end + 1])))) return i + 1
