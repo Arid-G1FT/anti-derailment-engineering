@@ -475,6 +475,65 @@ test('panel reports 64 native write receipts and five summary rows as coverage',
   assert.doesNotMatch(result.text, /原件丢失|建议由用户判断是否交接/)
 })
 
+test('pin lookup gives current removal numbers rather than panel or search order', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('目标：核对两张通知。')
+  const pin = async text => {
+    assert.equal((await h.execute('pin '+text)).kind, 'success')
+    return 'p'+h.state.pins.at(-1).seq
+  }
+  const first = await pin('禁止修改 notice-a.md')
+  const next = await pin('禁止修改 notice-b.md')
+  const panel = (await h.execute('panel')).text
+  assert.ok(panel.includes('['+next+']') && panel.indexOf('['+next+']') < panel.indexOf('['+first+']'))
+  assert.match(panel, /回查编号.*不能按.*行序.*guard read/u)
+  const hits = (await h.execute('find notice-')).text.split('\n')
+  assert.ok(hits.some(line => line.includes('['+first+']') && line.includes('当前取消序号 1')))
+  assert.ok(hits.some(line => line.includes('['+next+']') && line.includes('当前取消序号 2')))
+  assert.match((await h.execute('find notice-b')).text, /当前取消序号 2/u)
+  const full = (await h.execute('read '+first)).text
+  assert.match(full, /禁止修改 notice-a.md[\s\S]*当前取消序号 1.*guard unpin 1.*重查/u)
+  const bad = await h.execute('unpin '+first)
+  assert.equal(bad.kind, 'error')
+  assert.match(bad.text, /未删除.*guard read/u)
+  assert.equal(h.state.pins.length, 2)
+  assert.equal((await h.execute('unpin 1')).kind, 'success')
+  assert.equal((await h.execute('read '+first)).kind, 'error')
+  assert.deepEqual(h.state.pins.map(row => row.text), ['禁止修改 notice-b.md'])
+  assert.match((await h.execute('read '+next)).text, /当前取消序号 1/u)
+  const added = await pin('不要更改日程')
+  const newest = await pin('禁止修改 notice-b.md')
+  assert.equal((await h.execute('read '+next)).kind, 'error')
+  assert.match((await h.execute('read '+newest)).text, /当前取消序号 2/u)
+  assert.match((await h.execute('read '+added)).text, /当前取消序号 1/u)
+  await h.user('取消不更改日程的要求。')
+  assert.doesNotMatch((await h.execute('find 取消不更改')).text, /取消序号|guard unpin/u)
+  h.ctx.invocation = { peer: { principal: { kind: 'guest' } } }
+  for (const cmd of ['panel', 'find notice-', 'read '+newest]) {
+    const denied = await h.execute(cmd)
+    assert.equal(denied.kind, 'error')
+    assert.doesNotMatch(denied.text, /notice-|取消序号|guard unpin/u)
+  }
+})
+
+test('pin lookup counts hidden positions without exposing them or matching shortened text', async t => {
+  const h = harness(await project(t))
+  t.after(h.close)
+  await h.user('目标：核对手册附件。')
+  // Replayed success without a live owner receipt still occupies a projection slot.
+  await h.session.append('command/run', { name: 'guard', commandId: 'old', args: 'pin HIDDEN', source: { kind: 'user' } })
+  await h.session.append('command/done', { commandId: 'old', kind: 'success', text: 'recorded' })
+  await h.execute('pin '+'手册'.repeat(130)+'附件末尾')
+  assert.equal(h.state.pins.length, 2)
+  const preview = (await h.execute('find 附件末尾')).text
+  assert.match(preview, /….*附件末尾.*当前取消序号 2/u)
+  assert.doesNotMatch(preview, /HIDDEN/u)
+  const full = (await h.execute('read p'+h.state.pins[1].seq)).text
+  assert.match(full, /当前取消序号 2.*guard unpin 2/u)
+  assert.equal((await h.execute('read p'+h.state.pins[0].seq)).kind, 'error')
+})
+
 test('pin receipts count unique items and never silently evict, truncate or unpin by prefix', async t => {
   const h = harness(await project(t))
   t.after(h.close)

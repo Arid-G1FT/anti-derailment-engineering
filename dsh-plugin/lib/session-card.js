@@ -268,12 +268,20 @@ function matchPreview(text, query, history) {
   return excerpt(preview, 150)
 }
 
-export function lookupSession(session, card, verb, input) {
+export function lookupSession(session, card, verb, input, pins = []) {
+  // Only the owner's visible receipts can match. Unpin addresses the complete
+  // list, independently of panel order, filtering or the shortened preview.
+  const position = (item) => pins.findIndex(pin =>
+    item.id === `p${pin.seq}` && item.seq === pin.seq && item.text === pin.text) + 1
   const cardItems = [...card.items, ...card.requirements, ...(card.facts ?? [])]
   if (card.candidateGoal !== null) cardItems.push({ ...card.candidateGoal, status: 'candidate' })
   if (verb === 'read') {
     const entry = cardItems.find((item) => item.id === input)
-    if (entry) return success(lookupLine(entry, excerpt(entry.text, 4000)))
+    if (entry) {
+      const line = lookupLine(entry, excerpt(entry.text, 4000))
+      const n = position(entry)
+      return success(n ? line + `\n当前取消序号 ${n}。确认要取消这一条时用 /guard unpin ${n}。列表有变请重查。` : line)
+    }
     const match = /^m(\d+)$/u.exec(input)
     if (match !== null) {
       const seq = Number(match[1])
@@ -291,7 +299,7 @@ export function lookupSession(session, card, verb, input) {
   const results = []
   for (const item of cardItems) {
     const preview = matchPreview(item.text, query, false)
-    if (preview !== null) results.push({ ...item, text: preview })
+    if (preview !== null) results.push({ ...item, text: preview, position: position(item) })
     if (results.length === 12) break
   }
   const matches = []
@@ -304,5 +312,6 @@ export function lookupSession(session, card, verb, input) {
   }
   const rows = [...results, ...matches.reverse()].slice(0, 12)
   return success(rows.length === 0 ? '本会话没有匹配项。' :
-    rows.map((item) => lookupLine(item, item.text)).join('\n'))
+    rows.map((item) => lookupLine(item, item.text) + (item.position
+      ? ` · 当前取消序号 ${item.position}，请先用 /guard read ${item.id} 核对` : '')).join('\n'))
 }
