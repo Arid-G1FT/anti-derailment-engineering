@@ -54,6 +54,9 @@ class SpontaneousCard(unittest.TestCase):
         state = session_state.load(name, self.root, self.store)
         self.assertIn(need, [h["text"] for h in state.get("contextHints", []) if h["kind"] == "gap"])
         self.assertNotIn("请帮我准备地图", self.event(name, "UserPromptSubmit", prompt="guard card"))
+        excerpt = self.event(name, "UserPromptSubmit", prompt="guard find request")
+        self.assertIn("请求首行（已省略后文，请核对原消息）", excerpt)
+        self.assertNotIn("加封面", excerpt)
 
     def test_shared_examples_history_must_not_hide_an_example_label(self):
         samples = [
@@ -390,6 +393,15 @@ class SpontaneousCard(unittest.TestCase):
             self.assertNotIn("\n", row["text"])
         self.assertNotIn("请求首行", ask("find 已省略后文"))
         self.assertEqual(before, session_state.load(name, self.root, self.store))
+
+    def test_filtered_history_alone_does_not_count_as_omitted_owner_text(self):
+        name = "history-lines"
+        self.event(name, "SessionStart", source="startup")
+        self.event(name, "UserPromptSubmit", turn_id="plain",
+                   prompt="New task: Draft the release note.\n旧清单写着“加封面”。")
+        excerpt = self.event(name, "UserPromptSubmit", prompt="guard find plain")
+        self.assertIn("请求首行（不保证完整消息）", excerpt)
+        self.assertNotIn("加封面", excerpt)
 
     def test_manual_card_export_owner_scope_and_return(self):
         name = "manual-export"
