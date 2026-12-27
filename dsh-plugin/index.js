@@ -384,7 +384,11 @@ export function apply(ctx, config) {
     }
     // Freeze the last confirmed messages without losing the checkpoint's
     // identity. currentTask still withholds this card from recall and delivery.
-    if (boundary.kind === 'unknown' && existing) existing.through = event.seq - 1
+    if (boundary.kind === 'unknown' && existing) {
+      existing.through = event.seq - 1
+      existing.filePins = trustedPins(session, readState(session))
+        .filter(pin => pin.seq >= existing.first && pin.seq <= existing.through)
+    }
     if (existing && !resumesTask(text)) existing.changed = event.seq
     if (boundary.kind === 'start') {
       const project = existing?.project ?? projectScope(session)
@@ -430,7 +434,11 @@ export function apply(ctx, config) {
     if (saved?.revision !== revision) {
       const current = latestCompaction(session)
       if (current?.id !== compact.id || current.seq !== compact.seq) return null
-      const card = readSessionCard(session, trustedPins(session, state), task)
+      const pins = trustedPins(session, state)
+      // A duplicate pin replaces its receipt. Check the original scoped item
+      // only while the owner still has that exact restriction pinned.
+      const scoped = task.filePins?.filter(prior => pins.some(pin => pin.text === prior.text)) ?? pins
+      const card = readSessionCard(session, scoped, task)
       saved = { revision, current, card, rows: fileRules(card) }
       behaviorCache.set(task, saved)
     }

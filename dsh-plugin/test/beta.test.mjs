@@ -1216,6 +1216,12 @@ test('P2: a paused owner task keeps confirmed file restrictions without resuming
     const gate = { kind, reason: 'host decision' }
     assert.equal(await before('ledger.txt', gate), gate)
   }
+  // Re-pinning moves the same confirmed rule to a new receipt.
+  assert.equal((await h.execute('pin 禁止修改 stamps.txt')).kind, 'success')
+  assert.equal((await before('stamps.txt')).kind, 'deny')
+  // A different pin has no confirmed link to the paused task.
+  assert.equal((await h.execute('pin 禁止修改 later.txt')).kind, 'success')
+  assert.equal((await before('later.txt')).kind, 'allow')
   await compact('second')
   assert.deepEqual(await h.step(), [])
   assert.equal((await before('ledger.txt')).kind, 'deny')
