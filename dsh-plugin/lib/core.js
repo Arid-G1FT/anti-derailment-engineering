@@ -1612,10 +1612,11 @@ export function handoffLabel(handoff) {
   const scope = '本回执仅核对文稿，不授予执行权限。'
   if (semanticSuccess(handoff)) {
     const action = status === 'verified' ? '交接单已读回。' : '交接单已自动' + handoffDetails[detail] + '并读回。'
+    const check = status === 'verified' ? '模型审核' : '模型复核'
     const coverage = validReviewCount(reviewedMessages)
-      ? '模型只对照了写单前最近 ' + reviewedMessages + ' 条用户消息，'
-      : '本次未记录送审的消息条数，'
-    return action + coverage + '审核未发现明确偏差。' + scope
+      ? '时只对照了写单前最近 ' + reviewedMessages + ' 条用户消息，未发现明确偏差。'
+      : '未发现明确偏差。旧回执未记录送审的消息条数。'
+    return action + check + coverage + scope
   }
   if (status === 'verified') return '交接单已读回，仅核验结构与固定约束，缺少本轮原话，未审语义。' + scope
   if (status === 'repaired') {
