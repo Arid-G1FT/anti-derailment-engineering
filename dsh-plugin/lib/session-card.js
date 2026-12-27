@@ -217,6 +217,39 @@ function lookupLine(item, text) {
   return `[${item.id}] ${lookupLabel(item)}：${text}`
 }
 
+// Translate the lowercased match back to offsets in the original string.
+// İ, for instance, can become two code points. Keep the source spelling.
+function matchPreview(text, query, history) {
+  const folded = text.toLowerCase()
+  const index = folded.indexOf(query)
+  if (index < 0) return null
+  if (!history && (text.length <= 150 || (text.length <= 300 && Array.from(text).length <= 150))) {
+    return text.replace(/\s+/gu, ' ')
+  }
+  let start = index
+  let end = index + query.length
+  if (folded.length !== text.length) {
+    let offset = 0
+    start = 0
+    end = 0
+    for (const char of text) {
+      offset += char.toLowerCase().length
+      end += char.length
+      if (offset <= index) start = end
+      if (offset >= index + query.length) break
+    }
+  }
+  // Reserve room for the hit before choosing context on either side.
+  const width = Math.max(0, 149 - Array.from(text.slice(start, end)).length)
+  const left = Math.min(start, history ? 35 : 75, Math.floor(width / 2))
+  start -= left
+  end = Math.min(text.length, end + Math.min(history ? 55 : 149, width - left))
+  if (start > 0 && /[\uDC00-\uDFFF]/u.test(text[start])) start--
+  if (end < text.length && /[\uDC00-\uDFFF]/u.test(text[end])) end++
+  const preview = (start > 0 ? '…' : '') + text.slice(start, end).replace(/\s+/gu, ' ') + (end < text.length ? '…' : '')
+  return excerpt(preview, 150)
+}
+
 export function lookupSession(session, card, verb, input) {
   const cardItems = [...card.items, ...card.requirements, ...(card.facts ?? [])]
   if (card.candidateGoal !== null) cardItems.push({ ...card.candidateGoal, status: 'candidate' })
@@ -237,23 +270,21 @@ export function lookupSession(session, card, verb, input) {
   }
   if (input.length === 0 || input.length > 200) return failure('用法：`/guard find <1–200 字的文本>`')
   const query = input.toLowerCase()
-  const results = cardItems.filter((item) => item.text.toLowerCase().includes(query)).slice(0, 12)
+  const results = []
+  for (const item of cardItems) {
+    const preview = matchPreview(item.text, query, false)
+    if (preview !== null) results.push({ ...item, text: preview })
+    if (results.length === 12) break
+  }
   const matches = []
   for (const event of ownEvents(session)) {
     if (results.some((row) => row.seq === event.seq)) continue
-    const text = userText(event)
-    const index = text.toLowerCase().indexOf(query)
-    if (index < 0) continue
-    let start = Math.max(0, index - 35)
-    let end = index + input.length + 55
-    // The search offsets count UTF-16 code units. Keep both halves of a character together.
-    if (start > 0 && /[\uDC00-\uDFFF]/u.test(text[start])) start--
-    if (end < text.length && /[\uDC00-\uDFFF]/u.test(text[end])) end++
-    const preview = (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '')
-    matches.push({ id: `m${event.seq}`, text: preview })
+    const text = matchPreview(userText(event), query, true)
+    if (text === null) continue
+    matches.push({ id: `m${event.seq}`, text })
     if (matches.length > 12) matches.shift()
   }
   const rows = [...results, ...matches.reverse()].slice(0, 12)
   return success(rows.length === 0 ? '本会话没有匹配项。' :
-    rows.map((item) => lookupLine(item, excerpt(item.text.replace(/\s+/gu, ' '), 150))).join('\n'))
+    rows.map((item) => lookupLine(item, item.text)).join('\n'))
 }

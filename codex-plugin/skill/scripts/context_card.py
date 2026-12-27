@@ -255,6 +255,41 @@ def panel(state):
     return "\n".join(lines)
 
 
+def find_preview(row, field, query, value):
+    if len(value) <= 180:
+        return value
+    status = {"candidate": "待核对", "withdrawn": "已撤回", "stated": "用户陈述"}.get(row.get("status"))
+    label = row["kind"] + (" · " + status if status else "")
+    # A matching kind is already in the label. For other metadata show the
+    # matching field alongside the body so identical statuses stay distinguishable.
+    field = "text" if field == "kind" else field
+    if field != "text":
+        label += " · " + {"source": "来源", "version": "版本", "status": "状态",
+                          "factKind": "类型"}.get(field, field)
+    prefix = label + "："
+    text = str(row[field])
+    offset = text.casefold().find(query)
+    index = 0
+    if offset > 0:
+        # A single code point can expand when folded (ß becomes ss).
+        for index, char in enumerate(text):
+            offset -= len(char.casefold())
+            if offset < 0:
+                break
+    budget = 180 - len(prefix)
+    # Escape each part before clipping so a backslash in the context cannot
+    # push the matched text out of view.
+    before = json.dumps(text[max(0, index - 32):index], ensure_ascii=False)[1:-1]
+    keep = max(0, budget - len(json.dumps(text[index:index + len(query)], ensure_ascii=False)) - 1)
+    if len(before) > keep or index > 32:
+        before = "…" + (before[-keep:] if keep else "")
+    after = json.dumps(text[index:index + budget], ensure_ascii=False)[1:-1]
+    snippet = before + after
+    if field != "text":
+        snippet += " · " + json.dumps(str(row["text"])[:budget], ensure_ascii=False)[1:-1]
+    return prefix + snippet[:budget] + "… 仅预览，使用 guard read 查看"
+
+
 def show(state, command, request_filter=None):
     if command.lower() == "panel":
         return panel(state)
@@ -281,9 +316,12 @@ def show(state, command, request_filter=None):
             value = json.dumps(row, ensure_ascii=False)
             if action == "read" and query == key:
                 return NOTICE + "\n" + value
-            values = (row["source"], row["text"]) if row in sources else row.values()
-            if action == "find" and any(query in str(v).casefold() for v in values):
-                hits.append(f"[{key}] " + value[:180] + ("… 仅预览，使用 guard read 查看" if len(value) > 180 else ""))
+            if action == "find":
+                fields = ("source", "text") if row in sources else row
+                for field in fields:
+                    if query in str(row[field]).casefold():
+                        hits.append(f"[{key}] " + find_preview(row, field, query, value))
+                        break
         return NOTICE + "\n" + ("\n".join(hits[:10]) or "当前有效条目未命中") + (
             f"\n另有 {len(hits)-10} 条，请缩小检索范围" if len(hits) > 10 else "")
     card = NOTICE + "\n当前任务卡 · " + (sessions.effective_pins(state)[1]["phase"] or "阶段未确认") + "\n" + (

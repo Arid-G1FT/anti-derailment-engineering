@@ -1407,3 +1407,41 @@ test('owner lookup: local draft asks for the complete file when copying only the
   assert.doesNotMatch(starter, /CSV|还缺校验值/u)
   assert.deepEqual(h.followups, [])
 })
+
+test('owner lookup: center long requirements and facts on the match', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  await h.user('目标：校对印刷样张。')
+  await h.user('需要[版式]：'+'甲'.repeat(160)+'尾签甲')
+  await h.user('Still missing '+'sample '.repeat(28)+'TAIL-8.')
+  for (const [term, label] of [['尾签甲', '登记记录'], ['TAIL-8', '待核验']]) {
+    const line = (await h.execute('find '+term)).text
+    assert.ok(line.includes(label) && line.includes('…') && line.includes(term), line)
+    assert.equal(line.split('\n').length, 1)
+    const id = line.match(/^\[([un][0-9-]+)\]/u)[1]
+    const full = (await h.execute('read '+id)).text
+    assert.ok(full.includes(term) && !full.includes('…'))
+    assert.equal((await h.execute('find '+term)).text, line)
+  }
+})
+
+test('owner lookup: lowercase expansions before a hit do not displace it', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  const line = 'For reference, '+'İ'.repeat(48)+' NEEDLE '+'plain '.repeat(35)+'end'
+  await h.user(line)
+  const preview = (await h.execute('find needle')).text
+  assert.match(preview, /^\[m0\] 原话记录.*….*NEEDLE.*…$/u)
+  assert.ok((await h.execute('read m0')).text.endsWith(line))
+})
+
+test('owner lookup: a long keyword that fits the preview stays whole', async t => {
+  const h = harness(await project(t), { autoProbe: false })
+  t.after(h.close)
+  const term = '纸'.repeat(140)
+  await h.user('蓝'.repeat(80)+term+'🌱'.repeat(70))
+  const preview = (await h.execute('find '+term)).text.split('：')[1]
+  assert.ok(preview.includes(term) && preview.startsWith('…') && preview.endsWith('…'))
+  assert.ok(Array.from(preview).length <= 151)
+  assert.equal(Buffer.from(preview).toString(), preview)
+})
