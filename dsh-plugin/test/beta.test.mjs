@@ -1323,6 +1323,25 @@ for (const [language, goal, local, source, keep, foreign] of [
     await fresh.user('目标：绘制插图')
     assert.doesNotMatch(await draft(fresh), /PDF|CSV/u)
     assert.equal(fresh.followups.length, 0)
+
+    // A cold DSH session commits the paste before its two startup messages.
+    const cold = make('cold')
+    assert.deepEqual(await cold.step(paste), [])
+    await cold.user('runtime metadata', { kind: 'runtime-context' })
+    await cold.user('catalog metadata', { kind: 'skill-catalog' })
+    await cold.session.append('assistant/message', {})
+    await cold.session.append('turn/end', {})
+    assert.doesNotMatch(await draft(cold), /PDF|CSV|整理纸样|Prepare paper samples/u)
+    const coldSeq = cold.session.seq
+    assert.deepEqual(await cold.step(declared), [])
+    const coldDraft = await draft(cold)
+    assert.match(coldDraft, /用户陈述.*PDF/u)
+    assert.match(coldDraft, /任务待确认/u)
+    assert.ok(coldDraft.includes('来源 m'+coldSeq))
+    assert.doesNotMatch(coldDraft, /CSV|整理纸样|Prepare paper samples|runtime metadata|catalog metadata/u)
+    assert.doesNotMatch((await cold.execute('panel')).text, /PDF|CSV/u)
+    assert.equal(cold.followups.length, 0)
+    assert.equal(cold.injected.length, 0)
   })
 }
 
@@ -1363,6 +1382,55 @@ test('draft-only format hints cannot revive, inherit or cross an uncertain owner
     assert.equal(h.followups.length,0)
     assert.equal(h.injected.length,0)
     if(scenario==='branch')await writeFile(join(cwd,'.git','HEAD'),'ref: refs/heads/main\n')
+  }
+})
+
+test('only committed principal-free DSH startup messages preserve a pending draft reference', async t => {
+  const cwd = await project(t)
+  const make = id => {
+    const h = harness(cwd, { autoProbe: false }, { id })
+    t.after(h.close)
+    return h
+  }
+  const sender = make('startup-source')
+  await sender.user('目标：整理画册\n输出格式用 CSV。')
+  const paste = (await sender.execute('handoff draft')).text.split('\n---\n').slice(1).join('\n---\n')
+  const declared = '输出格式用 PDF。'
+  const head = join(cwd, '.git', 'HEAD')
+  const startup = { kind: 'runtime-context' }
+  const catalog = { kind: 'skill-catalog' }
+  const reminder = '<system-reminder>Startup metadata</system-reminder>'
+  for (const [id, interrupt] of [
+    ['owner-reminder-text', h => h.user(reminder)],
+    ['unknown-source', h => h.user(reminder, { kind: 'unrecognized' })],
+    ['missing-message-data', h => h.session.append('user/message', undefined)],
+    ['nonlocal-runtime', h => h.user(reminder, { ...startup, principal: { kind: 'guest' } })],
+    ['nonlocal-catalog', h => h.user(reminder, { ...catalog, principal: { kind: 'owner' } })],
+    ['uncommitted-source', async h => {
+      const seq = h.session.seq
+      const eventAt = h.session.eventAt
+      h.session.eventAt = n => {
+        const event = eventAt(n)
+        return n === seq ? { ...event, data: { ...event.data, source: { kind: 'tool' } } } : event
+      }
+      await h.user(reminder, startup)
+    }],
+    ['branch-changed-at-startup', async h => {
+      await writeFile(head, 'ref: refs/heads/other\n')
+      await h.user(reminder, startup)
+      await writeFile(head, 'ref: refs/heads/main\n')
+    }],
+    ['duplicate-format', h => h.user(declared)],
+  ]) {
+    const h = make(id)
+    await h.user(paste)
+    await interrupt(h)
+    await h.user(reminder, catalog)
+    assert.doesNotMatch((await h.execute('handoff draft')).text, /用户陈述.*PDF|CSV/u, id)
+    await h.user(declared)
+    assert.doesNotMatch((await h.execute('handoff draft')).text, /用户陈述.*PDF|CSV/u, id)
+    assert.equal(h.followups.length, 0)
+    assert.equal(h.injected.length, 0)
   }
 })
 
