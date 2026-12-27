@@ -1427,6 +1427,8 @@ test('handoff: tell the user to compare excluded fixed constraints without chang
   assert.equal(result.status, 'pending')
   assert.equal(result.receipt.source.guardHandoff.detail, 'scope')
   assert.equal(result.edits.length, 0)
+  assert.doesNotMatch(result.requestText, /将另行审核/)
+  assert.match(result.requestText, /跳过.*审核/)
   for (const text of [result.requestText, result.statusText]) {
     assert.match(text, /固定约束未自动纳入.*对照原会话/)
     assert.doesNotMatch(text, /qa-frozen/)
@@ -2266,6 +2268,30 @@ test('red verdict wakes an idle agent so the popup state is committed', async ()
   assert.match(harness.followups[0].content[0].text, /交接哨兵/)
   assert.equal(harness.followups[0].role, 'user')
   for (const cleanup of harness.cleanups) cleanup()
+})
+
+test('handoff legacy queue: status tracks the latest request before its user event', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'guard-handoff-queued-'))
+  const h = createHarness(cwd, { services: forkServices([]) })
+  apply(h.ctx, { enabled: true, autoProbe: false, rootsOnly: true })
+  t.after(async () => {
+    for (const cleanup of h.cleanups) cleanup()
+    await rm(cwd, { recursive: true, force: true })
+  })
+  const run = rawInput => h.commands.get('guard').handler({ agent: h.agent, rawInput })
+  await run('handoff')
+  h.feed({ type: 'user/message', seq: 1, data: h.followups[0] })
+  const second = await run('handoff')
+  const [a, b] = h.followups.map(m => m.source.guardDraftPath)
+  assert.notEqual(a, b)
+  assert.ok(second.text.includes(b))
+  for (const step of ['enqueued', 'delivered']) {
+    if (step === 'delivered') h.feed({ type: 'user/message', seq: 2, data: h.followups[1] })
+    const status = await run('status')
+    assert.ok(status.text.includes(b))
+    assert.ok(!status.text.includes(a))
+    assert.match(status.text, /尚无核验回执/)
+  }
 })
 
 test('/guard handoff asks the model to write the document itself', async () => {

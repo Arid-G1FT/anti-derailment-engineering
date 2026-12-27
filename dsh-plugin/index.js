@@ -245,6 +245,15 @@ export function apply(ctx, config) {
   const restorablePins = new WeakMap()
   const scheduledCompactions = new WeakMap()
 
+  // Older hosts may acknowledge followup() before the request reaches
+  // their projection. Show the new target without minting a receipt.
+  const latestHandoffs = new WeakMap()
+  const commandStatus = (session, state) => {
+    const latest = latestHandoffs.get(session)
+    if (!latest || latest.id === state.handoff?.id) return buildStatusText(state)
+    return buildStatusText({ ...state, handoff: latest })
+  }
+
   /** Read the guard projection state; never throw into a command or event handler. */
   const readState = (session) => {
     try {
@@ -738,6 +747,7 @@ export function apply(ctx, config) {
         handoffCheck.track(agent, message, draftPath, { pins, marker, current, uncertain, users, route })
       }
       agent.followup(message)
+      latestHandoffs.set(session, { id: message.id, status: 'requested', path: draftPath, scopePending: uncertain })
       return { id: message.id, target: handoffTargetLabel(state.cwd, draftPath), uncertain }
     } catch (error) {
       logger.warn(`dsh-context-guard: cannot ask the model to write a handoff: ${String(error)}`)
@@ -1235,7 +1245,7 @@ export function apply(ctx, config) {
           '- `/guard reset`：清空当前自检/判定（保留固定约束和文件记录）',
           '- `/guard show`：恢复被 × 隐藏的哨兵条（后台自检一直在跑）',
         ].join('\n')
-        return { kind: 'success', text: `${buildStatusText(state)}${usage}` }
+        return { kind: 'success', text: `${commandStatus(session, state)}${usage}` }
       }
 
       if (command.verb === 'prompt') {
@@ -1281,7 +1291,7 @@ export function apply(ctx, config) {
             finishRecovery(session, compaction)
             // `/guard check` returns the full state of record: a separate
             // `/guard status` run is no longer needed to see the verdict.
-            return { kind: 'success', text: buildStatusText(withFreshReport(state, outcome)) }
+            return { kind: 'success', text: commandStatus(session, withFreshReport(state, outcome)) }
           } catch (error) {
             logger.warn(`dsh-context-guard: background self-check failed: ${String(error)}`)
             return { kind: 'error', text: `后台自检失败：${String(error)}` }
@@ -1383,7 +1393,10 @@ export function apply(ctx, config) {
           return {
             kind: 'success',
             text: [
-              '已把写交接单的请求交给模型，尚未确认写入。当前模型将另行审核本轮用户原话与新稿，可能经云端并计费。',
+              '已把写交接单的请求交给模型，尚未确认写入。生成交接单可能经云端并计费。',
+              requested.uncertain
+                ? '本次将跳过写后的模型审核，请手动核对。'
+                : '满足核验条件时，当前模型还会审核本轮用户原话与新稿，可能另行计费。',
               ...(requested.target ? [requested.target] : []),
               ...(requested.uncertain ? [HANDOFF_SCOPE_NOTICE + '。'] : []),
               '用 `/guard status` 查看写入和核验状态。核对后请把完整正文提供给新会话。',
