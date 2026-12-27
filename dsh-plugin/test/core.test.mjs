@@ -18,6 +18,7 @@ import {
   buildStatusText,
   buildVerdictNotice,
   buildView,
+  handoffLabel,
   checkTaskCard,
   effectiveVerdict,
   initialGuardState,
@@ -35,6 +36,30 @@ const native = (relativePath) => resolve(cwd, relativePath)
 function baseState() {
   return initialGuardState({ cwd })
 }
+
+test('handoff recovery is conditional and visible only to the user', () => {
+  const display = (status, detail) => {
+    const handoff = { id: 'A', status, detail, path: native('.dsh-handoff/HANDOFF-2026-12-27T06-00-00-000Z-aabbccdd.md') }
+    const state = { ...baseState(), handoff }
+    assert.doesNotMatch(handoffLabel(handoff), /\/guard handoff|重新生成/)
+    return [buildStatusText(state), buildView(state).handoff.label]
+  }
+  const waiting = display('requested')
+  assert.doesNotMatch(waiting[0], /\/guard status/)
+  assert.match(waiting[1], /\/guard status/)
+  for (const text of waiting) {
+    assert.match(text, /等.*结束.*本次.*文件.*确认.*没有.*\/guard handoff.*计费/)
+    assert.doesNotMatch(text, /已保存|写入失败|已丢失/)
+  }
+  for (const detail of ['boundary', 'structure']) {
+    for (const text of display('pending', detail)) {
+      assert.match(text, /先别交接.*保留原件.*原会话.*补齐.*\/guard handoff.*新文件.*计费/)
+    }
+  }
+  for (const [status, detail] of [['pending', 'conflict'], ['pending', 'unsupported'], ['verified', 'reviewed']]) {
+    for (const text of display(status, detail)) assert.doesNotMatch(text, /另写新文件|保留原件/)
+  }
+})
 
 test('handoff: the newest queued request supersedes old deliveries and receipts', () => {
   let state = initialGuardState({ cwd, id: 'S' })
@@ -66,7 +91,10 @@ test('handoff: the newest queued request supersedes old deliveries and receipts'
   state = applyGuardEvent(state, event('user/message', request('A', 1), 6, 6))
   queue(7, checked('A'))
   queue(8, request('A', 1))
-  assert.deepEqual(buildView(state).handoff, { id: 'B', status: 'requested', label: '已请求写交接单，尚无核验回执。' })
+  const latestView = buildView(state).handoff
+  assert.equal(latestView.id, 'B')
+  assert.equal(latestView.status, 'requested')
+  assert.match(latestView.label, /^已请求写交接单，尚无核验回执。/)
   const pending = buildStatusText(state)
   assert.ok(pending.includes(latest))
   assert.ok(!pending.includes(first))

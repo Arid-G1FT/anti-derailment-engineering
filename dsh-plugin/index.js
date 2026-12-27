@@ -767,8 +767,8 @@ export function apply(ctx, config) {
         throw error
       }
       return { id: message.id, target: handoffTargetLabel(state.cwd, draftPath), uncertain }
-    } catch (error) {
-      logger.warn(`dsh-context-guard: cannot ask the model to write a handoff: ${String(error)}`)
+    } catch {
+      logger.warn('dsh-context-guard: cannot confirm the handoff request')
       return false
     }
   }
@@ -1404,10 +1404,11 @@ export function apply(ctx, config) {
         // Default: the model writes the document. It is the only participant
         // that knows why plans were rejected and what was tried and failed, so
         // asking it beats emitting a sparse file from deterministic state.
-        // `/guard handoff draft` still writes the deterministic fallback.
-        const draft = command.text === 'draft'
-        const requested = draft ? null : requestHandoff(session, agent)
-        if (requested) {
+        if (command.text !== 'draft') {
+          const requested = requestHandoff(session, agent)
+          if (!requested) {
+            return failure('未能确认模型收到本次交接单请求。先检查原会话，避免重复生成。需要手动整理时，可由所有者输入 /guard handoff draft 生成本地草稿。')
+          }
           return {
             kind: 'success',
             text: [
@@ -1424,7 +1425,7 @@ export function apply(ctx, config) {
         }
         // Only an explicit current root owner may export the deterministic
         // task card. The preexisting model handoff path remains unchanged.
-        if (draft && (ownerCommand(agent, invocation) === null || guestTurns.has(session))) {
+        if (ownerCommand(agent, invocation) === null || guestTurns.has(session)) {
           return failure('任务卡草稿只接受当前主会话的所有者命令。')
         }
         const cwd = typeof session.header?.cwd === 'string' && session.header.cwd.length > 0 ? session.header.cwd : process.cwd()
@@ -1443,22 +1444,22 @@ export function apply(ctx, config) {
         } catch {
           pressure = null
         }
-        const task = draft ? readScope(session) : null
+        const task = readScope(session)
         const card = task === null ? null : readSessionCard(session, trustedPins(session, state), task)
-        const extra = draft ? { ...handoffCardSections(card), currentCard: true } : null
-        if (extra && task === null) {
+        const extra = { ...handoffCardSections(card), currentCard: true }
+        if (task === null) {
           extra.pending.push(...suspendedReference(session, trustedPins(session, state)).slice(0, 1))
           const hint = draftHints.get(session)
           if (hint && hint.project !== projectScope(session)) draftHints.delete(session)
           else if (hint?.note && !tasks.has(session)) extra.pending.push(hint.note)
         }
-        const prior = draft ? reportedAudits.get(session) : null
-        if (extra && task && state.report && prior?.seq === state.report.seq && matchesScope(session, prior.scope)) {
+        const prior = reportedAudits.get(session)
+        if (task && state.report && prior?.seq === state.report.seq && matchesScope(session, prior.scope)) {
           extra.pending.push(`当前任务有自检回执（序号 ${prior.seq}）；原会话 /guard status 可核对，不作为独立验证。`)
         }
         // Session-wide file totals and old model reports cannot establish
         // current-task facts. They remain inspectable in the original host.
-        const draftState = draft ? { ...state, report: null, files: [], pins: [], userVerdict: null } : state
+        const draftState = { ...state, report: null, files: [], pins: [], userVerdict: null }
         const markdown = buildHandoffMarkdown({
           state: draftState,
           extra,

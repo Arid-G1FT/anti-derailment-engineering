@@ -1361,7 +1361,7 @@ export function buildView(state) {
     },
     effective,
     headline: headlineFor(state, effective),
-    handoff: state.handoff ? { id: state.handoff.id, status: state.handoff.status, label: handoffLabel(state.handoff) } : null,
+    handoff: state.handoff ? { id: state.handoff.id, status: state.handoff.status, label: handoffDisplay(state.handoff, true) } : null,
     advice: adviceText(state, effective),
     report: report === null
       ? null
@@ -1562,11 +1562,24 @@ export function handoffLabel({ status, detail, review }) {
   return '已请求写交接单，尚无核验回执。'
 }
 
+// Keep user choices out of the receipt sent to the model after a write.
+function handoffDisplay(handoff, inDock = false) {
+  const label = handoffLabel(handoff)
+  if (handoff.status === 'requested') {
+    const lookup = inDock ? '用 /guard status 查看本次目标文件名' : '按本次请求的文件名查找文稿'
+    return label + '请等本轮结束，' + lookup + '。确认没有生成文件后，可在原会话输入 /guard handoff 重新请求，可能计费。'
+  }
+  if (handoff.status === 'pending' && ['boundary', 'structure'].includes(handoff.detail)) {
+    return label + '先别交接。保留原件，对照原会话补齐副本。也可输入 /guard handoff 请求另写新文件，可能计费。'
+  }
+  return label
+}
+
 export function buildStatusText(state) {
   const effective = effectiveVerdict(state)
   const lines = ['上下文交接哨兵']
   if (state.handoff) {
-    lines.push('- 最近交接单：' + handoffLabel(state.handoff))
+    lines.push('- 最近交接单：' + handoffDisplay(state.handoff))
     const target = handoffTargetLabel(state.cwd, state.handoff.path)
     if (target) lines.push('- ' + target)
     if (state.handoff.scopePending && state.handoff.detail !== 'scope') lines.push('- ' + HANDOFF_SCOPE_NOTICE + '。')

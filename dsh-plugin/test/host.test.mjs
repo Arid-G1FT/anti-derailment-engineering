@@ -2321,6 +2321,28 @@ test('handoff legacy queue: discarding the latest request clears its destination
   assert.doesNotMatch(current, /交接请求已取消/)
 })
 
+test('handoff unavailable: do not silently write a session-wide draft when model submission fails', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'guard-handoff-unavailable-'))
+  const h = createHarness(cwd, { services: forkServices([]) })
+  apply(h.ctx, { enabled: true, autoProbe: false, rootsOnly: true })
+  t.after(async () => {
+    for (const cleanup of h.cleanups) cleanup()
+    await rm(cwd, { recursive: true, force: true })
+  })
+  const run = rawInput => h.commands.get('guard').handler({ agent: h.agent, rawInput })
+  await run('handoff')
+  const previous = h.followups[0].source.guardDraftPath
+  for (const followup of [undefined, () => { throw new Error('PRIVATE_HOST_DETAIL') }]) {
+    h.agent.followup = followup
+    const result = await run('handoff')
+    assert.equal(result.kind, 'error')
+    assert.match(result.text, /未能确认.*请求.*\/guard handoff draft.*本地草稿/)
+    assert.doesNotMatch(result.text, /PRIVATE_HOST_DETAIL|已写入/)
+    assert.deepEqual(await readdir(cwd), [])
+    assert.ok((await run('status')).text.includes(previous))
+  }
+})
+
 test('/guard handoff asks the model to write the document itself', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'guard-handoff-ask-'))
   const harness = createHarness(cwd, { services: forkServices([]) })

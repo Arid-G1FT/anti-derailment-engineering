@@ -111,6 +111,8 @@ test('only show verification for the requested handoff', async (t) => {
   assert.match(status('R', 'repaired', 'pins'), /补回固定禁令/)
   assert.match(status('R', 'pending', 'conflict'), /歧义或冲突/)
   assert.match(status('old', 'verified'), /尚无核验回执/)
+  assert.match(status('old', 'verified'), /\/guard status/)
+  assert.match(render('A', red, null, 0, { id: 'R', status: 'requested', label: '等写入结束再核对本次文件' }).done, /等写入结束/)
   assert.match(status('R', 'pending'), /待核验/)
   assert.match(status('R', 'repaired'), /自动修复尾行/)
   assert.match(status('R', 'verified'), /结构与固定约束/)
