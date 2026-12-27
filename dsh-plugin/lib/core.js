@@ -113,6 +113,7 @@ export function initialGuardState(header = {}, inheritedEventCount = 0) {
     files: [],
     pendingWrites: [],
     handoff: null,
+    openTurn: null,
     pendingCommands: [],
     request: null,
     // Bumped by `/guard show`; the client hides the dock when its stored epoch
@@ -177,7 +178,34 @@ function requestHandoffCheck(state, message, time) {
   const path = normalizePath(state.cwd, message.source.guardDraftPath)
   if (!path) return state
   return touch(state, { handoff: { id: message.id, status: 'requested', path, callId: null,
+    queuedSeq: message.source.guardDraftSeq,
     scopePending: message.source.guardDraftScopePending === true } }, time)
+}
+
+// An inbox insertion can happen during a different turn. Bind only when
+// this exact draft reaches the model, never merely because it was queued.
+function receiveHandoff(state, message, seq, time) {
+  const queued = message.source.guardDraftSeq
+  if (queued === undefined) state = requestHandoffCheck(state, message, time)
+  const draft = state.handoff
+  const turn = state.openTurn
+  if (!turn || !Number.isSafeInteger(seq) || seq <= turn.seq || draft?.status !== 'requested' ||
+      draft.id !== message.id || draft.queuedSeq !== queued || draft.writerSeq !== undefined ||
+      (queued !== undefined && (!Number.isSafeInteger(queued) || queued >= seq)) ||
+      draft.path !== normalizePath(state.cwd, message.source.guardDraftPath)) return state
+  return touch(state, { handoff: { ...draft, writerSeq: seq } }, time)
+}
+
+function finishHandoffTurn(state, data, seq, time) {
+  const turn = state.openTurn
+  if (!turn || turn.id !== data.turn || !Number.isSafeInteger(seq) || seq <= turn.seq) return state
+  const draft = state.handoff
+  if (draft?.status !== 'requested' || !(draft.writerSeq > turn.seq && draft.writerSeq < seq)) {
+    return { ...state, openTurn: null }
+  }
+  const reason = data.reason?.kind
+  const detail = ['max-tokens', 'aborted', 'error'].includes(reason) ? reason : null
+  return touch(state, { openTurn: null, handoff: { ...draft, status: 'unconfirmed', detail } }, time)
 }
 
 // Historical count only: an accepted, first result of this specific successful
@@ -237,6 +265,12 @@ export function applyGuardEvent(state, event) {
   const data = isObject(event.data) ? event.data : {}
 
   switch (event.type) {
+    case 'turn/start': {
+      if (!Number.isSafeInteger(event.seq) || event.seq < state.inheritedEventCount) return state
+      const openTurn = Number.isSafeInteger(data.turn) && data.turn >= 0 ? { id: data.turn, seq: event.seq } : null
+      return { ...state, openTurn }
+    }
+
     case 'request/context': {
       return touch(state, {
         request: {
@@ -362,7 +396,7 @@ export function applyGuardEvent(state, event) {
       const check = source?.guardHandoff
       if (row?.role === 'user' && source?.kind === PROBE_SOURCE && source.form === 'notice' &&
           source.principal === undefined && check?.session === state.sessionId && state.handoff &&
-          state.handoff.id === check.id && state.handoff.status === 'requested' &&
+          state.handoff.id === check.id && ['requested', 'unconfirmed'].includes(state.handoff.status) &&
           state.handoff.callId && state.handoff.callId === check.callId &&
           ['pending', 'verified', 'repaired'].includes(check.status)) {
         const detail = Object.hasOwn(handoffDetails, check.detail) ? check.detail : null
@@ -380,8 +414,7 @@ export function applyGuardEvent(state, event) {
       const sourceKind = isObject(data.source) ? stringOr(data.source.kind) : ''
       if (sourceKind === PROBE_SOURCE && data.source.guardDraft === state.sessionId && state.sessionId &&
           data.source.principal === undefined && typeof data.id === 'string' && data.id && event.seq >= state.inheritedEventCount) {
-        if (data.source.guardDraftSeq !== undefined) return state
-        return requestHandoffCheck(state, data, time)
+        return receiveHandoff(state, data, event.seq, time)
       }
       if (sourceKind === 'user' && (data.source.principal !== undefined || !resumesTask(textOfContent(data.content)))) {
         state = touch(state, expireAudit(state), time)
@@ -440,6 +473,7 @@ export function applyGuardEvent(state, event) {
     }
 
     case 'turn/end': {
+      state = finishHandoffTurn(state, data, event.seq, time)
       if (state.probe.status !== 'queued') return state
       const parse = state.probe.requestedBy === 'manual' ? parseReport : parseCompleteReport
       const report = state.probe.answerTruncated || data.error ? null :
@@ -1572,9 +1606,18 @@ export function handoffLabel({ status, detail, review }) {
 // Keep user choices out of the receipt sent to the model after a write.
 function handoffDisplay(handoff, inDock = false) {
   const label = handoffLabel(handoff)
-  if (handoff.status === 'requested') {
+  if (handoff.status === 'requested' || handoff.status === 'unconfirmed') {
     const lookup = inDock ? '用 /guard status 查看本次目标文件名' : '按本次请求的文件名查找文稿'
-    return label + '请等本轮结束，' + lookup + '。确认没有生成文件后，可在原会话输入 /guard handoff 重新请求，可能计费。'
+    const retry = '确认没有生成文件后，可在原会话输入 /guard handoff 重新请求，可能计费。'
+    if (handoff.status === 'unconfirmed') {
+      const reason = handoff.detail === 'max-tokens' ? '交接写作已达到输出上限'
+        : handoff.detail === 'aborted' ? '交接写作已中断'
+          : handoff.detail === 'error' ? '交接写作遇到错误' : '交接写作回合已结束'
+      return reason + '，尚无核验回执。先别交接。请' + lookup + '，保留已有原件。' + retry
+    }
+    const waiting = handoff.queuedSeq !== undefined && handoff.writerSeq === undefined
+      ? '正在排队，请等写作回合结束，' : '请等本轮结束，'
+    return label + waiting + lookup + '。' + retry
   }
   if (handoff.status === 'pending' && ['boundary', 'structure'].includes(handoff.detail)) {
     return label + '先别交接。保留原件，对照原会话补齐副本。也可输入 /guard handoff 请求另写新文件，可能计费。'
