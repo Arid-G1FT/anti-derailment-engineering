@@ -1253,11 +1253,11 @@ export function apply(ctx, config) {
         const reads = await liveReads.snapshot(scope)
         if (scope !== readScope(session) || retained !== retainedTask(session)) return failure('当前任务已切换，请重新打开面板。')
         const budget = task && autoAttempts.get(task)
-        return success(renderPanel(session, visible, card, status, reads, task, compaction) +
+        const suspended = task === null ? suspendedReference(session, pins) : []
+        return success(renderPanel(session, visible, card, status, reads, task, compaction, suspended) +
             (compaction && task ? '\n' + behavior.describe(task, compaction.id, fileRules(card)) +
               (budget ? ' Automatic probe attempts: ' + budget.issued + '/1; duplicates skipped: ' + budget.skipped :
-                ' No scoped automatic probe-attempt receipt') + '; charged model tokens unknown.' : '') +
-            (task === null ? '\n' + suspendedReference(session, pins).join('\n') : ''))
+                ' No scoped automatic probe-attempt receipt') + '; charged model tokens unknown.' : ''))
       }
 
       if (command.verb === 'status' || command.verb === 'help') {

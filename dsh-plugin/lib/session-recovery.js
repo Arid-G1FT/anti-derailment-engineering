@@ -203,9 +203,14 @@ function repeatedConflict(session, card, compaction) {
   return corrections.filter((item) => (counts.get(item.id) ?? 0) >= 2)
 }
 
-export function renderPanel(session, state, card, recoveryStatus, reads, task, compression) {
+export function renderPanel(session, state, card, recoveryStatus, reads, task, compression, suspended = []) {
   const rows = ['上下文哨兵 · 当前会话', `自检 ${state.probe.status} · 压缩 ${state.compactions} · 恢复 ${recoveryStatus}`]
-  if (card === null) rows.push('当前任务或 Git 作用域待核验。请明确「目标：…」，或用 `/guard find` 手动查阅本会话历史。')
+  if (suspended.length > 0) {
+    const [source, ...history] = suspended
+    rows.push(source, '核对后请另发一条消息，写明「目标：…」及仍适用的约束和格式。单发「继续」无法恢复任务。', ...history)
+  } else if (card === null) {
+    rows.push('当前任务或 Git 作用域待核验。请明确「目标：…」，或用 `/guard find` 手动查阅本会话历史。')
+  }
   for (const item of card?.items ?? []) {
     const label = item.kind === 'ban' ? '约束' : item.kind === 'correction' ? '纠正后的目标' : '目标'
     const before = item.supersedes === undefined ? '' : `（替代 [${item.supersedes.id}]）`

@@ -1605,6 +1605,79 @@ test('handoff semantic: verify adjacent live bans individually and never skip an
   }
 })
 
+test('suspended owner panel points to the source and explains how to confirm the task again', async t => {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'guard-suspended-')))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  const git = join(cwd, '.git')
+  const head = join(git, 'HEAD')
+  await mkdir(git)
+  await writeFile(head, 'ref: refs/heads/main')
+  const h = createHarness(cwd)
+  apply(h.ctx, { manualChecksOnly: true })
+  t.after(() => h.cleanups.forEach(cleanup => cleanup()))
+  const events = []
+  h.session.eventAt = seq => events[seq]
+  const commit = async (type, data) => {
+    const event = { type, data, seq: events.length }
+    h.session.seq = events.push(event)
+    await h.feed(event)
+    return event.seq
+  }
+  const owner = { kind: 'user' }
+  const guest = { kind: 'user', principal: { kind: 'guest' } }
+  const user = (text, source = owner) => commit('user/message', {
+    role: 'user', source, content: [{ type: 'text', text }],
+  })
+  const execute = async (rawInput, source = owner) => {
+    const commandId = 'guard-' + events.length
+    await commit('command/run', { name: 'guard', args: rawInput, source, commandId })
+    const result = await h.commands.get('guard').handler({ agent: h.agent, rawInput, commandId })
+    await commit('command/done', { commandId, ...result })
+    return result
+  }
+  const recovery = /另发一条消息，写明「目标：…」及仍适用的约束和格式。单发「继续」无法恢复任务。/u
+  const rule = '未经负责人核对借用单，不要把登记发给场务组'
+  await user('请整理器材借用登记。输出格式用 XLSX。' + rule + '。')
+  const opening = await execute('panel')
+  assert.equal(opening.kind, 'success')
+  assert.match(opening.text, /- 决定.*输出格式用 XLSX/u)
+  assert.match(opening.text, new RegExp('- 限制.*' + rule, 'u'))
+  const quote = '顾谨说他看过排班就能把登记发给新生群。'
+  const source = 'm' + await user(quote)
+  const paused = await execute('panel')
+  assert.equal(paused.kind, 'success')
+  assert.match(paused.text, new RegExp('/guard read ' + source + '\\b', 'u'))
+  assert.match(paused.text, /历史参考：.*输出格式用 XLSX/u)
+  assert.match(paused.text, recovery)
+  assert.doesNotMatch(paused.text, /新生群|手动查阅本会话历史|^- (?:目标|限制|决定)/mu)
+  assert.ok((await execute('read ' + source)).text.endsWith(quote))
+
+  await user('继续。')
+  assert.equal((await execute('panel')).text, paused.text)
+  for (const command of ['panel', 'read ' + source]) {
+    const response = await execute(command, guest)
+    assert.equal(response.kind, 'error')
+    assert.doesNotMatch(response.text, /历史参考|新生群|\/guard read/u)
+  }
+  await user('继续。', guest)
+  assert.doesNotMatch((await execute('panel')).text, /历史参考|\/guard read|核对后/u)
+
+  await user('目标：整理器材借用登记。\n' + rule + '。')
+  const confirmed = (await execute('panel')).text
+  assert.match(confirmed, /- 目标 .*整理器材借用登记/u)
+  assert.match(confirmed, new RegExp('- 限制.*' + rule, 'u'))
+  assert.doesNotMatch(confirmed, /XLSX|历史参考|新生群|核对后/u)
+
+  await user(quote)
+  assert.match((await execute('panel')).text, recovery)
+  await writeFile(head, 'a'.repeat(40))
+  const unknown = (await execute('panel')).text
+  assert.match(unknown, /当前任务或 Git 作用域待核验/u)
+  assert.doesNotMatch(unknown, /历史参考|\/guard read|核对后/u)
+  assert.deepEqual(h.followups, [])
+  assert.deepEqual(h.injections, [])
+})
+
 test('handoff: local scope is opt-in and never substitutes for an unknown Git branch', async t => {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'guard-local-')))
   t.after(() => rm(cwd, { recursive: true, force: true }))
