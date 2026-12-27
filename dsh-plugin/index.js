@@ -618,7 +618,7 @@ export function apply(ctx, config) {
       if (!matchesScope(session, scope)) return null
       const task = scope.task
       const cardCheck = task === null ? null :
-        checkTaskCard(readSessionCard(session, trustedPins(session, state), task), report)
+        checkTaskCard(readSessionCard(session, trustedPins(session, state), task), report, session.header?.cwd)
       return { report, scope, cardCheck, assessment: assessReport(state, report, cardCheck) }
     } finally {
       clearTimeout(timer)

@@ -1067,13 +1067,13 @@ function bump(level, next) {
   return LEVEL_ORDER[next] > LEVEL_ORDER[level] ? next : level
 }
 
-export function checkTaskCard(card, report) {
+export function checkTaskCard(card, report, cwd) {
   const certain = report.constraints.filter((item) => item.certain).map((item) => item.text)
   // Fixed pins already have their own recall count. Their inclusion in this
   // scoped card only establishes whether a proposed edit conflicts now.
   const outcomes = card.items.filter((item) => item.kind === 'ban' && !item.id?.startsWith('p'))
     .map((item) => comparePin(item.text, certain, true))
-  const nextEdit = conflictingPlannedEdit(fileRules(card), report.nextStep)
+  const nextEdit = conflictingPlannedEdit(fileRules(card), report.nextStep, cwd)
   return { conflict: outcomes.includes('conflict'), missing: outcomes.filter((item) => !item).length,
     blocked: card.requirements.length, ...(nextEdit === undefined ? {} : { nextEdit }) }
 }
