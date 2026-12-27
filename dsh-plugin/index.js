@@ -32,6 +32,7 @@ import { availableRules, probeInputs, recoveryStatus, recoveryText, latestCompac
 import {
   ADVICE_MARKER,
   HANDOFF_SCOPE_NOTICE,
+  DRAFT_PIN_NOTICE,
   PROBE_MARKER,
   PROBE_SOURCE,
   RECOVERY_SOURCE,
@@ -1289,7 +1290,7 @@ export function apply(ctx, config) {
           '- `/guard check`：立即触发一次三项行为自检，可能计费',
           '- `/guard reconcile`：手动核对本地任务卡',
           '- `/guard green|yellow|red [原因]`：人工记录判定',
-          '- `/guard pin <约束>`：固定一条不可动约束（会出现在交接单里）',
+          '- `/guard pin <约束>`：在本会话固定一条约束。交接前请核对草稿是否已包含它',
           '- `/guard unpin <序号|all>`：删除固定约束',
           '- `/guard handoff`：请求生成完整交接单，用 `/guard status` 查看目标文件和核验状态',
           '- `/guard handoff draft`：生成供人工核对的本地草稿',
@@ -1487,7 +1488,8 @@ export function apply(ctx, config) {
         }
         const task = readScope(session)
         const card = task === null ? null : readSessionCard(session, trustedPins(session, state), task)
-        const extra = { ...handoffCardSections(card), currentCard: true }
+        const pinsOmitted = card === null && state.pins.length > 0
+        const extra = { ...handoffCardSections(card), currentCard: true, pinsOmitted }
         if (task === null) {
           extra.pending.push(...suspendedReference(session, trustedPins(session, state)).slice(0, 1))
           const hint = draftHints.get(session)
@@ -1518,6 +1520,7 @@ export function apply(ctx, config) {
           return {
             kind: 'success',
             text: (extra.objective ? '' : '草稿未识别当前目标，先别交接。请对照原话补齐副本。\n') +
+              (pinsOmitted ? DRAFT_PIN_NOTICE + '\n' : '') +
               `交接单已写入：\n${file}\n\n---\n${markdown}`,
           }
         } catch (error) {

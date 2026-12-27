@@ -1546,6 +1546,7 @@ export function buildVerdictNotice(report, assessment) {
 }
 
 export const MAX_REVIEW_MESSAGES = 24
+export const DRAFT_PIN_NOTICE = '本会话有固定记录未自动带入草稿。请回原会话确认哪些约束仍然适用，在副本中补齐后再交接。'
 export const HANDOFF_SCOPE_NOTICE = '有固定约束未自动纳入，请对照原会话仍生效的约束与完整正文'
 
 const handoffDetails = {
@@ -1900,6 +1901,7 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
   lines.push(`- 会话：\`${sessionId}\``)
   lines.push(`- 生成：${now}`)
   if (extra?.currentCard === true) lines.push('- 本地当前任务卡草稿：用户陈述及来源仅供核对，未独立验证，不继承操作权限；分享前请人工核查。未记录的事项保持未知，可在原会话用 /guard read 核对来源。')
+  if (extra?.currentCard === true && extra.pinsOmitted) lines.push('- ' + DRAFT_PIN_NOTICE)
   if (extra?.currentCard === true && !objective) {
     lines.push('- 未识别当前目标，先别交接。可在原会话用 `/guard find <关键词>` 查找材料，用 `/guard read <编号>` 回看记录。对照原话，在副本中补齐目标、更正、限制、依据和下一步。')
   }

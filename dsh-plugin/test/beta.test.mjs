@@ -1407,6 +1407,7 @@ test('manual draft uses the exact current owner card, not historical state or au
     assert.ok(!draft.includes(value), value)
   }
   assert.match(draft,/没有记录验证结果/)
+  assert.doesNotMatch(draft,/固定记录未自动带入/u)
   assert.equal(h.followups.length, 0)
 })
 
@@ -1696,6 +1697,34 @@ test('handoff mode: unknown arguments cannot wake the model, write a draft or re
   assert.match(local.text, /整理入馆须知/u)
   assert.doesNotMatch(local.text, /未识别当前目标/u)
   assert.deepEqual(h.followups, [original])
+})
+
+test('manual draft discloses omitted pins without copying them outside a task', async (t) => {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'guard-letters-')))
+  t.after(() => rm(cwd, { recursive:true, force:true }))
+  const h = harness(cwd, { autoProbe:false })
+  t.after(h.close)
+  const notice = /固定记录未自动带入.*原会话.*补齐/u
+  await h.user('目标：撰写闭馆提醒')
+  const draft = () => h.execute('handoff draft')
+  assert.doesNotMatch((await draft()).text, notice)
+  assert.equal((await h.execute('pin 禁止发布闭馆通知')).kind, 'success')
+  const reply = await draft()
+  assert.equal(reply.kind, 'success')
+  const [header, body] = reply.text.split('\n---\n', 2)
+  assert.match(header, notice)
+  assert.match(body, notice)
+  assert.doesNotMatch(reply.text, /禁止发布闭馆通知/u)
+  const file = /交接单已写入：\n(.+\.md)/.exec(header)?.[1]
+  assert.ok(file)
+  const saved = await readFile(file, 'utf8')
+  assert.match(saved, notice)
+  assert.doesNotMatch(saved, /禁止发布闭馆通知/u)
+  assert.equal(isDraftReference(saved), true)
+  assert.equal((await h.execute('unpin 1')).kind, 'success')
+  assert.doesNotMatch((await draft()).text, notice)
+  assert.doesNotMatch((await h.execute('help')).text, /会出现在交接单里/u)
+  assert.equal(h.followups.length, 0)
 })
 
 test('unknown or guest scope does not export previous-task draft text', async (t) => {
