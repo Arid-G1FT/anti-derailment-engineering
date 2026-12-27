@@ -158,7 +158,7 @@ async function handoffCheck(t, body, options = {}) {
     await mkdir(join(cwd, '.git'))
     await writeFile(join(cwd, '.git', 'HEAD'), 'ref: refs/heads/new')
   }
-  await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'handoff' })
+  const request = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'handoff' })
   const [message] = h.followups
   const path = message.content[0].text.match(/\.dsh-handoff\/HANDOFF-[\w.-]+\.md/)[0]
   const marker = message.content[0].text.match(/<!-- ctx-guard-end:[a-f0-9]+ -->/)?.[0]
@@ -204,7 +204,9 @@ async function handoffCheck(t, body, options = {}) {
   const delivered = receipt ? (await admit([receipt]))[0] : undefined
   const saved = await readFile(target.targetKey, 'utf8')
   if (!options.changed && !options.race) assert.ok(saved.includes(end))
-  return { content: saved.replace(end, ''), edits, receipt, status: view.handoff?.status, label: view.handoff?.label, delivered, admit, message }
+  const status = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'status' })
+  return { content: saved.replace(end, ''), edits, receipt, status: view.handoff?.status, label: view.handoff?.label,
+    requestText: request.text, statusText: status.text, delivered, admit, message }
 }
 
 function reviewer(...answers) {
@@ -1419,6 +1421,18 @@ test('handoff: never ask to inherit or approve a grant or a pin from another sco
   }
 })
 
+test('handoff: tell the user to compare excluded fixed constraints without changing the pending receipt', async t => {
+  const pin = '禁止修改 qa-frozen.private.txt'
+  const result = await handoffCheck(t, handoffBody, { pin })
+  assert.equal(result.status, 'pending')
+  assert.equal(result.receipt.source.guardHandoff.detail, 'scope')
+  assert.equal(result.edits.length, 0)
+  for (const text of [result.requestText, result.statusText]) {
+    assert.match(text, /固定约束未自动纳入.*对照原会话/)
+    assert.doesNotMatch(text, /qa-frozen/)
+  }
+})
+
 test('handoff: delimit unrelated suffixes without using a dictionary of slips', async t => {
   for (const suffix of ['Wait. Let me rewrite this.', '等等，我需要重新写一下。', '抱歉，我来修正一下。', 'Let me redo this.\n这一行是多余的。']) {
     const result = await handoffCheck(t, handoffBody + suffix)
@@ -2271,6 +2285,8 @@ test('/guard handoff asks the model to write the document itself', async () => {
   assert.equal(result.kind, 'success')
   assert.match(result.text, /已把写交接单的请求交给模型/)
   assert.equal(harness.followups.length, 1)
+  assert.ok(result.text.includes(harness.followups[0].source.guardDraftPath))
+  assert.match(result.text, /尚未确认写入/)
   const prompt = harness.followups[0].content[0].text
   assert.match(prompt, /DSH-CONTEXT-GUARD:HANDOFF/)
   assert.match(prompt, /目标与完成标准/)
@@ -2319,8 +2335,8 @@ test('the handoff decision endpoint accepts yes and wakes the model', async () =
   }
   await routes[0].handler(req, res)
   assert.equal(response.code, 200)
-  assert.match(response.body, /"ok":true/)
   assert.equal(harness.followups.length, 1)
+  assert.deepEqual(JSON.parse(response.body), { ok: true, decision: 'yes', requestId: harness.followups[0].id })
   assert.match(harness.followups[0].content[0].text, /DSH-CONTEXT-GUARD:HANDOFF/)
   for (const cleanup of harness.cleanups) cleanup()
 })

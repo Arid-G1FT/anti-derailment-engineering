@@ -10,7 +10,7 @@
  * compaction: constraints, changed files + reasons, next step + verify command.
  */
 
-import { isAbsolute, normalize, relative, resolve } from 'node:path'
+import { basename, isAbsolute, normalize, relative, resolve } from 'node:path'
 import { conflictingPlannedEdit, fileRules } from './behavior-check.js'
 
 /** Source kind used by the probe/advice messages this plugin injects. */
@@ -176,7 +176,8 @@ function expireAudit(state) {
 function requestHandoffCheck(state, message, time) {
   const path = normalizePath(state.cwd, message.source.guardDraftPath)
   if (!path) return state
-  return touch(state, { handoff: { id: message.id, status: 'requested', path, callId: null } }, time)
+  return touch(state, { handoff: { id: message.id, status: 'requested', path, callId: null,
+    scopePending: message.source.guardDraftScopePending === true } }, time)
 }
 
 // Historical count only: an accepted, first result of this specific successful
@@ -595,6 +596,16 @@ export function displayPath(cwd, abs) {
     // fall through
   }
   return abs
+}
+
+export function handoffTargetLabel(cwd, path) {
+  const target = normalizePath(cwd, path)
+  const name = target && basename(target)
+  if (!name || !/^HANDOFF-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[\da-f]{8}\.md$/u.test(name)) return ''
+  if (typeof cwd === 'string' && cwd.length > 0 && target === resolve(cwd, '.dsh-handoff', name)) {
+    return `目标文件 .dsh-handoff/${name}`
+  }
+  return `目标文件名 ${name}（请在配置的交接目录查找）`
 }
 
 function lineCount(text) {
@@ -1471,6 +1482,8 @@ export function buildVerdictNotice(report, assessment) {
   return { level, label, summary: headline.length > 0 ? headline : `交接哨兵 ${label}`, text: lines.join('\n') }
 }
 
+export const HANDOFF_SCOPE_NOTICE = '有固定约束未自动纳入，请对照原会话仍生效的约束与完整正文'
+
 const handoffDetails = {
   orderOnly: '已修正顺序并读回，保留原有限定，请核对对象是否一致，以及限制的适用范围（当前步骤或整项任务）',
   verbatim: '按本轮原话修正文稿',
@@ -1486,7 +1499,7 @@ const handoffDetails = {
   unsupported: '文稿中的授权或完成状态可能缺少依据，请核对',
   recheck: '已编辑一次，复核未通过，请核对文稿',
   pins: '补回固定禁令', tail: '修复尾行', both: '补回固定禁令并清理尾行',
-  scope: '固定项来源、类型或范围未确认，请核对当前禁令',
+  scope: HANDOFF_SCOPE_NOTICE,
   boundary: '结束标记缺失或不唯一', structure: '章节或正文不完整',
   extra: '疑似多写，原文已保留', conflict: '约束存在歧义或冲突', missing: '缺少可核实的约束原文',
 }
@@ -1552,7 +1565,12 @@ export function handoffLabel({ status, detail, review }) {
 export function buildStatusText(state) {
   const effective = effectiveVerdict(state)
   const lines = ['上下文交接哨兵']
-  if (state.handoff) lines.push('- 最近交接单：' + handoffLabel(state.handoff))
+  if (state.handoff) {
+    lines.push('- 最近交接单：' + handoffLabel(state.handoff))
+    const target = handoffTargetLabel(state.cwd, state.handoff.path)
+    if (target) lines.push('- ' + target)
+    if (state.handoff.scopePending && state.handoff.detail !== 'scope') lines.push('- ' + HANDOFF_SCOPE_NOTICE + '。')
+  }
   lines.push(`- 判定：${effective === null ? '尚无' : `${effective.level.toUpperCase()}（来源：${effective.source}）`}`)
   lines.push(`- 建议：${adviceFor(effective?.level ?? null)}`)
   if (state.lastCompaction === null) {
