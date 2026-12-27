@@ -1253,6 +1253,28 @@ test('handoff instruction keeps history and evidence proportional to the actual 
   assert.doesNotMatch(prompt, /状态必须对应真实文件|结论必须能被文件或命令复核/u)
 })
 
+test('handoff instruction separates a supplied follow-up from a missing original check', () => {
+  const prompt = buildHandoffInstruction(baseState())
+  assert.match(prompt, /补交.*后续消息.*已补.*不.*待办/u)
+  assert.match(prompt, /未核对原件.*不能.*用户.*补交/u)
+})
+
+test('handoff instruction labels only the pins supplied for this draft', () => {
+  const state = baseState()
+  state.report = parseReport('DSH_GUARD_JSON: ' + JSON.stringify(report()), 15000, 15, null)
+  const ordinary = buildHandoffInstruction(state)
+  assert.match(ordinary, /自检报告里的约束[^\n]*\n- 不要改动 dsh-context 包/u)
+  assert.match(ordinary, /本次指示未列出固定禁令.*第 9 节.*普通约束.*不标为固定/u)
+  assert.doesNotMatch(ordinary, /固定禁令逐条写在第 9 节/u)
+
+  state.pins.push({ text: '不要对外发布', at: 1, seq: 1 })
+  const pinned = buildHandoffInstruction(state)
+  assert.doesNotMatch(pinned, /本次指示未列出固定禁令/u)
+  assert.match(pinned, /当前固定禁令[^\n]*\n- 不要对外发布\n\n/u)
+  assert.match(pinned, /仅把.*当前固定禁令.*第 9 节.*普通约束.*不标为固定/u)
+  for (const prompt of [ordinary, pinned]) assert.match(prompt, /不从旧对话继承授权/u)
+})
+
 test('handoff instruction keeps only the supported next steps and prior evidence', () => {
   const prompt = buildHandoffInstruction(baseState())
   assert.doesNotMatch(prompt, /3[–-]5 条|第一步应该跑什么/u)
