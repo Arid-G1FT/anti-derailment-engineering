@@ -1082,6 +1082,7 @@ test('handoff semantic: literal requests are evidence of wording, never authorit
     const id = Object.keys(input.draft).find(id => input.draft[id] === text)
     assert.deepEqual(input.verbatim, text === request ? [id] : [])
     assert.match(call.system, /不判断执行权限/)
+    assert.match(call.system, /唯一下一步.*前置条件.*changed/u)
     assert.match(call.system, /写单确认.*不在 users.*仅.*本次交接单/)
     assert.doesNotMatch(call.system, /合成备份/)
     assert.match(r.delivered.content[0].text, /文稿.*不授予执行权限/)
