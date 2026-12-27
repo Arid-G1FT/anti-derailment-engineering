@@ -5,6 +5,10 @@ until they diverge.
 
 ## Unreleased
 
+### DSH 0.4.22 · local candidate
+
+- Show when handoff writing ended without verification. Distinguish a queued or canceled request from a turn that hit its output limit, stopped, failed or finished. Rebuild earlier projection checkpoints from the existing event log. No automatic retry.
+
 ### Codex 0.2.2 · local candidate
 
 - Match the host's three-second limit for SessionEnd without changing the other hooks. Explain how to review and verify two events individually in the CLI.

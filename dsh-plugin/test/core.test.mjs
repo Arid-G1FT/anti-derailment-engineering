@@ -118,7 +118,7 @@ function writerEvents() {
     const source = { kind: PROBE_SOURCE, form: 'notice', guardDraft: 'S', guardDraftSeq: seq,
       guardDraftPath: '.dsh-handoff/HANDOFF-2026-12-27T06-00-00-000Z-' + id + '.md' }
     const row = { id, role: 'user', source }
-    send(seq, 'agent/inbox/spliced', { target: 'next-turn', inserted: [row] })
+    send(seq, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [row] })
     return row
   }
   return { send, queue }
@@ -209,6 +209,54 @@ test('handoff terminal: legacy delivery uses a known turn and never blocks a sim
   const reopened = stateSchema.parse(JSON.parse(JSON.stringify(result)))
   assert.equal(buildStatusText(reopened), buildStatusText(result))
   assert.match(buildStatusText(reopened), /交接写作遇到错误/)
+})
+
+test('handoff terminal: cancel follows the specific queue position across replay', () => {
+  const { send, queue } = writerEvents()
+  const draft = queue(0, 'ab12cd34')
+  const splice = (seq, start, removedCount, inserted = [], target = 'next-turn') =>
+    send(seq, 'agent/inbox/spliced', { target, start, removedCount, inserted, outcome: removedCount ? 'canceled' : undefined })
+  // Two unrelated messages are inserted ahead of this draft.
+  splice(1, 0, 0, [{ id: 'first' }, { id: 'second' }])
+  splice(2, 2, 1, [], 'next-step')
+  splice(3, 0, 1)
+  const queued = splice(4, 2, 1)
+  assert.equal(queued.handoff.status, 'requested')
+  const cancelled = splice(5, 0, 2)
+  const reopened = stateSchema.parse(JSON.parse(JSON.stringify(cancelled)))
+  const view = buildView(reopened).handoff
+  assert.equal(view.id, draft.id)
+  assert.equal(view.status, 'cancelled')
+  for (const text of [view.label, buildStatusText(reopened)]) {
+    assert.match(text, /已取消/)
+    assert.doesNotMatch(text, /排队|请等|ab12cd34|重新请求/)
+  }
+  send(6, 'turn/start', { turn: 1 })
+  send(7, 'user/message', draft)
+  assert.equal(send(8, 'turn/end', { turn: 1 }).handoff.status, 'cancelled')
+})
+
+test('handoff terminal: a dequeue is not a cancellation and a later cancel cannot cancel claimed input', () => {
+  const { send, queue } = writerEvents()
+  const draft = queue(1, 'ab12cd34')
+  send(2, 'turn/start', { turn: 1 })
+  send(3, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
+  send(4, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [{ id: 'other' }] })
+  send(5, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, outcome: 'canceled', inserted: [] })
+  send(6, 'user/message', draft)
+  assert.equal(send(7, 'turn/end', { turn: 1 }).handoff.status, 'unconfirmed')
+})
+
+test('handoff terminal: reproject old caches and ignore duplicate legacy delivery after ending', () => {
+  const { send } = writerEvents()
+  const draft = { role: 'user', id: 'old', source: { kind: PROBE_SOURCE, guardDraft: 'S', guardDraftPath: 'draft.md' } }
+  send(1, 'turn/start', { turn: 1 })
+  send(2, 'user/message', draft)
+  send(3, 'turn/end', { turn: 1, reason: { kind: 'aborted' } })
+  const duplicate = send(4, 'user/message', draft)
+  assert.equal(duplicate.handoff.status, 'unconfirmed')
+  assert.equal(duplicate.handoff.detail, 'aborted')
+  assert.throws(() => stateSchema.parse({ ...duplicate, v: 15 }), /unsupported/)
 })
 
 function event(type, data, seq, time = seq * 1000) {
@@ -908,7 +956,7 @@ test('view is stable for unchanged state', () => {
   const second = buildView(state)
   assert.notEqual(first, second) // buildView returns a fresh object; the plugin caches it by state
   assert.equal(first.headline, second.headline)
-  assert.equal(first.v, 15)
+  assert.equal(first.v, 16)
   assert.throws(() => stateSchema.parse({ ...state, v: 7 }), /unsupported/)
 })
 

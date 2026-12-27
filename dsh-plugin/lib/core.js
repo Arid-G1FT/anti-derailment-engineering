@@ -31,7 +31,7 @@ export const ADVICE_MARKER = '[[DSH-CONTEXT-GUARD:ADVICE]]'
  */
 export const REPORT_FIELD = 'guardReport'
 /** Wire/state semantic version. Bump when the fold semantics change. */
-export const STATE_VERSION = 15
+export const STATE_VERSION = 16
 
 const MAX_FILES = 200
 export const MAX_PINS = 20
@@ -174,11 +174,32 @@ function expireAudit(state) {
   return patch
 }
 
-function requestHandoffCheck(state, message, time) {
+// A durable cancellation carries a queue range, not message IDs. Follow
+// just our slot, without retaining any other pending messages.
+function moveHandoffSlot(state, data, time) {
+  const draft = state.handoff
+  const slot = draft?.slot
+  const count = data.removedCount ?? 0
+  if (!slot || draft.status !== 'requested' || data.target !== slot.target ||
+      !Number.isSafeInteger(data.start) || data.start < 0 || data.start > slot.index ||
+      !Number.isSafeInteger(count) || count < 0) return state
+  if (slot.index - data.start < count) {
+    // Claiming input also removes it, but only discarded input is canceled.
+    const handoff = data.outcome === 'canceled'
+      ? { id: draft.id, status: 'cancelled' }
+      : { ...draft, slot: null }
+    return touch(state, { handoff }, time)
+  }
+  const index = slot.index - count + data.inserted.length
+  return { ...state, handoff: { ...draft, slot: { ...slot, index } } }
+}
+
+function requestHandoffCheck(state, message, time, inbox) {
   const path = normalizePath(state.cwd, message.source.guardDraftPath)
   if (!path) return state
   return touch(state, { handoff: { id: message.id, status: 'requested', path, callId: null,
     queuedSeq: message.source.guardDraftSeq,
+    slot: Number.isSafeInteger(inbox?.start) && inbox.start >= 0 ? { target: inbox.target, index: inbox.start } : null,
     scopePending: message.source.guardDraftScopePending === true } }, time)
 }
 
@@ -186,14 +207,17 @@ function requestHandoffCheck(state, message, time) {
 // this exact draft reaches the model, never merely because it was queued.
 function receiveHandoff(state, message, seq, time) {
   const queued = message.source.guardDraftSeq
-  if (queued === undefined) state = requestHandoffCheck(state, message, time)
+  if (queued === undefined) {
+    if (message.id === state.handoff?.id) return state
+    state = requestHandoffCheck(state, message, time)
+  }
   const draft = state.handoff
   const turn = state.openTurn
   if (!turn || !Number.isSafeInteger(seq) || seq <= turn.seq || draft?.status !== 'requested' ||
       draft.id !== message.id || draft.queuedSeq !== queued || draft.writerSeq !== undefined ||
       (queued !== undefined && (!Number.isSafeInteger(queued) || queued >= seq)) ||
       draft.path !== normalizePath(state.cwd, message.source.guardDraftPath)) return state
-  return touch(state, { handoff: { ...draft, writerSeq: seq } }, time)
+  return touch(state, { handoff: { ...draft, slot: null, writerSeq: seq } }, time)
 }
 
 function finishHandoffTurn(state, data, seq, time) {
@@ -370,7 +394,7 @@ export function applyGuardEvent(state, event) {
       // Multiple writes may settle before the host publishes the first
       // receipt. Never certify an intervening edit with an earlier result.
       let handoff = state.handoff
-      if (handoff && relative(handoff.path, pending.abs) === '') {
+      if (handoff?.path && relative(handoff.path, pending.abs) === '') {
         handoff = handoff.callId === null ? { ...handoff, callId } : { ...handoff, status: 'pending', detail: null, review: undefined }
       }
       return touch(state, {
@@ -384,14 +408,16 @@ export function applyGuardEvent(state, event) {
       // The desktop host commits a single insertion synchronously on inject/followup.
       // Dequeues, requeues, inherited prefixes and ordinary messages are not new reports.
       if ((data.target !== 'next-step' && data.target !== 'next-turn') ||
-          data.removedCount || data.outcome || !Array.isArray(data.inserted) || data.inserted.length !== 1 ||
-          !Number.isSafeInteger(event.seq) || event.seq < state.inheritedEventCount) return state
+          !Array.isArray(data.inserted) || !Number.isSafeInteger(event.seq) ||
+          event.seq < state.inheritedEventCount) return state
+      state = moveHandoffSlot(state, data, time)
+      if (data.removedCount || data.outcome || data.inserted.length !== 1) return state
       const row = data.inserted[0]
       const source = row?.source
       if (row?.role === 'user' && source?.kind === PROBE_SOURCE && source.form === 'notice' &&
           source.principal === undefined && state.sessionId && source.guardDraft === state.sessionId &&
           source.guardDraftSeq === event.seq && typeof row.id === 'string' && row.id) {
-        return requestHandoffCheck(state, row, time)
+        return requestHandoffCheck(state, row, time, data)
       }
       const check = source?.guardHandoff
       if (row?.role === 'user' && source?.kind === PROBE_SOURCE && source.form === 'notice' &&
@@ -526,7 +552,7 @@ export function applyGuardEvent(state, event) {
 function applyGuardCommand(state, args, resultText, time, seq, pendingCommands) {
   const command = parseGuardCommand(args)
   let patch = { pendingCommands }
-  if (state.handoff && ['pin', 'unpin', 'reset'].includes(command.verb)) {
+  if (state.handoff?.path && ['pin', 'unpin', 'reset'].includes(command.verb)) {
     patch.handoff = { ...state.handoff, status: 'pending', detail: null, review: undefined }
   }
   if (['pin', 'unpin', 'verdict', 'reset'].includes(command.verb)) {
@@ -1605,6 +1631,7 @@ export function handoffLabel({ status, detail, review }) {
 
 // Keep user choices out of the receipt sent to the model after a write.
 function handoffDisplay(handoff, inDock = false) {
+  if (handoff.status === 'cancelled') return '交接请求已取消。请勿把旧文件当作本次成稿。'
   const label = handoffLabel(handoff)
   if (handoff.status === 'requested' || handoff.status === 'unconfirmed') {
     const lookup = inDock ? '用 /guard status 查看本次目标文件名' : '按本次请求的文件名查找文稿'
@@ -1615,7 +1642,7 @@ function handoffDisplay(handoff, inDock = false) {
           : handoff.detail === 'error' ? '交接写作遇到错误' : '交接写作回合已结束'
       return reason + '，尚无核验回执。先别交接。请' + lookup + '，保留已有原件。' + retry
     }
-    const waiting = handoff.queuedSeq !== undefined && handoff.writerSeq === undefined
+    const waiting = handoff.slot
       ? '正在排队，请等写作回合结束，' : '请等本轮结束，'
     return label + waiting + lookup + '。' + retry
   }
