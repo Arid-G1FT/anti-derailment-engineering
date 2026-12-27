@@ -450,12 +450,14 @@ export function installHandoffCheck(ctx, observeRead) {
     job.guarded = true
     return intent ?? { version }
   }, { prepend: true })
-  const cancel = (session) => {
-    const job = jobs.get(session)
+  const stop = (job) => {
     if (job) {
       job.cancelled = true
       job.stop?.()
     }
+  }
+  const cancel = (session) => {
+    stop(jobs.get(session))
     jobs.delete(session)
   }
   ctx.on('agent/inbox/discarded', ({ agent, message }) => {
@@ -510,8 +512,21 @@ export function installHandoffCheck(ctx, observeRead) {
     const path = resolve(cwd, draftPath)
     const rel = relative(cwd, path)
     if (isAbsolute(rel) || rel.startsWith('..' + sep)) return
-    cancel(session)
-    jobs.set(session, { agent, cwd, path, id: message.id, ...contract })
+    // Native followup can deliver events synchronously. Stage this check first,
+    // but keep the previous job if the queue rejects us before any delivery.
+    const previous = jobs.get(session)
+    const seq = session.seq
+    const job = { agent, cwd, path, id: message.id, ...contract }
+    jobs.set(session, job)
+    return accepted => {
+      if (!accepted && jobs.get(session) === job && !job.active && session.seq === seq) {
+        if (previous) jobs.set(session, previous)
+        else jobs.delete(session)
+        return true
+      }
+      stop(previous)
+      return false
+    }
   }
   return { track, onEvent }
 }

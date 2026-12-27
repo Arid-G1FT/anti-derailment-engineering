@@ -355,12 +355,13 @@ window.__ModuleLoader__.load({
             ),
           )
         : null
-      const checked = current?.requestId && current.requestId === view.handoff?.id
-        ? view.handoff.status : 'requested'
+      const differentRequest = current?.requestId && view.handoff?.id && current.requestId !== view.handoff.id
+      const receipt = current?.requestId && current.requestId === view.handoff?.id && view.handoff.label
       const doneLine =
         offerState === 'done'
-          ? h('div', { className: 'dcg_offer_done' }, checked !== 'requested' && view.handoff?.label ||
-              '已请求写交接单，尚无核验回执。')
+          ? h('div', { className: 'dcg_offer_done' }, differentRequest
+              ? '本次尚无核验回执。当前显示的是另一次请求。/guard status 只显示最近一次请求，请别把其他文件当成本次成稿。'
+              : receipt || '已请求写交接单，尚无核验回执。等本轮结束后，用 /guard status 查看最近一次请求。')
           : null
       // A hidden dock still shows the red prompt; only the status bar is hidden.
       if (hidden) {
