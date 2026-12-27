@@ -72,7 +72,9 @@ dsh plugin --profile desktop add link:/path/to/ctx-handoff-sentinel/dsh-plugin
 
 ## 命令
 
-安装后完全重启。profile 的 `enabled: true` 和 `autoProbe: true` 默认启用（自动自检可能花费模型调用）。用 `/guard status` 确认插件；用「目标：…」明确任务，压缩后用独立一条「继续」承接已确认任务，不把未知请求或新任务当作继续。
+安装后完全重启，在目标 profile 中输入 `/guard status`。看到「上下文交接哨兵」说明当前会话能调用插件。首次还没有自检判定是正常的。用「目标：…」明确任务，压缩后用独立一条「继续」承接已确认任务。
+
+默认启用自动自检，可能调用模型并产生费用。只想手动运行 `/guard check`，可将该 profile 的 `autoProbe` 改为 `false`。要停用整个插件，将 `enabled` 改为 `false` 并完全重启。点 `×` 只会隐藏哨兵条。[卸载步骤](#卸载)
 
 在对话里输入：
 
