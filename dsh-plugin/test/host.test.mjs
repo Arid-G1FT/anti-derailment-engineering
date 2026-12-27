@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeF
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { projectScope } from '../lib/project-scope.js'
-import { inspectHandoff } from '../lib/handoff-check.js'
+import { inspectHandoff, workspaceLine } from '../lib/handoff-check.js'
 import { apply } from '../index.js'
 import { PROBE_MARKER, PROBE_SOURCE, REPORT_FIELD, STATE_VERSION, initialGuardState } from '../lib/core.js'
 
@@ -96,6 +96,10 @@ const stray = '}Oops need fix.'
 async function handoffCheck(t, body, options = {}) {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'guard-verify-')))
   t.after(() => rm(cwd, { recursive: true, force: true }))
+  if (options.workspace) {
+    options = { ...options, ...options.workspace(cwd) }
+    body = options.body ?? body
+  }
   const edits = []
   const target = {}
   let version = 'v1'
@@ -234,6 +238,89 @@ const tangent = '窗台上的茉莉花今天开了。'
 const withAside = text => handoffBody.replace('记录 4', '记录 4\n\n' + text + '\n\n按颜色排序。')
 const markAside = text => ({ draft }) => ({
   ...okReview, unrelated: [Object.keys(draft).find(id => draft[id] === text)],
+})
+
+test('handoff workspace: report the line without copying local paths or submitting the draft', async t => {
+  for (const hasOwner of [true, false]) {
+    const llm = reviewer(okReview)
+    let text, folder
+    const r = await handoffCheck(t, handoffBody, {
+      llm, users: hasOwner ? [topic] : [],
+      workspace(cwd) {
+        folder = cwd
+        text = withAside('本机资料 `' + cwd + '/samples.txt`').replaceAll('\n', '\r\n')
+        return { body: text }
+      },
+    })
+    const line = text.split('\n').findIndex(x => x.includes('本机资料')) + 1
+    assert.equal(r.status, 'pending')
+    assert.equal(llm.calls.length, 0)
+    assert.equal(r.edits.length, 0)
+    assert.equal(r.content, text)
+    assert.deepEqual(r.delivered.source.guardHandoff.review, { reason: 'workspace', line })
+    for (const label of [r.label, r.statusText, r.receipt.content[0].text, r.delivered.content[0].text]) {
+      assert.match(label, new RegExp('文稿第 ' + line + ' 行.*本机.*副本.*相对路径'))
+      assert.ok(!label.includes(folder))
+    }
+  }
+})
+
+test('handoff workspace: original restrictions stay intact and paths in sources are not sent', async t => {
+  for (const principal of ['user', 'pin']) {
+    const llm = reviewer(okReview)
+    const r = await handoffCheck(t, handoffBody, {
+      llm, users: [topic],
+      workspace(cwd) {
+        const ban = '禁止改动 ' + cwd + '/samples.txt'
+        return principal === 'user' ? { users: [topic + '\n' + ban] } : { pin: ban }
+      },
+    })
+    assert.equal(r.status, 'pending')
+    assert.equal(llm.calls.length + r.edits.length, 0)
+    assert.equal(r.content, handoffBody)
+    if (principal === 'user') assert.match(r.label, /本轮原话.*本机.*未.*审核/u)
+    else {
+      assert.match(r.label, /有固定约束未自动纳入/u)
+      assert.doesNotMatch(r.message.content[0].text, /guard-verify-/u)
+    }
+    assert.doesNotMatch(r.label, /guard-verify-|文稿第/u)
+  }
+})
+
+test('handoff workspace: never cite a line when the native readback is stale', async t => {
+  const llm = reviewer(okReview)
+  const r = await handoffCheck(t, handoffBody, {
+    users: [topic], llm, stale: true, workspace: cwd => ({ body: withAside(cwd) }),
+  })
+  assert.equal(r.status, 'pending')
+  assert.equal(llm.calls.length + r.edits.length, 0)
+  assert.doesNotMatch(r.label, /文稿第|本机工作目录/u)
+})
+
+test('handoff workspace: relative references still receive normal review', async t => {
+  const llm = reviewer(okReview)
+  const r = await handoffCheck(t, withAside('参见 `materials/notes.md`。'), { users: [topic], llm })
+  assert.equal(r.status, 'verified')
+  assert.equal(llm.calls.length, 1)
+})
+
+test('handoff workspace: match complete directory names on either host', () => {
+  const win = 'D:\\Office\\New Team'
+  const nix = '/srv/samples'
+  for (const path of [win, win.toLowerCase(), JSON.stringify(win), 'D:/Office/New Team/docs/a', '**' + win + '**', '`D:\\Office\\New Team`']) {
+    assert.equal(workspaceLine('\n目录：' + path + '\n', win + '\\'), 2)
+  }
+  for (const path of [nix, '`/srv/samples/file.txt`', 'cwd="/srv/samples"', '文件：/srv/samples。', 'file:///srv/samples/a', '|/srv/samples|']) {
+    assert.equal(workspaceLine('说明\n' + path, nix + '/'), 2)
+  }
+  for (const path of ['D:/Office/New Team-b', 'D:/Office/New Team.txt', 'D:/Office/New Teams']) {
+    assert.equal(workspaceLine(path, win), 0)
+  }
+  for (const path of ['dir/srv/samples', './srv/samples', '../srv/samples', '/srv/samples-two', '/srv/samples.backup',
+    'https://example.test/srv/samples', '/srv/Samples']) {
+    assert.equal(workspaceLine(path, nix), 0)
+  }
+  assert.equal(workspaceLine('/guard status', '/'), 0)
 })
 
 const restoreReview = { ...okReview, fidelity: 'restore' }
