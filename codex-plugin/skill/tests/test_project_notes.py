@@ -1,5 +1,6 @@
 """Project facts are opt-in, local and scoped to the current workspace and branch."""
 from concurrent.futures import ThreadPoolExecutor
+import errno
 import os
 from pathlib import Path
 import subprocess
@@ -189,10 +190,37 @@ class ProjectNotesTests(unittest.TestCase):
         for index in range(8):
             self.assertIn(f"Fixture number {index}.", self.run_note(f"read item-{index}"))
 
+    def test_busy_writer_reports_no_change_and_allows_explicit_retry(self):
+        self.assertIn("v1", self.run_note("save paper Matte finish."))
+        path = next(self.store.rglob("*.json"))
+        before = path.read_bytes()
+        with project_notes._writer(path):
+            reply = self.run_note("save size A4 sheets.")
+        self.assertIn("正在更新", reply)
+        self.assertIn("本次未修改", reply)
+        self.assertIn("稍后重试", reply)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertIn("没有该条目", self.run_note("read size"))
+        self.assertIn("v1", self.run_note("save size A4 sheets."))
+        self.assertIn("Matte finish.", self.run_note("read paper"))
+        self.assertIn("A4 sheets.", self.run_note("read size"))
+
+    def test_lock_io_error_is_not_contention(self):
+        lock = "msvcrt.locking" if os.name == "nt" else "fcntl.flock"
+        with patch(lock, side_effect=OSError(errno.EIO, "I/O error")) as acquire:
+            reply = self.run_note("save paper Matte finish.")
+        self.assertIn("无法确认", reply)
+        self.assertNotIn("正在更新", reply)
+        self.assertEqual(acquire.call_count, 1)
+        self.assertFalse(list(self.store.rglob("*.json")))
+
     def test_failed_replace_preserves_original_and_cleans_candidate(self):
         self.run_note("save format Reports use CSV.")
         with patch.object(project_notes.os, "replace", side_effect=PermissionError):
-            self.assertIn("拒绝", self.run_note("save format Reports use JSON."))
+            reply = self.run_note("save format Reports use JSON.")
+            self.assertIn("拒绝", reply)
+            self.assertIn("无法确认", reply)
+            self.assertNotIn("正在更新", reply)
         self.assertIn("Reports use CSV.", self.run_note("read format"))
         self.assertEqual(len(list(self.store.rglob("*.json"))), 1)
         self.assertFalse(list(self.store.rglob("*.tmp")))
