@@ -2213,6 +2213,15 @@ test('/guard check reviews in the background and returns the full status', async
   for (const cleanup of harness.cleanups) cleanup()
 })
 
+test('manual checks only: restoring the bar preserves the chosen mode', async t => {
+  const h = createHarness(tmpdir())
+  apply(h.ctx, { manualChecksOnly: true })
+  t.after(() => h.cleanups.forEach(fn => fn()))
+  const shown = await h.commands.get('guard').handler({ agent: h.agent, rawInput: 'show' })
+  assert.match(shown.text, /恢复显示.*不改变自检设置/u)
+  assert.doesNotMatch(shown.text, /从未停止/u)
+})
+
 test('manual checks only: no automatic forks or queued questions on any trigger', async t => {
   for (const backgroundProbe of [true, false]) {
     for (const trigger of ['compaction', 'pressure', 'steps', 'drop']) {

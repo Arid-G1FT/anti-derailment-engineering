@@ -255,6 +255,21 @@ test('a green self-report cannot bypass active bans or missing step evidence', a
   assert.match((await h.execute('check')).text, /RED/)
 })
 
+test('manual checks only: compaction panel does not promise automatic review', async t => {
+  const h = harness(await project(t), {
+    manualChecksOnly: true, autoProbe: true, services: { subagents: { rootOf: agent => agent } },
+  })
+  t.after(h.close)
+  await h.user('目标：检查当前任务')
+  await h.session.append('turn/end', {})
+  await h.session.append('compaction/summary', { compactionId: 'local', summary: [], shadowedSeqs: [0] })
+  await h.session.append('compaction/end', { compactionId: 'local' })
+  const panel = await h.execute('panel')
+  assert.equal(panel.kind, 'success')
+  assert.match(panel.text, /仅手动.*回合结束后.*\/guard check.*计费/u)
+  assert.doesNotMatch(panel.text, /等待压缩后回合结束再复核/u)
+})
+
 test('the current fork must include the compression boundary before scoring', async (t) => {
   const activations = []
   let measured = 28000

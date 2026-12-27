@@ -1240,8 +1240,12 @@ export function apply(ctx, config) {
           (task && state.report.seq < task.first))) {
           visible = { ...state, report: null, probe: { ...state.probe, status: '历史自检，当前任务待核验' } }
         }
-        if (pending || (captured?.waiting && options.autoProbe)) {
-          const label = pending ? '已返回，待送达模型' : '本地核对，等待压缩后回合结束再复核'
+        if (pending || (captured?.waiting && (options.manualChecksOnly || options.autoProbe))) {
+          const label = pending
+            ? '已返回，待送达模型'
+            : options.manualChecksOnly
+              ? '仅手动。回合结束后可用 /guard check 自检，可能计费。'
+              : '本地核对，等待压缩后回合结束再复核'
           visible = { ...visible, probe: { ...state.probe, status: label } }
         }
         const scope = readScope(session)
@@ -1413,7 +1417,7 @@ export function apply(ctx, config) {
       if (command.verb === 'show') {
         return {
           kind: 'success',
-          text: '哨兵条已恢复显示（它是自己隐藏的，后台自检从未停止）。',
+          text: '哨兵条已恢复显示。此操作不改变自检设置。',
         }
       }
 
