@@ -97,6 +97,33 @@ class ContextTests(unittest.TestCase):
         self.assertIn("未命中", self.ask("guard read " + key))
         self.assertNotIn("HOLD-184", self.ask("guard find HOLD"))
 
+    def test_find_preview_keeps_tail_matches_and_original(self):
+        import re
+        self.ask("New task: Review the sample sheet.", turn_id="begin")
+        text = "Still missing " + "sample " * 28 + "TAIL-8."
+        self.ask(text, turn_id="sheet")
+        before = self.state()
+        result = self.ask("guard find tail-8")
+        hits = re.findall(r"^\[([a-f0-9]{16})\] (.+)$", result, re.M)
+        self.assertEqual(len(hits), 2)
+        self.assertIn("请求首行", hits[0][1])
+        for key, preview in hits:
+            self.assertIn("TAIL-8", preview)
+            self.assertIn("…", preview)
+            self.assertIn("guard read", preview)
+            self.assertLessEqual(len(preview), 180 + len("… 仅预览，使用 guard read 查看"))
+            self.assertIn(text[:-1], self.ask("guard read " + key))
+        self.assertEqual(result, self.ask("guard find tail-8"))
+        self.assertEqual(before, self.state())
+
+    def test_find_folded_term_and_source_keep_their_spelling(self):
+        self.ask("目标：核对样张", turn_id="project")
+        self.ask("版式 " + "ß" * 196 + " Straße 版式" + "雪" * 80, turn_id="proof-117")
+        match = self.ask("guard find STRASSE")
+        self.assertIn("Straße", match)
+        self.assertIn("proof-117", self.ask("guard find PROOF-117"))
+        self.assertIn("未命中", self.ask("guard find absent-109"))
+
     def test_pack_keeps_guards_before_noise(self):
         self.ask("目标：保留限制")
         for i in range(7):
