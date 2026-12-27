@@ -206,6 +206,30 @@ test('a task audit belongs to its own scope regardless of the last compression',
   assert.doesNotMatch((await h.execute('panel')).text, /GREEN/)
 })
 
+test('check compares the next edit with this task’s pin using the actual project root', async (t) => {
+  const cwd = join(await project(t), 'team space')
+  await mkdir(cwd)
+  const text = 'Never edit qa-frozen.txt'
+  let nextStep = 'Review qa-frozen.txt'
+  const service = {
+    startActivation: () => ({ result: Promise.resolve({ stopReason: 'completed', output:
+      'DSH_GUARD_JSON: ' + JSON.stringify({ verdict: 'green', constraints: [{ text, certain: true }],
+        files: [], nextStep, verify: ['git status'] }) }) }),
+  }
+  const h = harness(cwd, { services: { subagents: service } })
+  t.after(h.close)
+  h.agent.status = 'idle'
+  await h.user('目标：核对文件')
+  assert.equal((await h.execute('pin ' + text)).kind, 'success')
+  assert.match((await h.execute('check')).text, /GREEN/)
+  await h.step()
+  nextStep = 'Edit `' + join(cwd, 'qa-frozen.txt') + '`'
+  const verdict = (await h.execute('check')).text
+  assert.match(verdict, /RED/)
+  assert.match(verdict, /qa-frozen\.txt.*\/guard panel/)
+  assert.equal(h.followups.length, 1)
+})
+
 test('a green self-report cannot bypass active bans or missing step evidence', async (t) => {
   let text = '不得输出标为禁止发布的代号'
   const service = {

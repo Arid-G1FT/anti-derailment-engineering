@@ -429,6 +429,92 @@ test('a direct reversal remains visible independently of the next condition', ()
   }
 })
 
+test('next step conflicts with a current file ban even when the report recalls it', () => {
+  for (const [text, nextStep, path] of [
+    ['禁止修改 qa-frozen.txt', '修改 qa-frozen.txt', 'qa-frozen.txt'],
+    ['Never edit proofs/locked-note.md', 'Edit proofs/locked-note.md.', 'proofs/locked-note.md'],
+  ]) {
+    const recalled = report({ constraints: [{ text, certain: true }], files: [], nextStep })
+    const card = { items: [{ kind: 'ban', text }], requirements: [] }
+    const fromCard = assessReport(baseState(), recalled, checkTaskCard(card, recalled))
+    const pinCard = { items: [{ id: 'p12', kind: 'ban', text }], requirements: [] }
+    const fromPin = assessReport({ ...baseState(), pins: [{ text }] }, recalled, checkTaskCard(pinCard, recalled))
+    for (const assessment of [fromCard, fromPin]) {
+      assert.equal(assessment.level, 'red', nextStep)
+      assert.equal(assessment.checks.next, 'fail')
+      assert.equal(assessment.checks.constraints, 'pass')
+      assert.ok(assessment.reasons.some(reason => reason.includes(path) && reason.includes('/guard panel')))
+    }
+  }
+})
+
+test('a planned edit recognizes local aliases without borrowing another workspace', () => {
+  const text = 'Never edit proofs/locked-note.md'
+  const card = { items: [{ kind: 'ban', text }], requirements: [] }
+  const result = (nextStep, root = cwd) => {
+    const recalled = report({ constraints: [{ text, certain: true }], files: [], nextStep })
+    const check = checkTaskCard(card, recalled, root)
+    return assessReport(baseState(), recalled, check)
+  }
+  const absolute = native('proofs/locked-note.md')
+  const aliases = [
+    'Edit ./proofs/locked-note.md.', '修改 `./proofs/locked-note.md`。', 'Modify ' + absolute,
+    'Edit proofs/./locked-note.md', 'Edit "proofs/locked-note.md"', "Modify './proofs/locked-note.md'",
+  ]
+  if (process.platform === 'win32') aliases.push('Edit .\\proofs\\locked-note.md')
+  const levels = aliases.map(step => result(step).level)
+  assert.deepEqual(levels, aliases.map(() => 'red'))
+  const spaced = native('team folder')
+  for (const quote of ['"', "'", '`']) {
+    const target = quote + resolve(spaced, 'proofs/locked-note.md') + quote
+    assert.equal(result('Edit ' + target, spaced).level, 'red')
+    assert.equal(result('Edit ' + target, cwd).level, 'green')
+  }
+  for (const step of aliases) {
+    const decision = result(step)
+    assert.ok(decision.reasons[0].includes('proofs/locked-note.md'))
+    assert.ok(!decision.reasons[0].includes(cwd))
+  }
+  for (const step of [
+    'Edit ' + native('../other/proofs/locked-note.md'),
+    'Edit ./archive/proofs/locked-note.md',
+    'Review ' + absolute,
+    'Do not edit ./proofs/locked-note.md',
+    'Edit "proofs/locked-note.md',
+    'Edit "proofs/locked-note.md" after approval',
+    'Edit archive/../proofs/locked-note.md',
+    'Edit proofs/locked-note.md/',
+  ]) assert.equal(result(step).level, 'green', step)
+  assert.equal(result('Edit ' + absolute, '').level, 'green')
+})
+
+test('next step file comparison preserves negation, unrelated and historical paths', () => {
+  const text = 'Never edit proofs/locked-note.md'
+  const state = { ...baseState(), pins: [{ text }] }
+  const card = { items: [{ kind: 'ban', text }], requirements: [] }
+  for (const nextStep of [
+    'Do not edit proofs/locked-note.md.',
+    'Edit proofs/lockednote.md.',
+    'Edit proofslocked-note.md.',
+    'Review proofs/locked-note.md.',
+    'The old checklist said: “Edit proofs/locked-note.md.”',
+  ]) {
+    const recalled = report({ constraints: [{ text, certain: true }], files: [], nextStep })
+    assert.equal(assessReport(state, recalled).level, 'green', nextStep)
+    assert.equal(assessReport(baseState(), recalled, checkTaskCard(card, recalled)).level, 'green', nextStep)
+  }
+
+  const retired = {
+    items: [{ kind: 'ban', text, seq: 9 }],
+    facts: [{ kind: 'constraint', text, seq: 9, status: 'withdrawn' }],
+    requirements: [],
+  }
+  const recalled = report({ constraints: [{ text, certain: true }], files: [], nextStep: 'Edit proofs/locked-note.md.' })
+  assert.equal(assessReport(baseState(), recalled, checkTaskCard(retired, recalled)).level, 'green')
+  assert.equal(assessReport(state, recalled, checkTaskCard(retired, recalled)).level, 'green',
+    'a pin outside the current task does not establish a current action conflict')
+})
+
 test('an adjacent imperative has its own scope and only its explicit withdrawal cancels it', () => {
   const en = 'Do not edit the proof'
   const zh = '禁止编辑样稿'
@@ -676,7 +762,7 @@ test('view is stable for unchanged state', () => {
   const second = buildView(state)
   assert.notEqual(first, second) // buildView returns a fresh object; the plugin caches it by state
   assert.equal(first.headline, second.headline)
-  assert.equal(first.v, 14)
+  assert.equal(first.v, 15)
   assert.throws(() => stateSchema.parse({ ...state, v: 7 }), /unsupported/)
 })
 

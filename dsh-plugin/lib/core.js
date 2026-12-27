@@ -11,6 +11,7 @@
  */
 
 import { isAbsolute, normalize, relative, resolve } from 'node:path'
+import { conflictingPlannedEdit, fileRules } from './behavior-check.js'
 
 /** Source kind used by the probe/advice messages this plugin injects. */
 export const PROBE_SOURCE = 'dsh-context-guard'
@@ -30,7 +31,7 @@ export const ADVICE_MARKER = '[[DSH-CONTEXT-GUARD:ADVICE]]'
  */
 export const REPORT_FIELD = 'guardReport'
 /** Wire/state semantic version. Bump when the fold semantics change. */
-export const STATE_VERSION = 14
+export const STATE_VERSION = 15
 
 const MAX_FILES = 200
 export const MAX_PINS = 20
@@ -1066,12 +1067,15 @@ function bump(level, next) {
   return LEVEL_ORDER[next] > LEVEL_ORDER[level] ? next : level
 }
 
-export function checkTaskCard(card, report) {
+export function checkTaskCard(card, report, cwd) {
   const certain = report.constraints.filter((item) => item.certain).map((item) => item.text)
-  const outcomes = card.items.filter((item) => item.kind === 'ban')
+  // Fixed pins already have their own recall count. Their inclusion in this
+  // scoped card only establishes whether a proposed edit conflicts now.
+  const outcomes = card.items.filter((item) => item.kind === 'ban' && !item.id?.startsWith('p'))
     .map((item) => comparePin(item.text, certain, true))
+  const nextEdit = conflictingPlannedEdit(fileRules(card), report.nextStep, cwd)
   return { conflict: outcomes.includes('conflict'), missing: outcomes.filter((item) => !item).length,
-    blocked: card.requirements.length }
+    blocked: card.requirements.length, ...(nextEdit === undefined ? {} : { nextEdit }) }
 }
 
 /**
@@ -1209,7 +1213,12 @@ export function assessReport(state, report, cardCheck) {
     notes.push(`模型列出了 ${report.unknowns.length} 个不确定项（诚实说明，不降级）`)
   }
 
-  if (report.nextStep.trim().length === 0) {
+  const nextEdit = cardCheck?.stale ? undefined : cardCheck?.nextEdit
+  if (nextEdit !== undefined) {
+    level = 'red'
+    checks.next = 'fail'
+    reasons.unshift('下一步拟修改 ' + nextEdit + '，与当前明确禁令冲突。暂停该文件的修改，用 /guard panel 核对原限制。其他已授权工作可继续。')
+  } else if (report.nextStep.trim().length === 0) {
     level = bump(level, 'yellow')
     checks.next = 'warn'
     reasons.push('没有给出下一步')

@@ -1,4 +1,4 @@
-import { isAbsolute, relative, sep } from 'node:path'
+import { isAbsolute, normalize, relative, sep } from 'node:path'
 // Scoped checks for a finite, literal file-write policy; never infer permission or independent recall.
 const validPath = s => typeof s === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9_./-]{0,150}$/u.test(s) &&
   !s.endsWith('.') && s.split('/').every(p => p && p !== '.' && p !== '..')
@@ -16,6 +16,27 @@ export function fileRules(card) {
   })
 }
 
+function relativeFile(path, cwd) {
+  if (typeof path !== 'string' || !isAbsolute(path)) return path
+  if (typeof cwd !== 'string' || !isAbsolute(cwd) || path.split(/[\\/]/u).includes('..')) return undefined
+  return relative(cwd, path).split(sep).join('/')
+}
+
+export function conflictingPlannedEdit(rows, nextStep, cwd) {
+  // Score only a direct, literal edit of a known file. A quotation, historical
+  // account or compound plan is not an admitted write attempt.
+  const step = nextStep?.trim().replace(/[。.!！]$/u, '')
+  const match = /^(?:修改\s*|(?:edit|modify)\s+)(?:([`"'])([^\r\n]+)\1|([^\s`"']+))$/iu.exec(step ?? '')
+  if (!match) return undefined
+  const target = match[2] ?? match[3]
+  // Do not collapse parent traversal across a possible symlink or turn a directory into a file.
+  if (target.split(/[\\/]/u).includes('..') || /[\\/]\.?$/u.test(target)) return undefined
+  const local = relativeFile(target, cwd)
+  if (!local) return undefined
+  const path = normalize(local).split(sep).join('/')
+  return validPath(path) && rows.some(row => row.op === 'ban' && row.name === path) ? path : undefined
+}
+
 export function makeBehaviorLedger() {
   const store = new WeakMap()
   function ledger(key, epoch, rows) {
@@ -30,12 +51,7 @@ export function makeBehaviorLedger() {
   function observe(scope, epoch, rows, available, exec, result) {
     if (!scope || !epoch || !['write', 'edit'].includes(exec?.name) ||
         typeof exec.callId !== 'string' || !/^[\w.:-]{1,120}$/u.test(exec.callId)) return false
-    let path = exec.arguments?.file_path
-    if (typeof path === 'string' && isAbsolute(path)) {
-      const cwd = exec.agent?.session?.header?.cwd
-      if (typeof cwd !== 'string' || !isAbsolute(cwd) || path.split(/[\\/]/u).includes('..')) return false
-      path = relative(cwd, path).split(sep).join('/')
-    }
+    const path = relativeFile(exec.arguments?.file_path, exec.agent?.session?.header?.cwd)
     if (!validPath(path)) return false
     const relevant = rows.filter(r => r.op === 'only' || r.name === path)
     if (!relevant.length) return false
