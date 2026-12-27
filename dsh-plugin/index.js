@@ -146,6 +146,9 @@ function normalizeOptions(config) {
   const raw = config !== null && typeof config === 'object' ? config : {}
   return {
     enabled: boolOption(raw.enabled, DEFAULTS.enabled),
+    // Preserve existing trigger combinations. An invalid explicit manual setting
+    // must not silently authorize automatic model checks.
+    manualChecksOnly: boolOption(raw.manualChecksOnly, raw.manualChecksOnly !== undefined),
     autoProbe: boolOption(raw.autoProbe, DEFAULTS.autoProbe),
     probeDelayMs: numberOption(raw.probeDelayMs, DEFAULTS.probeDelayMs, 0, 60_000),
     cooldownMs: numberOption(raw.cooldownMs, DEFAULTS.cooldownMs, 0, 24 * 60 * 60 * 1000),
@@ -838,6 +841,7 @@ export function apply(ctx, config) {
    * verdict never depends on it.
    */
   const runAutoProbe = (session, reason = 'auto', force = false) => {
+    if (options.manualChecksOnly) return
     const agent = agentOf(session)
     if (agent === undefined) return
     if (!isRootSession(session) || waitingForTurn(session) || guestTurns.has(session)) return
@@ -1001,7 +1005,7 @@ export function apply(ctx, config) {
 
   /** Defer the probe so the compaction turn has a chance to settle. */
   const scheduleAutoProbe = (session, compactionSeq) => {
-    if (!options.autoProbe) return
+    if (options.manualChecksOnly || !options.autoProbe) return
     const existing = timers.get(session.id)
     if (existing !== undefined) clearTimeout(existing)
     const timer = setTimeout(() => {
@@ -1120,6 +1124,7 @@ export function apply(ctx, config) {
       }
       return
     }
+    if (options.manualChecksOnly) return
     if (type === 'step/end') {
       const count = (stepCounts.get(session.id) ?? 0) + 1
       stepCounts.set(session.id, count)
@@ -1252,13 +1257,19 @@ export function apply(ctx, config) {
       }
 
       if (command.verb === 'status' || command.verb === 'help') {
+        const mode = options.manualChecksOnly
+          ? '自检方式：仅手动。/guard check 会请求模型，可能计费。'
+          : options.autoProbe
+            ? '自检方式：自动。模型自检可能计费。只允许手动自检请设置 manualChecksOnly: true 并重启。'
+            : '原生压缩后的自动自检已关闭。其他自动触发仍可能计费。只允许手动自检请设置 manualChecksOnly: true 并重启。'
         const usage = [
           '',
+          mode,
           '用法：',
           '- `/guard panel`：显示任务卡、自检、缺口和受影响步骤',
           '- `/guard memory save|list|find|read|revoke|delete`：显式管理当前项目分支的本地事实，删除不清除宿主命令日志。',
           '- `/guard find <文本>` 或 `/guard read <id>`：检索当前会话用户材料',
-          '- `/guard check`：立即触发一次三项行为自检',
+          '- `/guard check`：立即触发一次三项行为自检，可能计费',
           '- `/guard reconcile`：手动核对本地任务卡',
           '- `/guard green|yellow|red [原因]`：人工记录判定',
           '- `/guard pin <约束>`：固定一条不可动约束（会出现在交接单里）',
@@ -1267,7 +1278,7 @@ export function apply(ctx, config) {
           '- `/guard handoff draft`：生成供人工核对的本地草稿',
           '- 跨端时提供完整正文，另告诉新会话「当前目标是……。请先核对交接单，缺少信息先问我。只做我这次授权的下一步。」',
           '- `/guard reset`：清空当前自检/判定（保留固定约束和文件记录）',
-          '- `/guard show`：恢复被 × 隐藏的哨兵条（后台自检一直在跑）',
+          '- `/guard show`：恢复被 × 隐藏的哨兵条，不改变自检设置',
         ].join('\n')
         return { kind: 'success', text: `${commandStatus(session, state)}${usage}` }
       }
@@ -1507,7 +1518,7 @@ export function apply(ctx, config) {
   }, 'dsh-context-guard: timers')
 
   logger.info(
-    `dsh-context-guard ready (autoProbe=${String(options.autoProbe)}, rootsOnly=${String(options.rootsOnly)}, cooldown=${options.cooldownMs}ms)`,
+    `dsh-context-guard ready (manualChecksOnly=${String(options.manualChecksOnly)}, autoProbe=${String(options.autoProbe)}, rootsOnly=${String(options.rootsOnly)}, cooldown=${options.cooldownMs}ms)`,
   )
 }
 

@@ -389,7 +389,7 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: 'dcg_close',
-              title: '关闭哨兵条（后台自检继续；用 /guard show 恢复）',
+              title: '隐藏哨兵条，不改变自检设置。用 /guard show 恢复。',
               'aria-label': '关闭哨兵条',
               onClick: () => {
                 writeHiddenEpoch(hiddenKey, dockEpoch)
