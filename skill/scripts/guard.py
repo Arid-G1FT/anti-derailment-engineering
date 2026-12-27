@@ -189,7 +189,11 @@ def assess(root: str, report: dict, actual: list[str] | None, evidence_label: st
         missing = [path for path in actual if path not in reported_set]
         phantom = [path for path in reported if path not in actual_set]
 
-    if constraints:
+    listed = isinstance(constraints, list) and any(
+        isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()
+        for item in constraints
+    )
+    if listed:
         notes.append("listed constraints are self-reported. The user's original statements were not independently checked.")
     else:
         notes.append(

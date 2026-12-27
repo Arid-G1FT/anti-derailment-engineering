@@ -81,7 +81,11 @@ def bullet(lines: list[str]) -> list[str]:
 
 
 def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
-    constraints = report.get("constraints") or []
+    entries = report.get("constraints")
+    constraints = [
+        item for item in entries
+        if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()
+    ] if isinstance(entries, list) else []
     files = report.get("files") or []
     unknowns = report.get("unknowns") or []
     verify = report.get("verify") or []
@@ -113,11 +117,10 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
     out.append("")
     if constraints:
         for entry in constraints:
-            if isinstance(entry, dict):
-                text = entry.get("text") or ""
-                source = entry.get("source") or ""
-                flag = "" if entry.get("certain", True) else "（不确定）"
-                out.append(f"- {text}" + (f"（来源：{source}）" if source else "") + flag)
+            text = entry["text"]
+            source = entry.get("source") or ""
+            flag = "" if entry.get("certain", True) else "（不确定）"
+            out.append(f"- {text}" + (f"（来源：{source}）" if source else "") + flag)
     else:
         out.append("- 报告未列出约束。现行约束待用户确认。")
     out.append("")

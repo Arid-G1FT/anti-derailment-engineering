@@ -105,6 +105,24 @@ class AssessTests(unittest.TestCase):
         self.assertIn("constraints are self-reported", summary)
         self.assertIn("not independently checked", summary)
 
+    def test_empty_constraint_placeholders_are_not_readable_rules(self):
+        empty = {"text": "  ", "source": "user", "certain": True}
+        for entries in ([None], [empty], [None, {"text": ""}], [42], {"text": "wrong shape"}):
+            with self.subTest(entries=entries):
+                data = report(constraints=entries)
+                result = assess(ROOT, data, ["src/a.ts"], "git working tree")
+                self.assertEqual(result["level"], "green")
+                self.assertIn("the report lists no constraints", render(result))
+                doc = render_handoff(data, ROOT, "2026-01-01 00:00", result)
+                self.assertIn("报告未列出约束", doc.partition("## 1.")[0])
+                section = doc.split("## 2. 不可动约束", 1)[1].split("## 3.", 1)[0]
+                self.assertIn("报告未列出约束", section)
+                self.assertNotIn("来源", section)
+        mixed = report(constraints=[None, empty, {"text": "不对外发送", "certain": False}])
+        doc = render_handoff(mixed, ROOT, "2026-01-01 00:00", None)
+        self.assertIn("不对外发送（不确定）", doc)
+        self.assertNotIn("（来源：user）", doc)
+
     def test_unknowns_without_constraint_hint_is_note(self):
         result = assess(ROOT, report(unknowns=["deploy flag"]), ["src/a.ts"], "git working tree")
         self.assertEqual(result["level"], "green")
