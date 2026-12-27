@@ -5,6 +5,10 @@ until they diverge.
 
 ## Unreleased
 
+### Codex 0.2.1 · local candidate
+
+- Distinguish the current constraint checks from older 0.2.0 builds. Compare the packaged files in the local cache with this checkout using `python -B scripts/build_codex_plugin.py --check-installed`. Check actual Hook activity separately in a new session.
+
 ### DSH 0.4.20 · local candidate
 
 - Separate an unambiguous ordering error from an uncertain task boundary. Retain the disputed text and flag it even after the order is fixed. Restore explicit owner prerequisites with the original two-step request. Recognize emphasized qualifiers, unique shorthand and a separate color instruction when their references are unambiguous. Preserve two reviews, one guarded edit and full readback.

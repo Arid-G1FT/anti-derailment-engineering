@@ -4,7 +4,7 @@
 
 这个适配器通过 Codex 生命周期事件触发回忆检查。原有独立技能的 `--task-dir` 及 DSH 的 `/guard reconcile` 继续核对用户提供的结构化材料，不能用来证明宿主已读取压缩后的回忆。
 
-[插件 0.2.0 公测候选使用说明](../docs/ctx-guard-beta.md) · 用 `guard panel` 查看状态、影响和处理办法。
+[插件 0.2.1 公测候选使用说明](../docs/ctx-guard-beta.md) · 用 `guard panel` 查看状态、影响和处理办法。
 
 ## 构建和验证
 
@@ -23,9 +23,17 @@ codex plugin marketplace add ./dist/codex-marketplace --json
 codex plugin add ctx-guard@context-sentinel-local --json
 ```
 
-已有同名市场时，先核实它的实际来源。升级前保留旧包并检查本地更改。
-配套受管技能的目录为 `codex-plugin/skill`，用 Skills Manager 只部署到 Codex。
-安装后检查 Hook 版本与信任状态，必要时重启 Codex。新建隔离测试会话验证实际事件，不能仅凭技能文件已复制、市场构建成功或市场已有同名条目就认定升级生效。通用 `install.cmd` / `install.sh` 只安装手动技能，不安装这些 Hook。
+已有同名市场时先核实来源，避免重复注册。通用 `install.cmd` / `install.sh` 只安装手动技能。受管技能的目录为 `codex-plugin/skill`，自动检查需要另外安装上面的原生插件。
+
+## 装好后怎样确认
+
+1. **看安装状态。** 在同一个 Codex 环境运行 `codex plugin list --marketplace context-sentinel-local --json`。核对 `ctx-guard` 的来源目录、版本、`installed` 和 `enabled`。列表可能含本机路径，无需公开粘贴。
+2. **看安装内容。** 在准备使用的仓库版本运行 `python -B scripts/build_codex_plugin.py --check-installed`。它只读比对当前版本随包分发的文件。默认检查 `~/.codex`，设置了 `CODEX_HOME` 时按该目录检查。相同版本号也可能有不同内容。它不会安装、授信或执行缓存中的脚本，也不检测额外文件。
+3. **看本次响应。** 在 Codex 中审阅 Hook 命令和来源，只批准你确认要运行的命令。Windows 需要能执行 `python`，其他系统需要 `python3`。完全重开并新建一个测试会话，输入 `guard status`。看到「本次消息 Hook 已响应」并核对版本，才能确认本次消息触发了检查。历史记录、信任计数和普通文字回复都不能证明本次生效。工具读取和压缩后的检查还需各自的实际事件。
+
+**更新本地市场。** 先保留旧包并确认本地改动。用目标提交构建到新的空目录，核对后更新原注册位置里的市场内容。重新运行 `codex plugin add ctx-guard@context-sentinel-local --json`，再按上面三步核对。单独重开或查看列表可能仍使用旧缓存。若未收到本次响应，检查当前环境、来源、Hook 信任和 Python 命令。
+
+**停用。** 如需卸载这个原生插件，运行 `codex plugin remove ctx-guard@context-sentinel-local --json`。重开并检查该市场的安装列表。卸载插件不代表历史证据、手动技能或保存的信任记录已清除。
 
 ## 如何理解结果
 
