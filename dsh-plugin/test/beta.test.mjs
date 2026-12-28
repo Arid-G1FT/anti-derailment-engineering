@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { apply } from '../index.js'
-import { captureTaskBoundary, readSessionCard, handoffCardSections } from '../lib/session-card.js'
+import { captureTaskBoundary, readSessionCard, handoffCardSections, ownEvents } from '../lib/session-card.js'
 import { PROBE_SOURCE, REPORT_FIELD, buildView, initialGuardState, applyGuardEvent, isDraftReference } from '../lib/core.js'
 
 // CI checks out a detached merge commit. Make the branch contract explicit.
@@ -1967,4 +1967,57 @@ test('owner lookup: a long keyword that fits the preview stays whole', async t =
   assert.ok(preview.includes(term) && preview.startsWith('…') && preview.endsWith('…'))
   assert.ok(Array.from(preview).length <= 151)
   assert.equal(Buffer.from(preview).toString(), preview)
+})
+
+test('scoped task card opens only this owned epoch; scope pruning is not a content filter after opening rows', () => {
+  const rows = [
+    'Do not open a retired profile.', '目标：清点相册。', '不要修改前任底稿。', '当年别的项目。',
+    '目标：整理本轮旅行清单。', '不要修改 travel-original.tsv。', '需要[核验]：独立校对原稿。',
+  ].map((text, seq) => ({seq,type:'user/message',data:{id:'root-'+seq,role:'user',source:{kind:'user'},content:[{type:'text',text}]}}))
+  const reads=[], session={id:'current',seq:rows.length,header:{},inheritedEventCount:1,eventAt:n=>{reads.push(n);return rows[n]}}
+  const result=readSessionCard(session,[],{first:4,line:0,clause:0})
+  assert.deepEqual(reads,[4,5,6], 'opening the earlier task, even only to discard it, is unnecessary')
+  assert.ok(result.items.some(i=>i.text.includes('旅行清单')))
+  assert.ok(result.items.some(i=>i.text.includes('travel-original.tsv')))
+  assert.ok(!JSON.stringify(result).includes('前任底稿'))
+  reads.length=0
+  assert.deepEqual(readSessionCard(session,[],null),{facts:[],items:[],candidateGoal:null,requirements:[]})
+  assert.deepEqual(reads,[], 'unknown automatic task must not open this session as a fallback')
+  for (const first of [-1,1.5,'4',NaN,100]) {
+    assert.deepEqual(readSessionCard(session,[{seq:2,text:'旧钉选'}],{first}),{facts:[],items:[],candidateGoal:null,requirements:[]})
+    assert.deepEqual(reads,[])
+  }
+  // Omitting the scope is still the explicitly invoked owner session-audit mode, and does not include inherited rows.
+  readSessionCard(session,[],undefined)
+  assert.deepEqual(reads,[1,2,3,4,5,6])
+})
+
+test('paused cards stop at the last owned line without discarding separately retained file pins', () => {
+  const rows = ['继承', '旧要求', '目标：整理海报', '不要修改 原稿.txt。', '是否换题？', '其他消息']
+    .map((text, seq) => ({ seq, type: 'user/message', data: {
+      role: 'user', source: {kind: 'user'}, content: [{type: 'text', text}]
+    } }))
+  const reads = []
+  const session = {
+    id: 'poster', seq: rows.length, inheritedEventCount: 1,
+    eventAt(n) { reads.push(n); return rows[n] }
+  }
+  const pins = [{seq: 1, text: '旧限制'}, {seq: 4, text: '其他限制'}, {seq: 5, text: '保留底稿'}]
+  const task = {first: 2, through: 3, filePins: new Set([5])}
+  const card = readSessionCard(session, pins, task)
+  assert.deepEqual(reads, [2, 3])
+  assert.deepEqual(card.items.map(row => row.id).sort(), ['p5', 'u2-1', 'u3-1'])
+  reads.length = 0
+  readSessionCard(session, [], {first: 0, through: 2})
+  assert.deepEqual(reads, [1, 2])
+  reads.length = 0
+  for (const scope of [{}, {first: 2, through: 1}, {first: 2, through: NaN}, {first: 2, through: '3'}]) {
+    assert.deepEqual(readSessionCard(session, pins, scope), {
+      facts: [], items: [], candidateGoal: null, requirements: []
+    })
+  }
+  for (const [start, end] of [[-1, 2], [1.5, 4], ['2', 3], [2, '3']]) {
+    assert.deepEqual([...ownEvents(session, start, end)], [])
+  }
+  assert.deepEqual(reads, [])
 })
