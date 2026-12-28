@@ -4,13 +4,18 @@ import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, befo
 export const success = (text) => ({ kind: 'success', text })
 export const failure = (text) => ({ kind: 'error', text })
 
+function validEventRange(first, through) {
+  return Number.isSafeInteger(first) && first >= 0 &&
+    (through === Infinity || (Number.isSafeInteger(through) && through >= first))
+}
+
 // Inherited events are readable from a fork's log but do not belong to it.
-export function* ownEvents(session) {
-  if (!Number.isSafeInteger(session?.seq) || typeof session.eventAt !== 'function') return
+export function* ownEvents(session, floor = 0, through = Infinity) {
+  if (!validEventRange(floor, through) || !Number.isSafeInteger(session?.seq) || typeof session.eventAt !== 'function') return
   const first = session.inheritedEventCount ?? (session.header?.isSeeded ? session.seq : 0)
   if (!Number.isSafeInteger(first) || first < 0) return
   const end = session.seq
-  for (let seq = first; seq < end; seq++) {
+  for (let seq = Math.max(first, floor); seq < end && seq <= through; seq++) {
     const event = session.eventAt(seq)
     if (event?.seq === seq) yield event
   }
@@ -104,15 +109,18 @@ export function draftFormatNote(text, seq) {
 
 /** Select explicit facts from the owned log. Other text remains available by lookup. */
 export function readSessionCard(session, pins, scope) {
-  const { first = 0, line: firstLine = 0, clause: firstClause = 0, through = Infinity } = scope ?? {}
+  // The owner's explicit session lookup omits scope. An unknown task must not fall back to that view.
+  const first = scope === undefined ? 0 : scope?.first
+  const { line: firstLine = 0, clause: firstClause = 0, through = Infinity } = scope ?? {}
+  if (!validEventRange(first, through) || !Number.isSafeInteger(session?.seq) || first >= session.seq) {
+    return { facts: [], items: [], candidateGoal: null, requirements: [] }
+  }
   const facts = []
   const items = new Map()
   const requirements = new Map()
   let goal = null
   let candidateGoal = null
-  for (const event of ownEvents(session)) {
-    if (event.seq < first) continue
-    if (event.seq > through) break
+  for (const event of ownEvents(session, first, through)) {
     const original = userText(event)
     if (!original || containsCredential(original) || isDraftReference(original)) continue
     const text = beforeReference(original) || original
