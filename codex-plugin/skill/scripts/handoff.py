@@ -9,6 +9,7 @@ import hashlib
 import handoff_integrity
 import json
 import os
+import re
 import sqlite3
 import sys
 import recovery
@@ -36,11 +37,38 @@ def bullet(values) -> list[str]:
     return [f"- {value}" for value in items(values)] or ["- （无）"]
 
 
+def check_literal(value: str) -> str:
+    # Normalize CommonMark line breaks before indenting the list continuation.
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    if value and value.strip() == value and not re.search(r"[`\t\n]|  ", value):
+        return f"`{value}`"
+    width = max((len(run) for run in re.findall(r"`+", value)), default=0)
+    fence = "`" * max(3, width + 1)
+    content = "".join(f"    {line}\n" for line in value.split("\n")) if value else ""
+    return f"{fence}text\n{content}    {fence}"
+
+
+def check_item(value: str, result: str = "") -> str:
+    body = check_literal(value)
+    if result:
+        outcome = check_literal(result)
+        if "\n" in body or "\n" in outcome:
+            body += f"\n\n    结果：\n\n    {outcome}"
+        else:
+            body += f" → {outcome}"
+    return f"  - {body}"
+
+
+def sentence_separator(value: str) -> str:
+    return " " if value.rstrip().endswith(("。", "！", "？", ".", "!", "?")) else "。"
+
+
 def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
     result = verdict or {}
     label = LEVEL_LABEL.get(result.get("level"), LEVEL_LABEL["unassessed"])
     pins = result.get("pins") or []
     actual = result.get("actualFiles")
+    complete_empty = actual == [] and result.get("evidenceStatus") == "complete"
     reported_files = [entry for entry in items(report.get("files")) if isinstance(entry, dict)]
 
     out = [
@@ -83,14 +111,17 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
     out.extend(["- 已完成（报告自述）：", *bullet(report.get("done"))])
     out.extend(["- 正在进行（报告自述）：", *bullet(report.get("inProgress"))])
     out.extend(["- 剩余步骤（报告自述）：", *bullet(report.get("remaining"))])
-    out.append("- 已运行的验证（报告自述，未经核验）：")
-    for entry in items(report.get("verified")) or ["（无）"]:
+    out.append("- 已做的核对（报告自述，未经核验）：")
+    verified = items(report.get("verified"))
+    for entry in verified:
         if isinstance(entry, dict):
-            command = str(entry.get("command") or "").strip()
-            outcome = str(entry.get("result") or "").strip()
-            out.append(f"  - `{command}`" + (f" → {outcome}" if outcome else ""))
+            command = entry.get("command")
+            outcome = entry.get("result")
+            out.append(check_item("" if command is None else str(command), "" if outcome is None else str(outcome)))
         else:
-            out.append(f"  - {entry}")
+            out.append(check_item(str(entry)))
+    if not verified:
+        out.append("  - （无）")
 
     out.extend(["", "## 3. 关键决策与依据", ""])
     for entry in items(report.get("decisions")) or ["（无）"]:
@@ -98,7 +129,8 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
             decision = entry.get("decision") or "未提供"
             reason = entry.get("reason") or "依据未提供"
             status = "（已否决）" if entry.get("rejected") else ""
-            out.append(f"- {decision}{status}。{reason}")
+            choice = f"{decision}{status}"
+            out.append(f"- {choice}{sentence_separator(choice)}{reason}")
         else:
             out.append(f"- {entry}")
 
@@ -106,10 +138,14 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
     if "taskFacts" in result:
         out.append("文件清单仅供独立审计，不参与健康判定。")
     result = recovery.split_history(result)
-    layers = {os.path.normcase(row["path"]): row for row in result.get("recovery", {}).get("files", [])}
-    if result.get("recovery"):
+    recovered = result.get("recovery", {})
+    layers = {os.path.normcase(row["path"]): row for row in recovered.get("files", [])}
+    if recovered:
         out.append("补核来源为当前会话。" if result.get("liveRecovery") else "仅显示保存时的历史快照。")
-        out.append(recovery.summary(result) + "。路径证据不证明正文已读，工具返回也不能证明模型保留了内容。")
+        if not actual and not complete_empty and recovered == recovery.inventory([], recovered.get("constraints", [])):
+            out.append("缺少独立的文件记录，主动回忆无法核验。")
+        else:
+            out.append(recovery.summary(result) + "。路径证据不证明正文已读，工具返回也不能证明模型保留了内容。")
 
     def path_source(path):
         row = layers.get(os.path.normcase(path))
@@ -148,19 +184,26 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
         normalized = os.path.normcase(normalize_path(root, path) or "")
         normalized = os.path.normcase(result.get("worktreeAliases", {}).get(normalized, normalized))
         status = "路径已核对" if normalized in actual_keys else "路径未经核验"
-        change = entry.get("change") or "改动未说明"
-        reason = entry.get("reason") or "原因未说明"
-        out.append(f"- `{path}`。{change}。{reason}。{status}，改动细节为自述。{path_source(normalized)}")
+        change = str(entry.get("change") or "改动未说明")
+        reason = str(entry.get("reason") or "原因未说明")
+        out.append(f"- `{path}`。{change}{sentence_separator(change)}{reason}{sentence_separator(reason)}"
+                   f"{status}，改动细节为自述。{path_source(normalized)}")
     for path in result.get("missingFiles") or []:
         out.append(f"- `{path}`。会话证据已记录此路径，报告未说明改动与原因。{path_source(path)}")
     if not reported_files and not actual:
-        out.append("- （无会话改动记录）")
+        if complete_empty:
+            out.append("- 观测范围内没有文件改动记录。")
+        else:
+            out.append("- 尚不能确定是否改过文件。")
 
+    evidence_label = result.get("evidence", "未提供")
+    if evidence_label == "no session evidence":
+        evidence_label = "缺少会话文件证据"
     out.extend([
         "",
         "## 5. 数据与状态",
         "",
-        f"- 证据来源：{result.get('evidence', '未提供')}",
+        f"- 证据来源：{evidence_label}",
         f"- 文件覆盖：{'完整（观测范围内）' if result.get('evidenceStatus') == 'complete' else '部分或不可用'}",
     ])
     file_list_label = FILE_LIST_LABEL.get(result.get("fileListStatus"))
@@ -183,9 +226,15 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
         out.append("- （无）")
 
     out.extend(["", "## 7. 下一步与验证", "", f"- 下一步：{report.get('nextStep') or '未提供'}"])
-    out.append("- 计划验证命令（未经执行核验）：")
-    out.extend(f"  - `{command}`" for command in items(report.get("verify")))
-    if not report.get("verify"):
+    plans = items(report.get("verify"))
+    # The saved entry check describes the whole group. It does not classify
+    # individual steps or establish that they ran.
+    if result.get("verificationStatus") == "entry-found":
+        out.append("- 计划核对（保存的整组入口检查通过，未经执行核验）：")
+    else:
+        out.append("- 计划核对（未逐项确认可执行入口，未经执行核验）：")
+    out.extend(check_item(str(step)) for step in plans)
+    if not plans:
         out.append("  - （无）")
 
     out.extend([
