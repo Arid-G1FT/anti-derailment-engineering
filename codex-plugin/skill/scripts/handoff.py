@@ -227,10 +227,10 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
 
     out.extend(["", "## 7. 下一步与验证", "", f"- 下一步：{report.get('nextStep') or '未提供'}"])
     plans = items(report.get("verify"))
-    # The saved entry check describes the whole group. It does not classify
+    # The entry check describes the whole group. It does not classify
     # individual steps or establish that they ran.
     if result.get("verificationStatus") == "entry-found":
-        out.append("- 计划核对（保存的整组入口检查通过，未经执行核验）：")
+        out.append("- 计划核对（整组入口检查通过，未经执行核验）：")
     else:
         out.append("- 计划核对（未逐项确认可执行入口，未经执行核验）：")
     out.extend(check_item(str(step)) for step in plans)

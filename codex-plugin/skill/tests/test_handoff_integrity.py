@@ -85,7 +85,7 @@ class IntegrityCases(unittest.TestCase):
                     self.assertIn(plan, section)
                     self.assertNotIn("验证命令", section)
                 else:
-                    self.assertIn("计划核对（保存的整组入口检查通过，未经执行核验）", section)
+                    self.assertIn("计划核对（整组入口检查通过，未经执行核验）", section)
                     self.assertIn(f"  - `{plan}`", section)
 
     def test_mixed_verification_uses_the_saved_group_result_without_new_lookups(self):
@@ -161,7 +161,7 @@ class IntegrityCases(unittest.TestCase):
         self.assertEqual(2, which.call_count)
         self.assertIn(f"  - `{manual}`\n  - `git --version`", section)
         self.assertNotIn("验证命令", section)
-        self.assertIn("计划核对（保存的整组入口检查通过，未经执行核验）", section)
+        self.assertIn("计划核对（整组入口检查通过，未经执行核验）", section)
 
     def test_no_file_list_does_not_hide_an_operation_or_self_report(self):
         report = {"files": [{"path": "draft.txt", "change": "整理", "reason": "核对"}]}
