@@ -1253,6 +1253,16 @@ test('handoff instruction keeps history and evidence proportional to the actual 
   assert.doesNotMatch(prompt, /状态必须对应真实文件|结论必须能被文件或命令复核/u)
 })
 
+test('handoff progress distinguishes separate work from conditions on a single reply', () => {
+  const prompt = buildHandoffInstruction(baseState())
+  const progress = prompt.split('\n').find(line => line.startsWith('3. **进度盘点**'))
+  assert.match(progress, /用户.*转述.*工作/u)
+  assert.match(progress, /内容.*格式.*禁令.*不算进度/u)
+  assert.match(progress, /纯对话.*一项.*一句话.*状态.*依据.*不列.*表/u)
+  assert.match(progress, /其他情况.*表格.*大项.*当前状态.*可核验依据/u)
+  assert.match(progress, /一份.*独立进展.*各占一行.*来源/u)
+})
+
 test('handoff instruction separates a supplied follow-up from a missing original check', () => {
   const prompt = buildHandoffInstruction(baseState())
   assert.match(prompt, /补交.*后续消息.*已补.*不.*待办/u)
