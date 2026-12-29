@@ -41,6 +41,10 @@ DSH 用 `/guard handoff` 请求生成完整交接单，再用 `/guard status` �
 
 可直接在已确认的当前任务发一段简短的普通话或英语，例如“帮我整理一份练习周报。在教练确认之前，不要把它发出去。只有八段录像都能打开才算完成。”随后用 Codex 的 `guard card` 或 DSH 的 `/guard panel` 核对，使用该端的 `find` / `read` 追查来源。记录是原话的有界摘取，不另发模型请求，不意味着批准了操作，也不证明模型已经按它执行。
 
+Codex 去掉普通消息的首尾空白后，达到 512 字符就跳过整条消息的自动采集。看到文件限制未采集提示时，请用短消息单独重发完整限制及其适用条件，再用 `guard card` 核对。文件操作仍以当前授权为准。来源明确的本人主线程首条消息可在启动前收到提示，重放时可能再次显示。已有账本会对近期同回合提示去重。
+
+Codex skips automatic collection for ordinary messages of 512 characters or more after trimming. If you see the notice, resend the complete file restriction and its conditions in a short separate message, then check `guard card`. Follow the current authorization for any file operation. A first message with explicit main-thread user attribution can receive the notice before startup. A replay may repeat it before the session can deduplicate recent turns.
+
 工具会保留可识别的目标、限制、决定、待补资料和验收条件；条件、次序、责任人与原句一起保存，不把前提拆成无条件的许可或禁令。明确更换输出格式须与上一版吻合；猜测、替换对象不符只记为候选，明确撤回不再把旧版本当作有效要求。该规则不尝试自动理解任意隐含改口。看不懂、超限、来源不清或涉及敏感内容时宁可漏记也不强行推断；重要事实仍可显式固定。切任务后不会把前一任务的普通事实带到新任务。目前不是跨宿主同步，也没有测得节省的人工时间。
 
 ## 恢复与隔离
