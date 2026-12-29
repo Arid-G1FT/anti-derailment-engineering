@@ -3,6 +3,9 @@ import { literalFileRule } from './behavior-check.js'
 // Local, deliberately conservative grammar. Facts describe what the owner said;
 // they never confer an execution permission. Keep conditions and order verbatim.
 const marker = /(?:^\s*(?:>|~~~|\x60{3}|["“「『])|\b(?:example|quoted?|quotation|hypothetical|said|says|told|writes|wrote|instructed|according to|for reference|replied|suppose|for instance)\b|(?:例如|比如|举例|假如|引用|转述|示例|有人说|他说|她说|文档写着|文档写道|引述|据称|原话|范例)|[“「『”」』]|")/imu
+// An unclosed task record owns the rest of this message, including blank
+// lines and task labels. Match a heading, never the object of a request.
+const taskRecordHeading = /^[ \t]*(?:#{1,6}[ \t]+)?(?:(?:以下(?:是|为)?|这是|附上)[ \t]*)?(?:(?:旧|历史|上次|上一轮)任务记录(?:（仅供查阅）)?|(?:old|previous|historical) task (?:notes?|records?))(?:[ \t]*[:：])?[ \t]*$/imu
 // A quoted reference can begin after an ordinary owner sentence. Catch
 // its attribution before parsing any apparent task switches inside it.
 const attributedQuote = /(?:写着|写道|记载|说道)\s*[:：]?\s*['‘“"「『]/u
@@ -15,7 +18,7 @@ const requestedCopy = new RegExp('^(?:请?(?:让|使|令)' + surface.source +
 
 export function reportedText(text) {
   text = withDraftTitleObject(text)
-  if (marker.test(text)) return true
+  if (marker.test(text) || taskRecordHeading.test(text)) return true
   if (!/(?:写着|写道|记载|说道)/u.test(text)) return false
   // Check each clause. Only the introduction can establish that a direct
   // instruction describes desired wording, never a command inside the report.
@@ -602,6 +605,7 @@ export function referenceParts(text, { scopeOnly = false } = {}) {
     cursor = start + segment.length
     if (reportedText(segment)) {
       const prefix = text.slice(0,start).trimEnd()
+      if (taskRecordHeading.test(segment)) return { prefix }
       const reference = text.slice(start).trimStart()
       const intro = referenceIntro.exec(reference)?.[0]
       if (switchEnd && (!intro || !quoteEnd.has(reference.slice(intro.length).trimStart()[0]))) return { prefix }
