@@ -19,6 +19,13 @@ import context_card
 import withdraw
 
 
+REQUEST_LENGTH_LIMIT = 512
+REQUEST_LENGTH_NOTICE = (
+    "这条消息达到 512 字符，文件限制未自动采集。请将完整限制及其适用条件另作简短消息发送，"
+    "再用 guard card 核对。仍按现有授权执行。"
+)
+
+
 def plain_request(prompt):
     """Only plain user requests. Never collect tool output, attachments or approval envelopes."""
     if not isinstance(prompt, str):
@@ -41,7 +48,7 @@ def plain_request(prompt):
 
 def task_request(text):
     from project_notes import SENSITIVE
-    if len(text) >= 512 or SENSITIVE.search(text):
+    if len(text) >= REQUEST_LENGTH_LIMIT or SENSITIVE.search(text):
         return ""
     if "```" in text or "~~~" in text:
         return ""
@@ -52,6 +59,18 @@ def task_request(text):
                  r"authorization|bearer|密码|口令|密钥|凭据|验证码|(?:sk-|ghp_|github_pat_)[\w-]{8,}|BEGIN .*PRIVATE KEY", text):
         return ""
     return text
+
+
+def skipped_plain_input(plain, payload):
+    # Scope the notice to a direct main-user message. Eligibility never supplies
+    # text to the collector and does not reprocess a wrapped request.
+    if (len(plain) < REQUEST_LENGTH_LIMIT or plain != payload["prompt"].strip()
+            or not withdraw.main_event(payload) or plain.startswith(">")
+            or "```" in plain or "~~~" in plain):
+        return False
+    task = context_card.natural_task
+    return not (task.quoted_start(plain) or task.REFERENCE_INTRO.match(plain)
+                or task.REPORTED.match(plain) or task.PRESENTATION.match(plain))
 
 
 UNCERTAIN_REFERENCE = "uncertain-reference"
@@ -561,6 +580,14 @@ def handle(payload, state_dir=None):
                     sessions.advance_revision(state)
             state["promptSeq"] = state.get("promptSeq", 0) + 1
             state["deferUntilPrompt"] = False
+            notice = {}
+            if (not duplicate and turn_key and not state.get("closed") and skipped_plain_input(plain, payload)
+                    and sessions.canonical(tool_cwd) == state["root"]
+                    and not any(r.get("lengthNoticeTurn") == turn_key for r in state["events"])):
+                # Only this bounded observation remembers that this turn was notified.
+                # Keep the marker out of collection, scope transitions and status.
+                state["events"][-1] = {**record, "lengthNoticeTurn": turn_key}
+                notice = {"systemMessage": REQUEST_LENGTH_NOTICE}
             if command == "check":
                 state.pop("restoreAfterReport", None)
                 # Give each explicitly requested report its own path.
@@ -572,7 +599,8 @@ def handle(payload, state_dir=None):
                     state["pending"] == "context compacted" and state.get("behaviorPendingSilenced") == state["epoch"])):
                 # Legacy pending checks already had an initial notification.
                 state.setdefault("recallPromptCount", 1)
-                return request_check(state)
+                return {**notice, **request_check(state)}
+            return notice
         elif event == "SessionEnd":
             state["closed"] = True
         return {}
@@ -587,6 +615,14 @@ def handle(payload, state_dir=None):
                 return {}
             if event == "UserPromptSubmit" and command is None and not query:
                 if not request:
+                    # A verified first long turn can be acknowledged without
+                    # opening a session or setting its eventual startup baseline.
+                    if (not (budget or share) and context_card.trusted_turn(session_id)
+                            and context_card.trusted_turn(payload.get("turn_id"))
+                            and payload.get("thread_id") == session_id
+                            and any(payload.get(key) == "user" for key in ("role", "actor", "user_role", "source"))
+                            and skipped_plain_input(plain, payload)):
+                        return {"systemMessage": REQUEST_LENGTH_NOTICE}
                     return {}
                 source = "prompt"
         if budget:

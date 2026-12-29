@@ -45,6 +45,16 @@ codex plugin add ctx-guard@context-sentinel-local --json
 
 **停用。** 如需卸载这个原生插件，运行 `codex plugin remove ctx-guard@context-sentinel-local --json`。重开并检查该市场的安装列表。卸载插件不代表历史证据、手动技能或保存的信任记录已清除。
 
+## 长消息中的文件限制
+
+Codex 对普通消息去掉首尾空白后按字符计数。达到 512 字符时整条跳过自动采集，已有的限制和授权仍按当前任务范围判断。看到未采集提示时，请在同一任务里用单独的短消息重发完整文件限制，包括适用条件和例外，再用 `guard card` 核对记录。
+
+For automatic collection, Codex counts characters after trimming surrounding whitespace. At 512 characters or more it skips the whole message. Resend each complete file restriction, including its conditions and exceptions, in a short separate message. Check it with `guard card` and keep following the current authorization.
+
+首条消息如有明确的本人和主线程来源，也可在会话启动前提示。提示不建账，首条重放时可能再次显示。会话已有账本后，同回合在近期观测记录中的重放会去重。
+
+A first message explicitly attributed to the user on the main thread can trigger the notice before startup. The notice opens no ledger and may appear again if that turn is replayed. An existing session deduplicates replays while the turn is in its recent observations.
+
 ## 撤回一条已记录的文件限制
 
 例如，同一次任务里你要求保留两份文件，后来只想撤回其中一句。操作按**原话来源**区分。同名文件的另一条限制、手动固定项、长期禁令和宿主权限仍各自有效。撤回不会授予编辑权限，也不会改写已经发出的交接单。
