@@ -257,7 +257,10 @@ def help_text(payload, state_dir):
         scope(state, root, session)
         lines = ["仅可本人在本机单独核对。聊天文本不会撤回限制。"]
         sources = []
+        unverified = False
         for item in natural_task.active_rows(state):
+            if item.get("sourceStatus"):
+                unverified = True
             if behavior_check.rules([item]):
                 try:
                     _, exact = target(state, item["source"])
@@ -267,6 +270,8 @@ def help_text(payload, state_dir):
                 except Unavailable as error:
                     if str(error) not in lines:
                         lines.append(str(error))
+        if unverified:
+            lines.append("来源待核验的文件限制仍保留，不能单独撤回。请用 guard card 核对原记录。")
         if not sources:
             lines.append("没有可以单独核对的普通文件限制。来源不清或不能安全分开时保留原限制。")
         elif state_dir is not None or os.name != "nt" or "CTX_GUARD_STATE_DIR" in os.environ:
