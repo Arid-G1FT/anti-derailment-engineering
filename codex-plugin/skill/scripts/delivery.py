@@ -197,28 +197,57 @@ def attach(state, result, stop):
         import behavior_check
         import context_card
         import natural_task
-        from session_state import retired_file_rows
+        from session_state import effective_pins, retired_file_rows, user_reference
+
+        def source_id(row):
+            if row.get("factKind") == "constraint":
+                return row["source"].rsplit("#", 1)[0]
+            try:
+                return user_reference(row["source"])
+            except ValueError:
+                return None
+
         rows = list(context_card.entries(state))
         rules = behavior_check.rules(rows)
         by_text = {}
-        excluded = {row["text"].strip().rstrip("。.") for row in retired_file_rows(state)}
+        excluded = set()
         for row in rows:
             matched = behavior_check.rules([row])
             if matched:
                 line = row["text"].strip().rstrip("。.")
                 if row.get("sourceStatus"):
                     excluded.add(line)
-                turn = row["source"].rsplit("#", 1)[0] if row.get("factKind") == "constraint" else None
-                by_text.setdefault(line, set()).add((matched[0][2], turn))
-        # Text retained from a retired or unverified source cannot
-        # identify another active source, even on a later task.
+                natural = row.get("factKind") == "constraint"
+                by_text.setdefault(line, set()).add((matched[0][2], source_id(row), natural))
         known = {line: next(iter(ids)) for line, ids in by_text.items()
                  if len(ids) == 1 and line not in excluded}
+        _, scope = effective_pins(state, project=False)
+        historical = {}
+        for group in (scope["inactive"], retired_file_rows(state)):
+            for row in group:
+                line = row["text"].strip().rstrip("。.")
+                if line in known:
+                    historical.setdefault(line, set()).add(source_id(row))
+
         def select(text, item=None):
             def reference(line):
-                if line in known:
-                    signature, turn = known[line]
-                    if turn is None or item is None or item.get("turn_id", turn) == turn:
+                if line not in known:
+                    return
+                signature, source, natural = known[line]
+                prior = historical.get(line)
+                # Same wording from a retired source requires exact current
+                # provenance. A plain peer delivery has no owner message ID.
+                if item is None:
+                    if not prior:
+                        return "file-rule", signature
+                    return
+                turn = item.get("turn_id")
+                message = item.get("id")
+                field = "turn_id" if natural or "id" not in item else "id"
+                if not prior and (source is None or field not in item):
+                    return "file-rule", signature
+                if item.get("role") == "user" and source is not None and item.get(field) == source:
+                    if not prior or not any(isinstance(ref, str) and ref in prior for ref in (turn, message)):
                         return "file-rule", signature
 
             yield from citations(text)
