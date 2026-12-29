@@ -214,9 +214,9 @@ def matching_quote(text, start):
     return None
 
 
-def reference_closing_quote(text):
+def reference_closing_quote(text, introduction=REFERENCE_INTRO):
     # An attribution without a matching quote never establishes this boundary.
-    intro = REFERENCE_INTRO.match(text)
+    intro = introduction.match(text)
     if not intro or QUALIFIED.search(intro[0]) or MAYBE.search(intro[0]) or re.search(r"[<>\x00\x60]|~~~", text):
         return None
     # Skip a line break after the attribution without shifting source offsets.
@@ -377,6 +377,14 @@ def leading_current_goal(text):
 
 # A heading introduces attributed content. A reference to a document as
 # the object of the task does not. Keep the existing quoted-reference parser.
+TASK_RECORD_TITLE = r"旧任务记录(?:（仅供查阅）)?"
+OLD_TASK_RECORD = re.compile(
+    rf"(?:(?P<level>#{{1,6}})[ \t]+)?{TASK_RECORD_TITLE}[ \t]*(?(level)[:：]?|[:：])[ \t]*(?=\r?\n)")
+UNMARKED_TASK_RECORD = re.compile(rf"^[ \t]*{TASK_RECORD_TITLE}[ \t]*\r?$", re.M)
+MARKDOWN_HEADING = re.compile(r"(#{1,6})[ \t]+\S")
+CURRENT_FILE_SECTION = re.compile(
+    r"(?P<markdown>#{1,6}[ \t]+)?当前任务(?:的)?文件限制[ \t]*(?(markdown)[:：]?|[:：])")
+PARAGRAPH_BREAK = re.compile(r"\r?\n[ \t]*\r?\n[ \t]*\Z")
 PRESENTATION = re.compile(
     r"(?:^|[，,：:])\s*(?:以下|下[方面行]|下一行|后面|这里)(?:内容)?(?:为|是|来自|摘自|引自|记录的是)"
     r"|(?:写着|写道|记载|说道)\s*[:：]"
@@ -519,6 +527,65 @@ def bans_after_quote(reference, closing, has_choice):
     return bans
 
 
+def starts_line(text, pos):
+    return not text[text.rfind("\n", 0, pos) + 1:pos].strip()
+
+
+def record_paragraph_bans(text, units):
+    """Keep a contiguous run of literal bans in one paragraph with their original indices."""
+    for index, unit in enumerate(units):
+        if index and PARAGRAPH_BREAK.search(text[units[index - 1].end:unit.start]):
+            break
+        rule = behavior_check.literal_file_rule(unit.body)
+        if not rule or rule[0] != "ban":
+            break
+        if index + 1 < len(units) and qualifies_file_ban(units[index + 1].body):
+            break
+        yield unit
+
+
+def record_boundary(text, heading, units):
+    """Return a separate section and, independently, local bans from one paragraph."""
+    level = heading["level"]
+    isolated = []
+    check_paragraph = not level
+    quoted_through = heading.end()
+    quote = QUOTE.search(text, quoted_through)
+    for index, unit in enumerate(units):
+        if SWITCH.match(unit.body):
+            check_paragraph = False
+        if not starts_line(text, unit.start):
+            continue
+        if level:
+            new_heading = MARKDOWN_HEADING.match(unit.body)
+            separate = new_heading and len(new_heading[1]) <= len(level)
+        else:
+            separate = CURRENT_FILE_SECTION.fullmatch(unit.body)
+        if not separate:
+            if not check_paragraph or not index or not PARAGRAPH_BREAK.search(text[:unit.start]):
+                continue
+            rule = behavior_check.literal_file_rule(unit.body)
+            if not rule or rule[0] != "ban":
+                continue
+            check_paragraph = False
+            prior = units[index - 1]
+            if opens_file_ban(text, prior) or qualifies_edit(prior.body) or CONDITION.search(prior.body):
+                continue
+        while quote and quote.start() < unit.start:
+            closing = matching_quote(text, quote.end()) if quote[0] in QUOTE_END else None
+            if not closing:
+                return None, isolated
+            quoted_through = closing.end()
+            quote = QUOTE.search(text, quoted_through)
+        if unit.start < quoted_through:
+            continue
+        if separate:
+            return unit, isolated
+        # A blank line supplies no evidence that the record has ended.
+        isolated = list(record_paragraph_bans(text, units[index:]))
+    return None, isolated
+
+
 def owned_scope(text):
     """Return the latest explicit switch and (owner text, original sentence offset) pairs.
 
@@ -541,7 +608,32 @@ def owned_scope(text):
         return task_condition(body) and (implicit_start or TASK_SUBJECT.search(body))
 
     for i, pos, cursor, span in units:
+        if (heading := OLD_TASK_RECORD.match(text, pos)) and starts_line(text, pos):
+            if pos >= end:
+                break
+            end = pos
+            boundary, isolated = record_boundary(text, heading, units[i:])
+            reference = text[pos:boundary.start if boundary else len(text)]
+            closing = reference_closing_quote(reference, OLD_TASK_RECORD)
+            quoted_bans = bans_after_quote(reference, closing, False) if closing else []
+            if quoted_bans:
+                extra.extend((reference[s.start:s.end], i + s.index - 2) for s in quoted_bans)
+            else:
+                extra.extend((text[ban.start:ban.end], ban.index - 1) for ban in isolated)
+            if boundary:
+                # Reparse only the original, strictly shorter section. Its
+                # sentence numbers still belong to the full source message.
+                tail_switch, tail_parts = owned_scope(text[boundary.start:])
+                tail_parts = [(part, offset + boundary.index - 1) for part, offset in tail_parts]
+                if tail_switch:
+                    return tail_switch, tail_parts
+                extra.extend(tail_parts)
+            break
         m = SWITCH.match(span)
+        if m and UNMARKED_TASK_RECORD.search(text, 0, pos):
+            # A bare record label casts doubt on a switch, but does not
+            # establish attribution. Keep earlier local checks and offsets.
+            return owned_scope(text[:pos])
         intro = REFERENCE_INTRO.match(span)
         # An old log can quote a word such as "failed". It is the introduction,
         # not the outcome in the quotation, that identifies a direct statement.
@@ -937,6 +1029,11 @@ DEFERRED_COMMUNICATION = re.compile(
     r"(?:待|经|等(?:待)?)(?:我(?:们)?)?(?:确认|审核)[之以]?后[ \t]*[，,]?[ \t]*再[ \t]*(?:提交|发送|发)(?:报告|摘要)[。.!！;；]?")
 
 
+def qualifies_file_ban(text):
+    return (qualifies_edit(text) and not DEFERRED_COMMUNICATION.fullmatch(text)
+            and (FILE_SUBJECT.match(text) or FILE_CHANGE.match(text) or BAN_TIMING.search(text)))
+
+
 def opens_file_ban(text, unit):
     # "Only during review:" introduces the next rule. A separate pending
     # item, e.g. "待确认：纸张尺寸", is not a prerequisite for that rule.
@@ -996,9 +1093,7 @@ def extract(text, *, owner=False, decisions=None):
             # Keep the ban's own source index, even with a leading condition.
             prior = units[index-2] if index > 1 else None
             prefix = prior and opens_file_ban(text, prior)
-            suffix = (qualifies_edit(following) and not DEFERRED_COMMUNICATION.fullmatch(following)
-                      and (FILE_SUBJECT.match(following) or FILE_CHANGE.match(following) or BAN_TIMING.search(following))
-                      and not introduced)
+            suffix = qualifies_file_ban(following) and not introduced
             if prefix or suffix:
                 uncertain = True
                 phrase = text[prior.start if prefix else unit.start:units[index].end if suffix else unit.end]
