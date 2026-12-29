@@ -14,6 +14,7 @@
  */
 
 import { fileRules, makeBehaviorLedger } from './lib/behavior-check.js'
+import { naturalRows } from './lib/natural-facts.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { admitHandoffReceipts, installHandoffCheck, safeBan } from './lib/handoff-check.js'
 import { reviewScope } from './lib/handoff-review.js'
@@ -419,6 +420,13 @@ export function apply(ctx, config) {
     const plainOwnerText = committed.data.content.every(b => b?.type === 'text' && typeof b.text === 'string')
     const existing = currentTask(session)
     const boundary = plainOwnerText ? captureTaskBoundary(text, Boolean(existing)) : { kind:'unknown' }
+    // A session-only attempt has no card. Retire it on a new goal or an
+    // actual owner fact, never on a replay, a tentative suggestion or chat.
+    if (latest && autoAttempts.has(session) && (boundary.kind === 'start' ||
+        (boundary.kind === 'same' && !resumesTask(text) && !isDraftReference(text) &&
+          naturalRows(text, { owner:true }).some(row => row.status === 'stated')))) {
+      autoAttempts.delete(session)
+    }
     if (latest && boundary.kind === 'same' && !tasks.has(session)) {
       if (isDraftReference(text)) {
         const project = projectScope(session)
@@ -453,6 +461,14 @@ export function apply(ctx, config) {
   }
 
   const trustedPins = (session, state) => state.pins.filter((pin) => approvedPins.get(session)?.has(pin.seq))
+
+  // No task means no card, history lookup or recovery binding. Count only
+  // observable changes in this live session, independent of compression IDs.
+  const unboundRevision = (session, state) => createHash('sha256').update(JSON.stringify([
+    projectScope(session), trustedPins(session, state).map(pin => pin.seq),
+    state.files.map(f => [f.abs, f.writes, f.added, f.removed]),
+    state.handoff && [state.handoff.id, state.handoff.status, state.handoff.detail ?? null],
+  ])).digest('hex')
 
   const auditScope = (session) => {
     const task = currentTask(session)
@@ -775,10 +791,10 @@ export function apply(ctx, config) {
       const answer = textFromOutput(result?.output)
       if (typeof answer !== 'string' || Buffer.byteLength(answer, 'utf8') > 65536) return null
       const state = readState(session)
-      const parse = reason !== 'manual' && scope.task ? parseCompleteReport : parseReport
+      const manual = reason === 'manual'
+      const parse = manual ? parseReport : parseCompleteReport
       const report = parse(answer, Date.now(), 0, state.lastCompaction?.seq ?? null)
-      if (report === null || (reason !== 'manual' && scope.task &&
-          stopReason !== 'completed')) {
+      if (report === null || (!manual && stopReason !== 'completed')) {
         logger.warn('dsh-context-guard: background probe answered without a parsable report')
         return null
       }
@@ -1045,21 +1061,22 @@ export function apply(ctx, config) {
       const compaction = latestCompaction(session)
       const task = currentTask(session)
       let budget
-      if (compaction && task) {
-        const card = readSessionCard(session, trustedPins(session, state), task)
+      // Older hosts can expose a successful projection without eventAt().
+      if (compaction || (task === null && state.lastCompaction?.failed === false)) {
+        const key = task ?? session
         // auditRevision/task.changed deliberately protect delivery of an old
         // report after *any* owner intervention. They are not a spending key.
-        const revision = createHash('sha256').update(JSON.stringify(
-          probeInputs(session, task, state, card, compaction)
+        const revision = task === null ? unboundRevision(session, state) : createHash('sha256').update(JSON.stringify(
+          probeInputs(session, task, state, readSessionCard(session, trustedPins(session, state), task), compaction)
         )).digest('hex')
-        const prior = autoAttempts.get(task)
+        const prior = autoAttempts.get(key)
         if (prior?.revision === revision) {
           prior.skipped = Math.min(65535, prior.skipped + 1)
           finishRecovery(session, compaction)
           return // no automatic model request; prior verdict is never reused for this compaction
         }
         budget = {revision, issued:0, skipped:0}
-        autoAttempts.set(task, budget)
+        autoAttempts.set(key, budget)
       }
       if (options.backgroundProbe) {
         if (subagentService() === undefined) {
@@ -1460,11 +1477,15 @@ export function apply(ctx, config) {
         const reads = await liveReads.snapshot(scope)
         if (scope !== readScope(session) || retained !== retainedTask(session) ||
             state.reviewSeq !== readState(session).reviewSeq) return failure('当前任务已切换，请重新打开面板。')
-        const budget = task && autoAttempts.get(task)
+        const budget = autoAttempts.get(task ?? session)
+        const showAttempts = task ? compaction !== null :
+          state.lastCompaction?.failed === false && budget && budget.revision === unboundRevision(session, state)
         const suspended = task === null ? suspendedReference(session, pins) : []
         return success(renderPanel(session, visible, card, status, reads, task, compaction, suspended) +
             (pins.length ? '\np 开头的是回查编号，不能按面板行序取消。先用 /guard read <回查编号> 核对原话和当前取消序号。' : '') +
-            (compaction && task ? '\n' + behavior.describe(task, compaction.id, fileRules(card)) +
+            (showAttempts ? '\n' +
+              (task ? behavior.describe(task, compaction.id, fileRules(card)) :
+                '未绑定任务。本次会话证据不变时最多自动检查一次，后续压缩不沿用旧判定。') +
               (budget ? ' Automatic probe attempts: ' + budget.issued + '/1; duplicates skipped: ' + budget.skipped :
                 ' No scoped automatic probe-attempt receipt') + '; charged model tokens unknown.' : ''))
       }

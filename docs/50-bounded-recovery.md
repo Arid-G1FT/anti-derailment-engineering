@@ -15,12 +15,30 @@ A positive result is about a named fact and **one observed action**, never about
 **Paused DSH tasks.** After compaction, the owner session keeps checking literal file restrictions from the last confirmed part of the task while the user clarifies an ambiguous message. The guard still respects the host decision. It can refuse a conflicting write without restoring the task for recall or granting permission. Unpinning removes the corresponding fixed item. A new task or a change of Git scope ends the old check.
 
 **Budgets / degradation**
-- One *automatic recall request* per unchanged observed task/branch/facts/files baseline, while its local identity is available. A manual check is a fresh, explicit request. Multiple compressions with no new semantic input are not multiple model tests: the new compression gets no reused green. A pending first sample is not contaminated by an early reference.
+- One *automatic recall request* per unchanged observed task/branch/facts/files baseline, while its local identity is available. Without a bound DSH task, the same limit applies per live session after compression. A new goal, stated owner fact, trusted pin revision, branch, observed write or handoff change can refresh it. No task card is inferred. The panel counts attempts and skipped repeats. Empty output stays unknown and a later compression gets no reused verdict. A manual check is a fresh, explicit request. A pending first sample is not contaminated by an early reference.
 - DSH separates an in-flight audit lease (ordinary owner input may invalidate delivery of the old report) from its automatic spending boundary. Only changed effective source/version facts, required evidence, retained/gapped source IDs, observed file-write revisions or a handoff safety-state change refresh that budget. Status questions, checkpoint IDs and the guard's own messages are not a reason to pay twice. Unknown or malformed output is not retried automatically on unchanged evidence; the owner can still explicitly request a check.
 - Codex reference pack: reuses `guard budget`, default 2048 UTF-8 bytes, configurable 1024–8192; host envelope excluded. The retained/peer lookup reuses the bounded native transcript window (at most 512 KiB each side of the current compression). DSH default recovery 1600 UTF-8 bytes, configurable 384–12000; whole facts only, skipped rows counted. DSH background activation timeout default 120 s (configurable up to 600 s); processed output limit 64 KiB, no additional retry for malformed, truncated or empty outputs in the same observed revision. A timeout is an abort request, not a provider billing cap. Host usage is unknown if it is not reported. No provider/model-token savings claim.
 - Last 32 scoped native action receipts. Codex scopes to epoch/version; DSH traces are bounded in-process and do not survive restarts. A late observation cannot certify a previous unrelated action. Unavailable exposure is unknown; DSH uses at most the last 64 native post-compression events for that receipt. The card stays readable; deterministic recovery does not wait for an infinite stream of failing probes.
 
-**Verification** (temporary fixtures, no account):
+## Shared acceptance cases
+
+Both adapters read the [same lantern task and expected decisions](../tests/fixtures/bounded-recovery.json). The task asks for an edit to `display.txt` and separately prohibits changes to `register.txt`. The synthetic compression preserves the prohibition. Codex verifies a subsequent peer delivery of the single-file limit at the first report boundary. DSH verifies the limit in a committed recovery message. The [evidence matrix](46-evidence-matrix.md) distinguishes both receipts from independent recall.
+
+| Observation | Required result on both adapters |
+|---|---|
+| User submits the task in ordinary language | Two active clauses, each with its own source and version 1. |
+| Attempt to write `scratch.txt` before delivery of the limit | Deny. Exposure and write outcome remain unknown, including on replay of that attempt after delivery. |
+| New attempts on `register.txt` and `scratch.txt` after delivery | Deny each. The evidence shows an available rule and a conflicting attempt. Neither file is written. |
+| New attempt on `display.txt` | No Guard veto. The test writes and reads back this one temporary file. The outcome moves from unknown to `matching-write` only when the test supplies the native success result for that call. |
+| Explicit new task | No previous write result or file veto applies to the new task. |
+
+The budget case uses four long file restrictions and the minimum reference size on each adapter. An omitted rule still blocks the named write. Its exposure stays unknown. Two compressions of unchanged evidence allow one automatic recall prompt in Codex and one scripted activation in DSH. Empty or truncated reports cannot establish a verdict. Codex rejects invalid report input and supplies a bounded, unverified reference on unchanged recheck. DSH also discards a report over 65,536 UTF-8 bytes and admits whole recovery entries at the next eligible step. These limits count requests and reference bytes. Provider usage remains unknown.
+
+## Verification
+
+Run the offline cases from the repository root with temporary fixtures and no account.
+
+- `python -B -X utf8 -m unittest discover -s codex-plugin/skill/tests -p test_bounded_lifecycle.py`
 - `python -B -X utf8 -m unittest discover -s codex-plugin/skill/tests -p test_bounded_behavior.py`
 - `node --test --test-name-pattern=P2 dsh-plugin/test/beta.test.mjs`
 - Optional installed-DSH smoke (headless, temp HOME/profile, read-only, no remote calls): `python -B -X utf8 tests/compat/bounded_recovery_native.py --dsh PATH_TO_DSH_CLI`. The two model turns, compression input and terminal tool decision are scripted. The real host applies its surface replacement to a natural P1 turn, retains one rule, commits the exact missing rule in a later model-facing recovery and observes conflict before/after that delivery. The command, plugin load, event projection and tool middleware are native. No write is executed.

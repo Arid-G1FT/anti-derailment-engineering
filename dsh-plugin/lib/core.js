@@ -32,7 +32,7 @@ export const ADVICE_MARKER = '[[DSH-CONTEXT-GUARD:ADVICE]]'
  */
 export const REPORT_FIELD = 'guardReport'
 /** Wire/state semantic version. Bump when the fold semantics change. */
-export const STATE_VERSION = 18
+export const STATE_VERSION = 19
 
 const MAX_FILES = 200
 export const MAX_PINS = 20
@@ -166,12 +166,15 @@ function compactionFailed(data) {
 
 export const resumesTask = (text) => /^(?:继续|请继续|继续执行|继续推进|下一步|continue|proceed)[。.!！]?$/iu.test(text.trim())
 
-function expireAudit(state) {
+function expireAudit(state, { userMessage = false } = {}) {
   const patch = { auditRevision: state.auditRevision + 1 }
-  if (state.report?.inbox || state.report?.questionId || state.report?.scoped) {
+  // New user input also invalidates a legacy report without a task card.
+  // Manual verdicts still retain that report as history.
+  const report = state.report
+  if (report && (userMessage || report.inbox || report.questionId || report.scoped)) {
     patch.report = null
     // A newer compaction or foreground probe owns its own lifecycle.
-    if (state.probe.status === 'answered' && state.probe.answerSeq === state.report.seq) patch.probe = emptyProbe()
+    if (state.probe.status === 'answered' && state.probe.answerSeq === report.seq) patch.probe = emptyProbe()
   }
   return patch
 }
@@ -474,7 +477,7 @@ export function applyGuardEvent(state, event) {
         return receiveHandoff(state, data, event.seq, time)
       }
       if (sourceKind === 'user' && (data.source.principal !== undefined || !resumesTask(textOfContent(data.content)))) {
-        state = touch(state, expireAudit(state), time)
+        state = touch(state, expireAudit(state, { userMessage: true }), time)
       } else if (sourceKind === 'user' && state.report?.inbox) {
         // Re-evaluate the live branch at the view boundary even on a plain continuation.
         state = touch(state, {}, time)
