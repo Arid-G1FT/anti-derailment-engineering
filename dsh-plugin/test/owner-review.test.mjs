@@ -243,6 +243,75 @@ test('owner review: original punctuation and precise source are available, ambig
   }
 })
 
+test('owner review: negative withdrawal clauses preserve exact selectable sources', async t => {
+  const goal = '目标：整理通知'
+  const only = '只修改 display.txt。'
+  const ban = '禁止修改 register.txt。'
+  const cases = [
+    ['direct', '', ban, ''],
+    ...['没有被','没有','未被','未'].flatMap(form =>
+      ['撤回','撤销','取消','解除'].map(action => [form + action, '这条限制' + form + action + '。', ban, ''])),
+    ['ASCII stop', '这条限制没有被撤销. ', 'Never edit register.txt.', ''],
+    ['ASCII exclamation', '这条限制未被撤回! ', ban, ''],
+    ['ASCII semicolon', '这条限制没有被撤销; ', ban, ''],
+    ['Chinese exclamation', '这条限制没有被撤回！', ban, ''],
+    ['Chinese semicolon', '这条限制未被撤销；', ban, ''],
+    ['separate lines', '\n这条限制没有被撤销。\n', ban, ''],
+    ['two denials', '这条限制没有解除。', ban, '这条限制未被取消。'],
+    ['denial and deferral', '这条限制未被解除。', ban, '待审核后再发摘要。'],
+  ]
+  for (const [label, note, neighborText, tail] of cases) await t.test(label, () => {
+    const input = only + note + neighborText + tail
+    assert.equal(cards.captureTaskBoundary(input, true).kind, 'same')
+    const s = sample([goal, input])
+    const card = s.card()
+    const other = note.startsWith('\n') ? 'n1-3-1' : note ? 'n1-1-3' : 'n1-1-2'
+    assert.equal(conflict(card, 'display.txt'), false)
+    assert.equal(conflict(card, 'scratch.txt'), true)
+    assert.equal(conflict(card, 'register.txt'), true)
+    const choices = card.facts.flatMap(row => {
+      const item = cards.fileClause(s.session, card, row.id)
+      return item ? [[row.id, item.original]] : []
+    })
+    assert.deepEqual(choices, [['n1-1-1',only], [other,neighborText]])
+    for (const [id, original, neighbor] of [['n1-1-1',only,other], [other,neighborText,'n1-1-1']]) {
+      const item = cards.fileClause(s.session, card, id)
+      assert.equal(item.event, s.events[1])
+      assert.equal(item.original, original)
+      assert.equal(item.fact.version, 1)
+      // Preview reads a separate projection. The event and live card stay unchanged.
+      const projected = s.current(id)
+      assert.deepEqual(projected.withdrawn.map(row => row.id), [id])
+      assert.deepEqual(projected.facts, card.facts.filter(row => row.id !== id))
+      assert.ok(cards.fileClause(s.session, projected, neighbor))
+      const missingOrigin = {...s.session, eventAt: seq => seq === 1 ? undefined : s.session.eventAt(seq)}
+      assert.equal(cards.fileClause(missingOrigin, card, id), null)
+    }
+    assert.deepEqual(s.card(), card)
+  })
+})
+
+test('owner review: negative withdrawal clauses keep qualified sources unavailable', () => {
+  const goal = '目标：整理通知'
+  const only = '只修改 display.txt。'
+  const ban = '禁止修改 register.txt。'
+  for (const note of ['这条限制没有被撤回，仅在审核期间生效。', '这条限制已被撤回。',
+                      '“这条限制没有被撤回。”', '这条限制没有被撤回。未说明哪一条。',
+                      '这条限制未被撤回；仅在审核期间生效。', '这条限制没有被撤销；但我没确认。',
+                      '这条限制不会被撤回。', '这条限制不要被撤回。',
+                      '这条限制已被解除。', '这条限制取消了。', '解除这条限制。',
+                      '这条限制不再被解除。', '这条限制可能未被解除。', '这条限制没有不被解除。',
+                      '这条限制未被解除，仅在审核期间生效。', '“这条限制未被解除。”']) {
+    const s = sample([goal, only + note + ban])
+    const card = s.card()
+    assert.equal(cards.fileClause(s.session, card, 'n1-1-1'), null, note)
+    if (note.includes('，仅在') || note === '这条限制已被解除。') {
+      assert.equal(conflict(card, 'scratch.txt'), false)
+      assert.equal(conflict(card, 'register.txt'), true)
+    }
+  }
+})
+
 const probe = {kind:PROBE_SOURCE,guardCompactionSeq:0,guardCompactionId:'comp'}
 const machine = { ...probe, form:'notice', [REPORT_FIELD]:JSON.stringify({ verdict:'green' }) }
 const message = (source, text) => ({role:'user',id:'row',source,content:[{type:'text',text}]})

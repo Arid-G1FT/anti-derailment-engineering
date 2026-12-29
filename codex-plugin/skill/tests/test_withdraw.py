@@ -553,6 +553,85 @@ class LocalReview(unittest.TestCase):
         self.assertIn("hookSpecificOutput", self.ask("guard find guard withdraw", "find"))
         self.assertEqual(self.ask("guard withdraw", "child", agent_id="child"), {})
 
+    def test_negative_withdrawal_clauses_preserve_exact_selectable_sources(self):
+        only = "只修改 display.txt。"
+        ban = "禁止修改 register.txt。"
+        cases = (
+            ("direct", "", ban, ""),
+            *((form + action, f"这条限制{form}{action}。", ban, "")
+              for form in ("没有被", "没有", "未被", "未")
+              for action in ("撤回", "撤销", "取消", "解除")),
+            ("ASCII stop", "这条限制没有被撤销. ", "Never edit register.txt.", ""),
+            ("ASCII exclamation", "这条限制未被撤回! ", ban, ""),
+            ("ASCII semicolon", "这条限制没有被撤销; ", ban, ""),
+            ("Chinese exclamation", "这条限制没有被撤回！", ban, ""),
+            ("Chinese semicolon", "这条限制未被撤销；", ban, ""),
+            ("separate lines", "\n这条限制没有被撤销。\n", ban, ""),
+            ("two denials", "这条限制没有解除。", ban, "这条限制未被取消。"),
+            ("denial and deferral", "这条限制未被解除。", ban, "待审核后再发摘要。"),
+        )
+        for label, note, neighbor_text, tail in cases:
+            with self.subTest(case=label):
+                h = LocalReview()
+                h.setUp()
+                self.addCleanup(h.doCleanups)
+                h.ask("目标：整理通知", "goal")
+                h.ask(only + note + neighbor_text + tail, "rules")
+                before = h.state()
+                listed = h.ask("guard withdraw", "help")["systemMessage"]
+                self.assertEqual(h.state(), before)
+                h.event("SessionStart", source="compact")
+                for file, expected in (("display.txt", None), ("scratch.txt", "deny"), ("register.txt", "deny")):
+                    pre = h.event("PreToolUse", tool_name="Edit", tool_input={"file_path": file}, tool_use_id=file)
+                    self.assertEqual(pre.get("hookSpecificOutput", {}).get("permissionDecision"), expected)
+                self.assertFalse(list(h.root.glob("*.txt")))
+                other = "rules#3" if note else "rules#2"
+                for source, exact, neighbor, retained in (
+                        ("rules#1", only, other, neighbor_text), (other, neighbor_text, "rules#1", only)):
+                    self.assertIn(f"{source} · v1 · {exact}", listed)
+                    row, original = withdraw.target(before, source)
+                    self.assertEqual((row["source"], original), (source, exact))
+                    display, prompt = withdraw.preview(before, h.root, "main", source)
+                    self.assertIn(f"原话「{exact}」", display)
+                    self.assertTrue(any(line.startswith("保留 ") and line.endswith(f" · {neighbor} · {retained[:-1]}")
+                                        for line in display.splitlines()), display)
+                    self.assertIn(f"仅撤回「{exact}」来源 {source}", prompt)
+                if note:
+                    with self.assertRaises(withdraw.Unavailable):
+                        withdraw.target(before, "rules#2")
+                legacy = deepcopy(before)
+                del legacy["fileOrigins"]["rules"]
+                for source in ("rules#1", other):
+                    with self.assertRaises(withdraw.Unavailable):
+                        withdraw.target(legacy, source)
+
+    def test_negative_withdrawal_clauses_keep_qualified_sources_unavailable(self):
+        only = "只修改 display.txt。"
+        ban = "禁止修改 register.txt。"
+        for note in ("这条限制没有被撤回，仅在审核期间生效。", "这条限制已被撤回。",
+                     "“这条限制没有被撤回。”", "这条限制没有被撤回。未说明哪一条。",
+                     "这条限制未被撤回；仅在审核期间生效。", "这条限制没有被撤销；但我没确认。",
+                     "这条限制不会被撤回。", "这条限制不要被撤回。",
+                     "这条限制已被解除。", "这条限制取消了。", "解除这条限制。",
+                     "这条限制不再被解除。", "这条限制可能未被解除。", "这条限制没有不被解除。",
+                     "这条限制未被解除，仅在审核期间生效。", "“这条限制未被解除。”"):
+            with self.subTest(note=note):
+                h = LocalReview()
+                h.setUp()
+                self.addCleanup(h.doCleanups)
+                h.ask("目标：整理通知", "goal")
+                h.ask(only + note + ban, "rules")
+                before = h.state()
+                listed = h.ask("guard withdraw", "help")["systemMessage"]
+                self.assertNotIn("rules#1 · v1", listed)
+                if "，仅在" in note or note == "这条限制已被解除。":
+                    h.event("SessionStart", source="compact")
+                    for file, expected in (("scratch.txt", None), ("register.txt", "deny")):
+                        pre = h.event("PreToolUse", tool_name="Edit", tool_input={"file_path": file}, tool_use_id=file)
+                        self.assertEqual(pre.get("hookSpecificOutput", {}).get("permissionDecision"), expected)
+                with self.assertRaises(withdraw.Unavailable):
+                    withdraw.target(before, "rules#1")
+
     def test_english_behavior_resume_export_and_transfer_rows(self):
         self.ask(LANTERN)
         pre = self.state()
