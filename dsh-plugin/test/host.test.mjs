@@ -2888,3 +2888,116 @@ test('issue 46 shared handoff integrity fixtures through DSH host hooks', async 
     })
   }
 })
+
+test('#198 draft requests preserve the independent file ban at its original source', async t => {
+  const draft = '请起草换班通知。'
+  const ban = '禁止修改 queue.txt'
+  const sizedRequest = (prefix, suffix, length) => {
+    const request = prefix + '字'.repeat(length - prefix.length - suffix.length) + suffix
+    assert.equal(request.length, length)
+    return request + '\n' + ban + '。'
+  }
+  const cases = [
+    { name: 'draft', text: draft + '\n' + ban + '。', rule: ban },
+    { name: 'write control', text: '请写换班通知。\n' + ban + '。', rule: ban },
+    { name: 'reworded draft', text: '请起草一份关于展览换场安排的通知。\r\n不要修改 queue.txt。', rule: '不要修改 queue.txt' },
+    { name: '750-character original title', text: sizedRequest('请写《', '》', 750), rule: ban },
+    { name: '751-character original title', text: sizedRequest('请写《', '》', 751) },
+    { name: '750-character quoted title', text: sizedRequest('请草拟“', '”', 750), rule: ban },
+    { name: '751-character quoted title', text: sizedRequest('请草拟“', '”', 751) },
+    { name: '750-character plain write control', text: sizedRequest('请写', '', 750), rule: ban },
+    { name: '751-character plain write control', text: sizedRequest('请写', '', 751) },
+    { name: 'draft with a title', text: '请起草《展览换场须知》。\n' + ban + '。', rule: ban },
+    { name: 'legacy single-angle title', text: '请写〈换班须知〉。\n' + ban + '。', rule: ban },
+    { name: 'legacy single-quoted title', text: '请写‘换班须知’。\n' + ban + '。', rule: ban },
+    { name: 'legacy spaced write', text: '请写 README。\n' + ban + '。' },
+    { name: 'legacy draft with a single-angle title', text: '请起草〈换班须知〉。\n' + ban + '。', rule: ban },
+    { name: 'legacy draft with a single-quoted title', text: '请起草‘换班须知’。\n' + ban + '。', rule: ban },
+    { name: 'formal writing with a single-angle title', text: '请撰写〈展览换场须知〉。\n' + ban + '。', rule: ban },
+    { name: 'write first with a single-quoted title', text: '请先编写‘排班说明’。\n' + ban + '。', rule: ban },
+    { name: 'a file instruction as a literal title', text: '请草拟“禁止修改 free.txt”。\n' + ban + '。', rule: ban },
+    { name: 'a quoted title with an attached question', text: '请草拟“换班通知”吗？\n' + ban + '。' },
+    { name: 'empty title', text: '请拟定《》。\n' + ban + '。' },
+    { name: 'unmatched title delimiters', text: '请拟定《换班须知〉。\n' + ban + '。' },
+    { name: 'formal writing', text: '请撰写展览换场通知。\n' + ban + '。', rule: ban },
+    { name: 'drafting a plan', text: '请拟定下月排班方案。\n' + ban + '。', rule: ban },
+    { name: 'rough draft', text: '请草拟展览换场说明。\n' + ban + '。', rule: ban },
+    { name: 'writing instructions', text: '请编写下月排班说明。\n' + ban + '。', rule: ban },
+    { name: 'draft first', text: '请先草拟展览换场说明。\n' + ban + '。', rule: ban },
+    { name: 'write first', text: '请先写换班通知。\n' + ban + '。', rule: ban },
+    { name: 'missing object', text: '请撰写。\n' + ban + '。' },
+    { name: 'unfinished request', text: '请先拟定：\n' + ban + '。' },
+    { name: 'unrelated request with first', text: '请先看今晚安排。\n' + ban + '。' },
+    { name: 'proposed request', text: '待确认：请草拟展览换场通知。\n' + ban + '。' },
+    { name: 'draft question', text: '请草拟展览换场通知吗？\n' + ban + '。' },
+    { name: 'reported request', text: '转述：值班记录写着：请拟定排班方案。\n' + ban + '。' },
+    { name: 'quoted request', text: '引用：『请撰写换班通知。\n' + ban + '。』' },
+    { name: 'conditional request', text: '如果要调整排班，请撰写换场通知。\n' + ban + '。' },
+    { name: 'conditional ban after a synonym', text: '请拟定下月排班方案。\n仅在审核期间：\n' + ban + '。' },
+    { name: 'conditional ban', text: draft + '\n仅在审核期间：\n' + ban + '。' },
+    { name: 'quoted ban', text: draft + '\n示例：“' + ban + '。”' },
+    { name: 'unknown source', text: draft + '\n' + ban + '。', source: { kind: 'unknown' } },
+    { name: 'non-owner source', text: draft + '\n' + ban + '。', source: { kind: 'user', principal: { kind: 'guest' } } },
+  ]
+  for (const { name, text, rule, source = { kind: 'user' } } of cases) await t.test(name, async t => {
+    const cwd = await realpath(await mkdtemp(join(tmpdir(), 'guard-draft-source-')))
+    t.after(() => rm(cwd, { recursive: true, force: true }))
+    await mkdir(join(cwd, '.git'))
+    await writeFile(join(cwd, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+
+    const h = createHarness(cwd)
+    apply(h.ctx, { autoProbe: false, manualChecksOnly: true, injectAdvice: false })
+    t.after(() => h.cleanups.forEach(cleanup => cleanup()))
+
+    const events = []
+    h.session.eventAt = seq => events[seq]
+    const append = async (type, data) => {
+      const event = { type, seq: events.length, time: events.length * 1000, data }
+      h.session.seq = events.push(event)
+      await h.feed(event)
+    }
+    const user = (value, origin = { kind: 'user' }) => append('user/message', {
+      id: 'source-' + events.length, role: 'user', source: origin, content: [{ type: 'text', text: value }],
+    })
+    const command = async rawInput => {
+      const commandId = String(events.length)
+      await append('command/run', { name: 'guard', commandId, source: { kind: 'user' }, args: rawInput })
+      const result = await h.commands.get('guard').handler({ agent: h.agent, rawInput, commandId })
+      await append('command/done', { commandId, ...result })
+      assert.equal(result.kind, 'success')
+      return result.text
+    }
+    const pre = h.eventHandlers.find(entry => entry.name === 'tools/pre-execute').handler
+    const decision = (file, gate = { kind: 'allow' }) => pre({
+      name: 'edit', agent: h.agent, callId: events.length + '-' + file, arguments: { file_path: join(cwd, file) },
+    }, async () => gate)
+
+    await user(text, source)
+    const checkSource = async () => {
+      assert.ok((await command('panel')).includes('[n0-2-1] ' + rule + ' · 来源 m0 · v1'))
+      assert.equal(await command('read n0-2-1'), '[n0-2-1] 用户陈述：' + rule)
+    }
+    if (rule) await checkSource()
+    assert.equal((await decision('queue.txt')).kind, 'allow')
+
+    await append('compaction/summary', {
+      compactionId: 'draft', shadowedSeqs: [0], summary: [{ type: 'text', text: '继续整理通知。' }],
+    })
+    await append('compaction/end', { compactionId: 'draft' })
+    if (rule) await checkSource()
+    assert.equal((await decision('queue.txt')).kind, rule ? 'deny' : 'allow')
+    assert.equal((await decision('free.txt')).kind, 'allow')
+    for (const kind of ['ask', 'deny']) {
+      const host = { kind }
+      assert.equal(await decision('queue.txt', host), host)
+    }
+
+    if (rule) {
+      await user('新任务：整理样品标签。')
+      assert.equal((await decision('queue.txt')).kind, 'allow')
+      assert.doesNotMatch(await command('panel'), /queue\.txt/u)
+    }
+    assert.deepEqual(await readdir(cwd), ['.git'])
+    assert.equal(h.injections.length + h.followups.length, 0)
+  })
+})

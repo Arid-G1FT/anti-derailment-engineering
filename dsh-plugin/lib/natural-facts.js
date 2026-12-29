@@ -14,6 +14,7 @@ const requestedCopy = new RegExp('^(?:请?(?:让|使|令)' + surface.source +
   '|' + surface.source + '(?:应当|应该|需要|应|要|必须))写着', 'u')
 
 export function reportedText(text) {
+  text = withDraftTitleObject(text)
   if (marker.test(text)) return true
   if (!/(?:写着|写道|记载|说道)/u.test(text)) return false
   // Check each clause. Only the introduction can establish that a direct
@@ -49,7 +50,7 @@ export const uncertain = /\b(?:perhaps|maybe|might|possibly|could we|not sure|co
 export const foldedCondition = text => /\r?\n/u.test(text) && /(?:[,，;；][ \t]*$|^[ \t]*(?:until\b|unless\b|if\b|except\b|but\b|only (?:if|when)\b|如果|只有|除非|直到|但是|仅在|在.+之[前后]))/imu.test(withoutFileApproval(text))
 const givenPermission = /\b(?:i|we)\s+(?:approve|authori[sz]e|permit|allow)\b|(?:我已?|我们)(?:批准|授权|允许)/iu
 const switchGoal = /^(?:(?:新任务|换个任务|切换任务|new task|switch (?:the )?tasks?)\s*[:：]\s*|(?:switch (?:the )?tasks? to|切换[到为](?:新)?任务)\s*(?:[:：]\s*|\s+))(?=\S)/iu
-const goal = /^(?:(?:please|help me|i(?: would like| want| need) (?:you )?to|our (?:goal|task) is to)\s+\S|(?:帮我|请帮我|我想(?:让你)?|我需要你|请你|请(?:将|把|整理|完成|制作|准备|写|总结|生成)|本次任务是|这次(?:要|请))\S)/iu
+const goal = /^(?:(?:please|help me|i(?: would like| want| need) (?:you )?to|our (?:goal|task) is to)\s+\S|(?:帮我|请帮我|我想(?:让你)?|我需要你|请你|请(?:将|把|整理|完成|制作|准备|写|起草|总结|生成)|本次任务是|这次(?:要|请))\S|请(?:先(?:写|起草|草拟|拟定|撰写|编写)|草拟|拟定|撰写|编写)[\p{L}\p{N}])/iu
 const ban = /(?:\b(?:do not|don't|must not|never|only after|only if|only use|must be|must remain|must stay|cannot|must keep|must first)\b|不要|必须|不得|不能|禁止|不许|不准|不允许|严禁|只能|务必|切勿)/iu
 const accept = /\b(?:the task is complete when|done when|(?:acceptance|success) criteri(?:a|on)|consider .{1,70} complete (?:when|only if)|only counts as (?:done|complete) (?:when|if))\b|才算(?:完成|通过)|验收(?:条件|标准)(?:是|为|[:：])|完成标准(?:是|为|[:：])/iu
 const pending = /^(?:(?:we|i) (?:still )?need\b|(?:we are |we're )?still (?:waiting for|missing)\b|still missing\b|to be (?:confirmed|determined)\b|还(?:缺|差|待|需(?:要)?确认)|尚(?:缺|待)|待(?:确认|决定|补充))/iu
@@ -59,6 +60,18 @@ const qualified = /\b(?:if|when|unless|until|before|after|except|provided|withou
 const referenceIntro = /^(?:(?:the|a|an|this|that|my|our|last|earlier|previous|old)(?: [a-z][a-z0-9’'-]*){0,9} (?:said|says|writes|wrote)\b|[\u3400-\u9fff]{1,40}(?:写着|写道|记载|说道))[ \t]*[:：]?[ \t]*/iu
 const quote = /["“”「」『』‘]|(?<![a-z0-9])['’]|['’](?![a-z0-9])/iu
 const quoteEnd = new Map([['"','"'],["'","'"],['“','”'],['‘','’'],['「','」'],['『','』']])
+const draftTitle = /^(请(?:先)?(?:写|起草|草拟|拟定|撰写|编写))([《〈‘'“"「『])([^《》〈〉‘’'“”"「」『』。！？；;!?\r\n]+)([》〉’'”"」』])/u
+const draftBookTitleClosers = new Map([['《','》'],['〈','〉']])
+
+// Use a closed, same-clause title as the object of a direct writing request.
+// Parse the request around the title while keeping the original wording as evidence.
+function withDraftTitleObject(text) {
+  const title = draftTitle.exec(text)
+  if (!title || (draftBookTitleClosers.get(title[2]) ?? quoteEnd.get(title[2])) !== title[4] ||
+      !/[\p{L}\p{N}]/u.test(title[3]) || /\.(?=\s)/u.test(title[3])) return text
+  return title[1] + '文稿' + text.slice(title[0].length)
+}
+
 const referenceEnd = /^[ \t]*([.!。！;；，]|\r?\n)\s*/u
 const historical = /^(?:(?:that|this|it) (?:was|describes?|described|applied to|referred to) [^.!?;:\r\n]*\b(?:old|earlier|prior|former|original|previous|last|past)\b[^.!?;:\r\n]*[.!]|(?:那|这)(?:只是|是|说的是|指的是)[^。！？；：\r\n]{0,40}(?:时|旧版|此前|先前|上一[版轮次]|前一[版轮次])[^。！？；：\r\n]{0,20}(?:做法|安排|方案|版本|记录|说法|要求)[。！])$/iu
 
@@ -99,10 +112,12 @@ function fmt(text) {
 }
 
 function classify(text, labelledGoal = false) {
+  if (text.length > 750) return null
+  text = withDraftTitleObject(text)
   // An approval prerequisite is not a positive grant. Mask only that exact
   // conditional phrase for the grant test; preserve the complete original clause.
   const grantTest=text.replace(/^(?:(?:until|unless|before) (?:I approve|the owner approves)|未经(?:我|机主|用户)?(?:明确)?批准)(?=[,，]\s*(?:do not\b|never\b|不得|不要|禁止))/iu,'')
-  if (text.length > 750 || givenPermission.test(grantTest)) return null
+  if (givenPermission.test(grantTest)) return null
   const edit = fmt(text)
   const startsTask = labelledGoal || switchGoal.test(text)
   const kind = edit ? 'decision' : accept.test(text) ? 'acceptance' :
