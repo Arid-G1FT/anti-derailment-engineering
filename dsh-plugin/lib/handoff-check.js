@@ -372,8 +372,8 @@ async function checkWrite(ctx, job, exec, result, edits) {
     job.detail = 'workspaceSource'
     return 'pending'
   }
-  if (job.uncertain) {
-    job.detail = 'scope'
+  if (job.scopePending || job.withdrawalPending) {
+    job.detail = job.withdrawalPending ? (job.scopePending ? 'scopeAndWithdrawal' : 'withdrawal') : 'scope'
     return 'pending'
   }
   const prose = new Map()
@@ -558,7 +558,8 @@ export function installHandoffCheck(ctx, observeRead) {
     if (hasSemanticVerdict(guardHandoff) && job.users?.length) guardHandoff.reviewedMessages = job.users.length
     const receipt = {
       role: 'user', id: randomUUID(),
-      source: { kind: PROBE_SOURCE, form: 'notice', summary: '交接单核验', guardHandoff },
+      source: { kind: PROBE_SOURCE, form: 'notice', summary: '交接单核验', guardHandoff,
+        ...(job.reviewSeq == null ? {} : { guardReviewSeq:job.reviewSeq }) },
       content: receiptContent(guardHandoff),
     }
     return { ...decision, additionalContexts: [...decision.additionalContexts ?? [], receipt] }
@@ -575,7 +576,7 @@ export function installHandoffCheck(ctx, observeRead) {
     // but keep the previous job if the queue rejects us before any delivery.
     const previous = jobs.get(session)
     const seq = session.seq
-    const job = { agent, cwd, path, id: message.id, ...contract }
+    const job = { agent, cwd, path, id: message.id, reviewSeq:message.source.guardReviewSeq, ...contract }
     jobs.set(session, job)
     return accepted => {
       if (!accepted && jobs.get(session) === job && !job.active && session.seq === seq) {
@@ -587,5 +588,5 @@ export function installHandoffCheck(ctx, observeRead) {
       return false
     }
   }
-  return { track, onEvent }
+  return { track, onEvent, cancel }
 }

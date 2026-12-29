@@ -1,3 +1,5 @@
+import { literalFileRule } from './behavior-check.js'
+
 // Local, deliberately conservative grammar. Facts describe what the owner said;
 // they never confer an execution permission. Keep conditions and order verbatim.
 const marker = /(?:^\s*(?:>|~~~|\x60{3}|["“「『])|\b(?:example|quoted?|quotation|hypothetical|said|says|told|writes|wrote|instructed|according to|for reference|replied|suppose|for instance)\b|(?:例如|比如|举例|假如|引用|转述|示例|有人说|他说|她说|文档写着|文档写道|引述|据称|原话|范例)|[“「『”」』]|")/imu
@@ -44,7 +46,7 @@ export function reportedText(text) {
   return false
 }
 export const uncertain = /\b(?:perhaps|maybe|might|possibly|could we|not sure|consider(?:ing)?)\b|或许|可能|也许|不确定|要不|考虑|[?？]/iu
-export const foldedCondition = text => /\r?\n/u.test(text) && /(?:[,，;；][ \t]*$|^[ \t]*(?:until\b|unless\b|if\b|except\b|but\b|only (?:if|when)\b|如果|只有|除非|直到|但是|仅在|在.+之[前后]))/imu.test(text)
+export const foldedCondition = text => /\r?\n/u.test(text) && /(?:[,，;；][ \t]*$|^[ \t]*(?:until\b|unless\b|if\b|except\b|but\b|only (?:if|when)\b|如果|只有|除非|直到|但是|仅在|在.+之[前后]))/imu.test(withoutFileApproval(text))
 const givenPermission = /\b(?:i|we)\s+(?:approve|authori[sz]e|permit|allow)\b|(?:我已?|我们)(?:批准|授权|允许)/iu
 const switchGoal = /^(?:(?:新任务|换个任务|切换任务|new task|switch (?:the )?tasks?)\s*[:：]\s*|(?:switch (?:the )?tasks? to|切换[到为](?:新)?任务)\s*(?:[:：]\s*|\s+))(?=\S)/iu
 const goal = /^(?:(?:please|help me|i(?: would like| want| need) (?:you )?to|our (?:goal|task) is to)\s+\S|(?:帮我|请帮我|我想(?:让你)?|我需要你|请你|请(?:将|把|整理|完成|制作|准备|写|总结|生成)|本次任务是|这次(?:要|请))\S)/iu
@@ -96,18 +98,183 @@ function fmt(text) {
   return null
 }
 
-function classify(text) {
+function classify(text, labelledGoal = false) {
   // An approval prerequisite is not a positive grant. Mask only that exact
   // conditional phrase for the grant test; preserve the complete original clause.
   const grantTest=text.replace(/^(?:(?:until|unless|before) (?:I approve|the owner approves)|未经(?:我|机主|用户)?(?:明确)?批准)(?=[,，]\s*(?:do not\b|never\b|不得|不要|禁止))/iu,'')
   if (text.length > 750 || givenPermission.test(grantTest)) return null
   const edit = fmt(text)
+  const startsTask = labelledGoal || switchGoal.test(text)
   const kind = edit ? 'decision' : accept.test(text) ? 'acceptance' :
-    (switchGoal.test(text) ? 'goal' : pending.test(text) && !goal.test(text) ? 'pending' : ban.test(text) ? 'constraint' :
+    (startsTask ? 'goal' : pending.test(text) && !goal.test(text) ? 'pending' : ban.test(text) ? 'constraint' :
       decision.test(text) ? 'decision' : goal.test(text) ? 'goal' : null)
   if (kind === null) return null
   return { kind, status: uncertain.test(text) || edit?.op === 'unspecified' ? 'candidate' : 'stated',
-    ...(edit ? { edit } : {}), ...(switchGoal.test(text) ? { startsTask:true } : {}) }
+    ...(edit ? { edit } : {}), ...(startsTask ? { startsTask:true } : {}) }
+}
+
+// Only a whole, adjacent prerequisite qualifies a literal file rule. An
+// approval statement or an if/then instruction cannot use this exception.
+function fileApproval(head, tail) {
+  return /^(?:if i approve\.|如果我批准。)$/iu.test(tail) &&
+    /[.。]$/u.test(head) && literalFileRule(head)?.op === 'only'
+}
+
+// Leave all other clauses intact for folding and authority checks. Captured
+// text and source offsets always come from the original owner message.
+export function withoutFileApproval(text) {
+  if (!/if i approve\.|如果我批准。/iu.test(text)) return text
+  let prior = '', end = 0, result = ''
+  for (const {segment} of sourceSpans(text)) {
+    const start = text.indexOf(segment, end)
+    result += text.slice(end, start)
+    if (!fileApproval(prior, segment.trim())) result += segment
+    prior = segment.trim()
+    end = start + segment.length
+  }
+  return result + text.slice(end)
+}
+
+// A full stop may precede a qualification of that very instruction. Check
+// the next clause within this owner message only, never a different turn.
+const fileCondition = /^(?:if|when|until|unless|after|before|except|without|provided|subject to|only (?:if|when|during))\b|^(?:only after (?:i|we) confirm|经我(?:们)?确认[之以]?后才生效)[。.!！;；]?$|^(?:如[果需]|若|只有|除非|直到|仅[在当]|只[在当]|等|待|未经|须|需(?!要\[)|前提|条件)/iu
+const fileSubject = /^(?:(?:这|那|上|前|该|本|此|以上|上述|之前|前述)一?(?:条|个|项)?(?:文件)?(?:限制|规则|要求|约束|指令)|(?:this|that|the|these|those)(?: (?:above|previous|file|edit|editing))* (?:restriction|rule|requirement|constraint|instruction)s?\b|it\b)/iu
+const fileChange = /^(?:(?:我(?:们)?(?:现在|已(?:经)?)?)?(?:撤回|撤销|取消|解除|作废|收回)了?|(?:(?:i|we) (?:hereby )?)?(?:withdraw|revoke|rescind|cancel|retract|lift|remove) )/iu
+// A complete communication request has its own trigger or delivery channel.
+export const independentCommunication = /^(?:if you (?:have (?:any )?questions|need help),[ \t]*(?:please )?(?:ask me(?: first)?|let me know)|when (?:done|finished),[ \t]*(?:please )?report back|(?:如果|若)(?:有疑问|需要帮助)[，,]\s*请先?(?:问我|告诉我)|(?:完成|做完)后[，,]\s*请?汇报(?:结果)?|只在聊天里给出结果)[。.!！;；]?$/iu
+
+function namesFileRule(text) {
+  const action = fileChange.exec(text)
+  const subject = fileSubject.exec(action ? text.slice(action[0].length).trimStart() : text)
+  return subject && /文件|\b(?:file|edit|editing)\b/iu.test(subject[0])
+}
+
+function qualifiesEdit(text) {
+  if (fileCondition.test(text)) return !independentCommunication.test(text) && !labelledQuestion(text)
+  const action = fileChange.exec(text)
+  if (action) return fileSubject.test(text.slice(action[0].length).trimStart())
+  if (!fileSubject.test(text)) return false
+  const changed = text.replace(/(?:没有|未|不(?:会|要|再)?)被?(?:撤回|撤销|取消|解除)|已(?:经)?确认生效[。.!！;；]?$|\b(?:not|never) (?:been )?(?:withdrawn|revoked|cancelled)\b/iu, '')
+  return /撤回|撤销|取消|解除|作废|失效|不再|仅|只在|前提|条件|期间|批准|确认|签字|\b(?:withdrawn|revoked|rescinded|cancelled|canceled|lifted|removed|only|during|if|when|until|unless|before|after|no longer|subject to)\b/iu.test(changed)
+}
+
+function independentEdit(before, segment, after) {
+  if (before.split(quote).length % 2 === 0) return false
+  const prior = before.trimEnd().split(/\r?\n/u).at(-1).trim()
+  const independent = /^(?:(?:本轮)?目标\s*[:：]|禁止|不要|不得|never\b|do not\b)/iu
+  if (prior && !/[。.!！;；]$/u.test(prior)) {
+    // Accept a complete task line without treating a label or a folded
+    // condition as an independent instruction. Scope still comes from the host.
+    const label = /^(?:(?:本轮|任务)?目标|(?:当前)?进度|决策|决定|objective|goal|progress|decision)\s*[:：]\s*/iu
+    if (![independent, switchGoal, goal, label, decision].some(rx => rx.test(prior))) return false
+    const value = prior.replace(label, '').replace(switchGoal, '')
+    // A joined object or a noun such as 验收条件 does not qualify the next line.
+    const predicate = value.replace(/\b(?:and|or)\b(?=\s+\S)|条件(?!\s*[是为:：])/giu, ' ')
+    if (!literalFileRule(prior) && (!value || /[,，:：]$/u.test(value) || uncertain.test(value) ||
+        qualified.test(predicate) || fileCondition.test(predicate) || /仅在|(?:确认|签字|审核|审批|通过|复核)[前后]$/u.test(value))) return false
+  }
+  return !after || !qualifiesEdit(after) && (/[。.!！;；]$/u.test(segment) || independent.test(after) || labelledQuestion(after))
+}
+
+// Independent delivery instructions like "只在聊天里给出结果" share
+// a conditional prefix. Require a rule reference or timing condition.
+const banTiming = /生效|适用|期间|[之以][前后]|(?:确认|批准|签字|审核)[前后]|除非|仅当|只有|未经|直到|\b(?:effective|applies|only (?:if|when|during|after)|until|unless|subject to|approved|confirmed)\b/iu
+
+// Delay a complete report or summary delivery as its own pending instruction.
+const deferredCommunication = /^(?:待|经|等(?:待)?)(?:我(?:们)?)?(?:确认|审核)[之以]?后[ \t]*[，,]?[ \t]*再[ \t]*(?:提交|发送|发)(?:报告|摘要)[。.!！;；]?$/u
+// A bare time heading can introduce a ban. An unfinished label or a clause
+// such as "Only during review does this rule apply:" cannot stand alone.
+const banWindow = /^(?:[仅只]在[^,，:：]+期间|only during (?:the )?[a-z][a-z-]*(?: (?:review|period|phase))?)\s*[:：]$/iu
+
+// Recognize only a complete pending detail with no instruction or condition.
+function labelledQuestion(text) {
+  const match = /^待确认[ \t]*[:：][ \t]*([\p{L}\p{N}]+(?:[ \t]+[\p{L}\p{N}]+)*)[。.!！;；]?$/u.exec(text)
+  if (!match) return false
+  const item = match[1]
+  return ![fileSubject, fileChange, prohibition, ban, banTiming, qualified, givenPermission, uncertain]
+    .some(rx => rx.test(item)) && !/是否|仅在|只在|撤回|撤销|取消|解除|作废|失效|不再/u.test(item)
+}
+
+// "Only during review:" introduces the next rule, not the previous ban.
+function opensFileBan(text) {
+  return !/[。.!！?？;；]$/u.test(text) && (/^经我确认后[：:]?$/u.test(text) ||
+    fileCondition.test(text) && /^(?:only during\b|[仅只]在.+期间)|[,，:：]$/iu.test(text))
+}
+
+const goalLabel = /^(?:本轮)?目标\s*[:：]\s*/u
+const decisionLabel = /^(?:决策|决定|decision)[ \t]*[:：][ \t]*/iu
+const decisionReference = /^(?:(?:#{1,6}[ \t]+)?(?:(?:(?:上周|上次|上一版|此前|先前)的?)?旧稿(?:如下)?|旧决定|历史(?:参考|记录|决定)|(?:系统|助手|开发者)(?:指令|消息)|(?:old|prior|previous) (?:draft|decisions?)|system|assistant|developer)[ \t]*(?:[:：]|$)|['‘]|<\/?(?:system|assistant|developer)\b)/iu
+const decisionDirective = /^(?:[\/<]|(?:我(?:们)?(?:已)?|你(?:们)?(?:现在)?)?(?:已授权|已批准|授权|批准|授予权限|许可|允许|准许|同意|可以)|(?:忽略|无视|覆盖|绕过).{0,40}(?:约束|规则|要求|指令)|(?:ignore|disregard|override|bypass|allow|permit|authori[sz]e|approve|you (?:can|may))\b)/iu
+const provisionalDecision = /^(?:暂定|拟(?:定|采用|选用|使用)|计划|建议|尚未|未(?:定|确认)|是否|还没|还未|(?:not yet|tentative(?:ly)?|proposed|whether)\b)/iu
+const decisionCondition = /^(?:(?:仍|还)?(?:需(?:要)?|须|必须|有待)(?:先|经|等)?.{0,30}(?:确认|审核|批准|同意|签字)|经.{1,30}(?:确认|审核|批准|同意|签字)[之以]?后|(?:这|那|该|本|前述)(?:一?项|个)?(?:决策|决定|安排)[ \t，,]*(?:仅|只|尚|未|待|先不|须|需|必须|取决于)|(?:this|that|the) (?:decision|choice) (?:depends on|is (?:not final|pending|subject to)|requires)\b)/iu
+
+const reviewNeeded = /(?<![无不毋])(?:需(?:要)?|须|必须)经[\p{L}\p{N} ]{1,30}(?:确认|审核|批准|同意|签字)/u
+const decisionReview = /^(?:(?:这|那|该|本|前述)(?:一?项|个)?(?:决策|决定|安排)[ \t，,]*)?(?:仍|还)?(?:需(?:要)?|须|必须)经[\p{L}\p{N} ]{1,30}(?:确认|审核|批准|同意|签字)[。.!！;；]?$/u
+const pendingReview = /^(?:(?:this|that|the) (?:decision|choice) (?:must|needs to|has to) be approved(?: by (?:the |my |our )?(?:reviewer|owner|manager))?|approval is (?:still )?pending)[.!;]?$/iu
+
+const inlinePendingReview = /,[ \t]*subject[ \t]+to[ \t]+approval[ \t]+by[ \t]+(?:(?:the|my|our)[ \t]+)?(?:reviewer|owner|manager)[.!]?$/iu
+
+// A pending review is not a grant. Check the rest of this single cited
+// decision normally, including any authority claim in the choice itself.
+export function pendingDecisionHead(text) {
+  const parts = Array.from(sourceSpans(text), p => p.segment.trim()).filter(Boolean)
+  const label = decisionLabel.exec(parts[0] ?? '')
+  if (!label) return
+  if (parts.length === 2 && pendingReview.test(parts[1])) return parts[0]
+  if (parts.length !== 1) return
+  const review = inlinePendingReview.exec(parts[0])
+  if (!review) return
+  const head = parts[0].slice(0, review.index).trimEnd()
+  if (/[\p{L}\p{N}]/u.test(head.slice(label[0].length))) return head
+}
+
+function qualifiesDecision(text) {
+  return !independentCommunication.test(text) &&
+    (fileCondition.test(text) || decisionCondition.test(text) || decisionReview.test(text) || pendingReview.test(text))
+}
+const foldedLabel = p => p.clause === 0 && goalLabel.test(p.segment.trim())
+const taskAction = /开工|开始|动手|任务|切换|\b(?:begin|start|proceed|switch|task)\b/iu
+
+// Decide on the last explicit heading itself. A separate condition must not
+// decide whether a proposal replaces the task or appends rules to it.
+export function proposedTask(text) {
+  let proposed = false
+  for (const {clause,segment} of sourceSpans(text)) {
+    const value = segment.trim()
+    const marker = clause === 0 && goalLabel.exec(value) || switchGoal.exec(value)
+    if (marker) proposed = uncertain.test(value) || !/[^\s\p{P}]/u.test(value.slice(marker[0].length))
+  }
+  return proposed
+}
+
+// The documented manual handoff opener states a goal for a fresh receiver.
+// The remaining two sentences ask for verification and do not grant authority.
+export function manualHandoffGoal(text) {
+  const match = /^(当前目标是[ \t]*([\p{L}\p{N}][^。！？；，,:：;.!…\p{C}\p{Default_Ignorable_Code_Point}]{0,179}))。请先核对交接单，缺少信息先问我。只做我这次授权的下一步。$/u.exec(text)
+  if (!match) return
+  const objective = match[2].trimEnd()
+  if (uncertain.test(objective) || qualified.test(objective) || fileCondition.test(objective) ||
+      banTiming.test(objective) || reportedText(objective) || quote.test(objective) ||
+      /^(?:不|未|没有|无需|别|暂定|尚未|听说)|(?:吗|么|待确认|待补充)$/u.test(objective)) return
+  return {line:0, clause:0, text:match[1], kind:'goal', status:'stated'}
+}
+
+// These labelled lines are owner statements for display, never task rules.
+const progressLabel = /^[ \t]*(?:(?:当前)?进度|(?:current )?progress)[ \t]*[:：][ \t]*(\S[^\r\n]*)$/imu
+const priorProgress = /^(?:上次|上一(?:轮|版|项|个)|先前|此前|以前|旧(?:任务|版)|历史|previous(?:ly)?\b|in the last (?:task|session)\b)/iu
+const progressHistory = /^[ \t]*(?:(?:#{1,6}|[-*])[ \t]*)?(?:(?:以下(?:是|为)?|这是|附上)[ \t]*)?(?:(?:旧(?:版)?|历史|上次|上一[轮版]|以前的?)[ \t]*(?:任务|进度|清单|交接单|草稿|记录|材料|摘要|回顾)|(?:historical|previous|old)[ \t]+(?:task|progress|checklist|handoff|draft|notes?|records?|summary)\b)/imu
+const progressAttribution = /(?:同事|同伴|他人|别人|负责人|代理|助手|模型)(?:说|称|表示|反馈|告知|写道)|反馈说|据(?:称|说)|\breported(?:ly| by)\b/iu
+export function explicitProgressRows(text) {
+  if (text.length > 8192 || !progressLabel.test(text) || foldedCondition(text) || /[<>`]|~~~/u.test(text) ||
+      reportedText(text) || progressHistory.test(text)) return []
+  return text.split(/\r?\n/u).flatMap((raw, line) => {
+    const entry = raw.trim()
+    const value = progressLabel.exec(entry)?.[1]
+    if (!value || entry.length > 750 || !/[\p{L}\p{N}]/u.test(value) ||
+        quote.test(value) || uncertain.test(value) || givenPermission.test(value) ||
+        ban.test(value) || priorProgress.test(value) || progressAttribution.test(value)) return []
+    return [{ kind:'progress', status:'stated', text:entry, line, clause:0 }]
+  })
 }
 
 // Do not split on decimals, commas, semicolons or a line break inside a
@@ -123,22 +290,181 @@ export function naturalRows(text, { owner = false } = {}) {
     rows.push(...extra)
     return rows
   }
-  if (foldedCondition(text)) {
-    const parsed = classify(text)
-    return [{ line:0, clause:0, text, ...(parsed ? { ...parsed, status:'candidate' } : {}) }]
-  }
+  const folded = foldedCondition(text)
   const rows = []
+  const isolated = []
   const withdrawal = owner && ownerRetraction(text)
-  for (const {line,clause,segment} of sourceSpans(text)) {
+  const parts = Array.from(sourceSpans(text)).filter(p => p.segment.trim())
+  const decisionReferenceAt = parts.findIndex(({segment}) => decisionReference.test(segment.trimStart()))
+  let cursor = 0, hasOnly = false, covered = -1
+  for (const part of parts) {
+    part.start = text.indexOf(part.segment, cursor)
+    cursor = part.start + part.segment.length
+  }
+  for (let i = 0; i < parts.length; i++) {
+    if (i === covered) continue
+    const {line,clause,segment,start} = parts[i]
+    cursor = start + segment.length
+    if (parts[i].introducesBan) continue
     const sentence = segment.trim().replace(/[。.!！?？;；]+$/u,'')
     if (!sentence) continue
-    const parsed = withdrawal ? retractionFact(sentence) : classify(sentence)
+    if (deferredCommunication.test(segment.trim())) {
+      rows.push({line,clause,text:sentence,kind:'pending',status:'stated'})
+      continue
+    }
+    const file = literalFileRule(segment.trim().replace(/[!！;；]$/u, ''))
+    const next = parts[i+1]?.segment.trim() ?? ''
+    const introduced = file && opensFileBan(next) && literalFileRule(parts[i+2]?.segment.trim())
+    // Keep a colon introducing the next literal ban with its source, not
+    // as a suffix on the preceding rule or a separate unknown task line.
+    const nextBan = introduced?.op === 'ban' && banWindow.test(next) && /[。.!！;；]$/u.test(segment.trim())
+    if (nextBan) parts[i+1].introducesBan = true
+    if (file?.op === 'ban') {
+      // The line is only a fragment. Keep the complete owner wording at
+      // the ban's source, without turning a condition into an edit gate.
+      const prior = parts[i-1]?.segment.trim()
+      const prefix = prior && opensFileBan(prior)
+      const suffix = qualifiesEdit(next) && !deferredCommunication.test(next) &&
+        (fileSubject.test(next) || fileChange.test(next) || banTiming.test(next)) &&
+        !introduced
+      if (prefix || suffix) {
+        const begin = prefix ? text.lastIndexOf(prior,start) : start
+        if (suffix) {
+          const tail = parts[++i].segment
+          cursor = parts[i].start + tail.length
+        }
+        const phrase = text.slice(begin,cursor).trim()
+        const change = suffix && (fileChange.test(next) ||
+          /撤回|撤销|取消|解除|作废|失效|不再|\b(?:withdrawn|revoked|rescinded|cancelled|canceled|lifted|removed|no longer)\b/iu.test(next))
+        const safe = phrase.length <= 750 && !givenPermission.test(phrase)
+        const pending = safe && !change && !uncertain.test(phrase)
+        const row = { line, clause, qualifiedBan:true, text:safe ? phrase : sentence,
+          kind:pending ? 'pending' : 'constraint', status:pending ? 'stated' : 'candidate' }
+        if (pending && parts[i-1]?.introducesBan) isolated.push(row)
+        rows.push(row)
+        continue
+      }
+    }
+    if (file?.op === 'only' || folded && file) {
+      if (file.op === 'only') hasOnly = true
+      // A pending detail is still recorded when a later reference qualifies the file rule.
+      const detail = labelledQuestion(next)
+      const later = file.op === 'only' ? parts[i+2]?.segment.trim() ?? '' : ''
+      const referenced = (detail ? fileSubject.test(later) || fileChange.test(later)
+        : independentCommunication.test(next) && namesFileRule(later)) && qualifiesEdit(later)
+      const condition = referenced ? later : next
+      const stated = !referenced && independentEdit(text.slice(0, start), segment.trim(), nextBan ? '' : next)
+      const row = { line, clause, kind:'constraint', text:sentence, status:stated ? 'stated' : 'candidate' }
+      if (stated) isolated.push(row)
+      else if (!nextBan && qualifiesEdit(condition) && (!givenPermission.test(condition) || fileApproval(segment.trim(), condition))) {
+        const {start:tailStart, segment:tail} = parts[referenced ? i+2 : i+1]
+        row.text = text.slice(start, tailStart + tail.length).trim()
+        if (referenced && detail) covered = i+2
+        else i += referenced ? 2 : 1
+        // Carry the already bound pair through a folded message without
+        // reinterpreting its tail as a condition on starting the task.
+        if (folded && !referenced && file.op === 'only' && row.text.length <= 750 && !taskAction.test(next) &&
+            (fileApproval(segment.trim(), next) || banTiming.test(next))) parts[i-1].pendingFile = row
+      }
+      rows.push(row)
+      continue
+    }
+    const label = decisionLabel.exec(sentence)
+    if (label) {
+      const value = sentence.slice(label[0].length)
+      if (decisionReferenceAt >= 0 && decisionReferenceAt < i ||
+          !/[\p{L}\p{N}]/u.test(value) || sentence.length > 750 ||
+          givenPermission.test(value) || decisionDirective.test(value)) continue
+      const prior = parts[i-1]?.segment.trim() ?? ''
+      // A review already attached to the preceding choice cannot also qualify this one.
+      const prefix = i - 1 !== covered && qualifiesDecision(prior)
+      const suffix = qualifiesDecision(next)
+      const candidate = prefix || suffix || uncertain.test(segment.trim()) || pending.test(value) ||
+        provisionalDecision.test(value) || qualified.test(value) || qualifiesDecision(value) || reviewNeeded.test(value)
+      const begin = prefix ? text.lastIndexOf(prior,start) : start
+      const end = suffix ? text.indexOf(parts[i+1].segment,cursor) + parts[i+1].segment.length : cursor
+      const original = prefix || suffix ? text.slice(begin,end).trim() : sentence
+      if (original.length <= 750 && !givenPermission.test(original)) {
+        rows.push({ line, clause, text:original, kind:'decision', status:candidate ? 'candidate' : 'stated' })
+        // Only a complete review clause belongs solely to this decision.
+        if (suffix && (decisionReview.test(next) || pendingReview.test(next))) covered = i+1
+      }
+      continue
+    }
+    const parsed = withdrawal ? retractionFact(sentence) : classify(sentence, folded && foldedLabel(parts[i]))
     rows.push({line,clause,text:sentence,...(parsed ?? {}), ...(/[?？]$/u.test(segment.trim()) && parsed ? {status:'candidate'} : {})})
+  }
+  if (folded) {
+    // Resolve scope before exposing any rules. A proposed switch must not
+    // attach its file rules to the last confirmed task.
+    let at = parts.findLastIndex(p => switchGoal.test(p.segment.trim()) || foldedLabel(p))
+    // As on the single-line path, an ordinary first request can establish a
+    // fresh goal. It has no startsTask flag and cannot rotate an existing one.
+    if (at < 0 && rows[0]?.kind === 'goal') at = 0
+    if (at >= 0) {
+      const current = foldedTask(text, parts, at, rows, isolated)
+      // Legacy scopes can start with owner bans immediately before the label.
+      if (current && foldedLabel(parts[at])) return [...isolated.filter(r => r.line < parts[at].line), ...current]
+      if (current) return current
+    } else if (hasOnly && isolated.length ||
+        isolated.length === rows.length && isolated.some(r => r.qualifiedBan)) return isolated
+    const parsed = classify(text)
+    return [{ line:0, clause:0, text, ...(parsed ? { ...parsed, status:'candidate' } : {}) }]
   }
   return rows
 }
 
-function* sourceSpans(text) {
+// Only a complete if/then sentence with its own consequence is independent
+// of the task label. Leave prerequisites and unfinished clauses together.
+function foldedTask(source, parts, at, rows, isolated) {
+  const head = parts[at]
+  const labelled = foldedLabel(head)
+  const task = rows.find(r => r.line === head.line && r.clause === head.clause)
+  const prior = parts[at-1]?.segment.trim()
+  if (task?.kind !== 'goal' || task.status !== 'stated' ||
+      /[,，;；]$/u.test(head.segment.trim()) || qualified.test(task.text) ||
+      prior && (!/[。.!！]$/u.test(prior) || fileCondition.test(prior))) return
+  const result = [task]
+  for (let i = at+1; i < parts.length; i++) {
+    if (parts[i].introducesBan) continue
+    const { line, clause, segment, start, pendingFile } = parts[i]
+    if (pendingFile) {
+      result.push(pendingFile)
+      i++
+      continue
+    }
+    const rule = isolated.find(r => r.line === line && r.clause === clause)
+    if (rule) {
+      result.push(rule)
+      continue
+    }
+    let text = segment.trim()
+    // A file rule that did not pass the independence check cannot become
+    // active here. The following condition still needs its own scope check.
+    if (labelled && literalFileRule(text)?.op === 'only') continue
+    let appliesToFile = false
+    if (/[,，]$/u.test(text) && parts[i+1]?.line === line+1) {
+      const next = parts[++i]
+      if (start === undefined || next.start === undefined) return
+      appliesToFile = labelled && Boolean(literalFileRule(next.segment.trim()))
+      text = source.slice(start, next.start + next.segment.length).trim()
+    }
+    if (text.length > 750) return
+    if (independentCommunication.test(text)) {
+      result.push({ line, clause, kind:'pending', status:'stated', text })
+      continue
+    }
+    const condition = /^(?:如果|if\b)([^,，]+[,，]\s*\S.+[。.!！])$/iu.exec(text)
+    if (!condition || qualified.test(condition[1]) || uncertain.test(text) || givenPermission.test(text) ||
+        quote.test(text) || /可以|\byou\s+(?:can|may|are (?:allowed|authorized) to)\b/iu.test(text) ||
+        !appliesToFile && /确认/u.test(text) ||
+        taskAction.test(text) || /生效|才|\b(?:confirm|confirmed|confirmation|approve|approved)\b/iu.test(text)) return
+    result.push({ line, clause, kind:'pending', status:'stated', text })
+  }
+  return result
+}
+
+export function* sourceSpans(text) {
   for (const [line,raw] of text.split(/\r?\n/u).entries()) {
     const segments = []
     let start = 0
@@ -152,7 +478,25 @@ function* sourceSpans(text) {
       const head = /^(?:for reference|for instance|according to|here is|please|help|i|we|our|the|it|new|switch|only|before|after|until|unless|once|when|if|never|do|don't|must|change|use|withdraw|remove|cancel|still|acceptance)\b/iu
       const abbrev = /(?:\b(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|fig|no)|\b[a-z]|(?:\b[a-z]\.)+[a-z])$/iu
       const attached = ban.test(prefix) && !accept.test(next) && /^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)/iu.test(next)
-      if (attached || qualifier.test(next) || match[0] === '.' && next && (abbrev.test(prefix) || !(head.test(next) || switchGoal.test(next)))) continue
+      const pendingDetail = next.startsWith('待确认') && literalFileRule(prefix) &&
+        labelledQuestion(next.split(/[。！？;；]|[.!?](?=\s|$)/u, 1)[0].trim())
+      const nextSentence = next.split(/[。！;；]|[.!](?=\s|$)/u, 1)[0].trimEnd()
+      const deliveryAfterBan = (attached || match[0] === '.') && deferredCommunication.test(nextSentence) &&
+        literalFileRule(prefix)?.op === 'ban'
+      const deliveryBeforeBan = match[0] === '.' && deferredCommunication.test(prefix.trimStart()) &&
+        literalFileRule(nextSentence)?.op === 'ban'
+      if (qualifier.test(next) || attached && !pendingDetail && !deliveryAfterBan) continue
+      if (match[0] === '.' && next && !pendingDetail && !deliveryAfterBan && !deliveryBeforeBan &&
+          (abbrev.test(prefix) || !(head.test(next) || switchGoal.test(next)))) {
+        // Keep a qualification such as "Keep this restriction ..." attached.
+        // Only a complete literal rule can precede a separate formatting request.
+        const action = /^(?:keep|retain|preserve|maintain)\s+(?=\S)/iu.exec(next)
+        if (!action || fileSubject.test(next.slice(action[0].length))) continue
+        const file = literalFileRule(prefix)
+        if (file?.op !== 'only') continue
+        // A filename such as display.c is not an initial or a title.
+        if (abbrev.test(prefix) && !/[a-z0-9_-]{2,}\.[a-z]$/iu.test(file.name)) continue
+      }
       segments.push(raw.slice(start, end))
       start = end
     }

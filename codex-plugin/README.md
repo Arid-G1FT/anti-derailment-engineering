@@ -39,11 +39,36 @@ codex plugin add ctx-guard@context-sentinel-local --json
 2. 只在单项页底部显示 `t trust` 且你认可该命令时，才按 `t`。看到 `[x]` 和 `Trusted` 就已保存，按 Esc 返回。总表的 `t trust all` 会一次信任所有项。不同版本请以当前界面为准。
 3. 回到总表确认这两项的 `Active` 都是 1，按 Esc 退出。用 `/new` 新建会话，若询问位置，可选 `Use current Git worktree` 留在当前项目。单独发送 `guard status`，不加斜杠。
 
-「本次消息 Hook 已响应」只证明本次消息触发了检查。要确认启动检查也已运行，请单独核对新会话的 `SessionStart` 事件记录。只启用上述两项时，信任记录可以是 2/6。空白任务显示「尚未评估」很正常。若要观察工具读写、模型请求或会话结束，请分别审阅对应事件。信任记录的数量不能证明事件实际运行。[Codex Hook 说明](https://developers.openai.com/codex/hooks/)列出了各事件和退出检查的 3 秒上限。
+「本次消息 Hook 已响应」只证明本次消息触发了检查。要确认启动检查也已运行，请单独核对新会话的 `SessionStart` 事件记录。只启用上述两项时，普通包的信任记录可以是 2/6，Windows 专用包可以是 2/7。空白任务显示「尚未评估」很正常。若要观察工具读写、模型请求或会话结束，请分别审阅对应事件。信任记录的数量不能证明事件实际运行。[Codex Hook 说明](https://developers.openai.com/codex/hooks/)列出了各事件和退出检查的 3 秒上限。
 
 **更新本地市场。** 先保留旧包并确认本地改动。用目标提交构建到新的空目录，核对后更新原注册位置里的市场内容。重新运行 `codex plugin add ctx-guard@context-sentinel-local --json`，再按上面三步核对。单独重开或查看列表可能仍使用旧缓存。若未收到本次响应，检查当前环境、来源、Hook 信任和 Python 命令。
 
 **停用。** 如需卸载这个原生插件，运行 `codex plugin remove ctx-guard@context-sentinel-local --json`。重开并检查该市场的安装列表。卸载插件不代表历史证据、手动技能或保存的信任记录已清除。
+
+## 撤回一条已记录的文件限制
+
+例如，同一次任务里你要求保留两份文件，后来只想撤回其中一句。操作按**原话来源**区分。同名文件的另一条限制、手动固定项、长期禁令和宿主权限仍各自有效。撤回不会授予编辑权限，也不会改写已经发出的交接单。
+
+1. 回到原项目的主对话，单独发送 `guard withdraw`。先核对可选原句、版本和来源。无法确认目标、来源或句子边界时保留原限制。
+2. 仅当帮助中出现预览命令时，在同一对话单独发送 `guard withdraw preview 来源编号`。将最后一段换成上一步列出的完整编号，例如 `B#1`。这一步只发起核对。终端参数、聊天里的同意或旧消息都不能确认。
+3. 在本机窗口核对项目、对话、任务、原话和保留项。只有内容一致时才点击「核对这一条 · 使用 Windows Hello」。单纯切换标签不会把操作转到另一个对话，也不保证取消。要取消，请关闭窗口或点「取消」。
+4. 核对限时两分钟。中断、收到新消息、任务或版本变化时需重新发起。其他会话的活动也可能取消预览。没有明确结果时，先用 `guard card` 查看当前限制。要重新评估，请发送 `guard check`。如需交接，请重新生成 `guard card export`。
+
+### Windows 专用包的核对条件
+
+普通包可查看来源。本人核对需要 Windows 本机专用包、默认状态目录、原项目和支持相应事件的 Codex。请在 `/hooks` 逐项审阅命令与来源，特别是消息提交 `UserPromptSubmit` 和中断 `Interrupt`。专用包有七项事件。信任数不能证明中断已送达。当前适配仍需在实际宿主核对，不要据此移除其他保护。
+
+请先在独立工作树内开始本次任务，审阅 `SessionEnd` 后再决定是否启用。若另一个会话尚未记录结束，沿用同一工作树可能让两个会话都被标为共享。已标记的会话保持只读核对。补做首报或关闭另一个标签都无法解除这项限制。可用 `guard card` 查看原限制，新会话也不能替旧会话撤回。
+
+开发者可在 Windows x64 的 Visual C++ 开发者终端中使用 Windows SDK 和 Node-API 头文件。以下命令从仓库根目录构建两个专用包，输出目录必须尚未创建。
+
+```powershell
+python -B scripts/build_windows_review.py --node-include "<包含 node_api.h 的目录>" --output "<新目录>"
+```
+
+Codex 市场位于输出目录的 `codex-marketplace`，DeepSeek Harness 包位于 `dsh-plugin`。安装专用包后，在同一环境运行 `python -B scripts/build_codex_plugin.py --check-installed --windows-reference "<新目录>/build/owner-review.node"`，只比对可信构建的文件。不要混用两次构建的核验组件与插件。
+
+手动提交首报时，从宿主或本次 `guard check` 的检查提示取得原会话 `sessionId`。通过 `guard status` 或 `guard show` 查看压缩轮次 `epoch` 和文件限制版本 `fileReviewGeneration`。也可运行 `python -B codex-plugin/skill/scripts/session_state.py status --session "<会话 ID>" --root "<项目目录>"` 核对三者。撤回后把最新的 `fileReviewGeneration` 作为整数写入报告，只有值为 0 时可省略。报告中每条现行文件限制分别填写 `constraints[].text` 和精确的 `source`（例如 `B#1`）。如带 `version`，需与原句的整数版本一致。旧报告不能代替新核对。
 
 ## 如何理解结果
 

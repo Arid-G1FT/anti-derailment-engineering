@@ -4,6 +4,9 @@ Keep the exact sentence (including conditions and named roles); only split at
 unambiguous sentence boundaries. Never infer that silence revokes an old rule.
 """
 import re
+from typing import NamedTuple
+
+import behavior_check
 
 MAX_FACTS = 64
 # The legacy card still collects these unverified hints. Use its exact
@@ -34,8 +37,20 @@ FORMATS = [(op, re.compile(pattern, re.I)) for op, pattern in (
 LABELS = {"goal": "目标", "constraint": "候选限制", "decision": "决策", "pending": "待核验", "acceptance": "验收条件"}
 
 
+SEPARATOR = re.compile(r"(?:用|以)[ \t]*(?:[全半]角)?(?:竖线)?[ \t]*(?:“[|｜、]”|\"[|｜、]\"|[|｜、])[ \t]*(?:分隔|隔开)")
+WORD_LITERAL = re.compile(r"(?:不加|不写|加上)“[\u3400-\u9fff]”字")
+CHOICE = re.compile(r"^(?:决策|决定|decision)[ \t]*[:：][ \t]*", re.I)
+MILESTONE = re.compile(r"^(?:目标|任务目标|进度|当前进度|objective|goal|progress)[ \t]*[:：][ \t]*", re.I)
+
+
 def opaque(text):
-    return not text or len(text) >= 512 or bool(OPAQUE.search(text))
+    if not text or len(text) >= 512:
+        return True
+    # Only the quotation check sees the literal removed. All ranges,
+    # labels and saved text refer to the original input.
+    if SEPARATOR.search(text):
+        text = WORD_LITERAL.sub("", SEPARATOR.sub("", text))
+    return bool(OPAQUE.search(text))
 
 
 TAIL = re.compile(r"^(?:unless|except|but|only if|provided that|subject to)\b|^(?:除非|但(?:是)?|不过|前提是|仅当|否则)", re.I)
@@ -48,29 +63,88 @@ TAIL = re.compile(r"^(?:unless|except|but|only if|provided that|subject to)\b|^(
 EN_HEAD = re.compile(r"^(?:for reference|for instance|according to|here is|please|help|i|we|our|the|it|new|switch|only|before|after|until|unless|once|when|if|never|do|don't|must|change|use|withdraw|remove|cancel|still|acceptance|only)\b", re.I)
 ABBREV = re.compile(r"(?:\b(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|fig|no)|\b[A-Za-z]|(?:\b[A-Za-z]\.)+[A-Za-z])$", re.I)
 
+# A complete communication request has its own trigger or delivery channel.
+INDEPENDENT_COMMUNICATION = re.compile(
+    r"(?:if you (?:have (?:any )?questions|need help),[ \t]*(?:please )?(?:ask me(?: first)?|let me know)"
+    r"|when (?:done|finished),[ \t]*(?:please )?report back"
+    r"|(?:如果|若)(?:有疑问|需要帮助)[，,]\s*请先?(?:问我|告诉我)"
+    r"|(?:完成|做完)后[，,]\s*请?汇报(?:结果)?|只在聊天里给出结果)[。.!！;；]?", re.I)
+
+
+class Sentence(NamedTuple):
+    index: int
+    start: int
+    end: int
+    body: str
+
 
 def segments(text):
+    for unit in sentences(text):
+        yield unit.index, unit.body
+
+
+def labelled_question(text):
+    # A missing detail can stand alone. A blank label, proviso or change
+    # to the rule cannot establish an independent sentence boundary.
+    match = re.fullmatch(r"待确认[ \t]*[:：][ \t]*([^\W_]+(?:[ \t]+[^\W_]+)*)", text)
+    if not match:
+        return False
+    item = match[1]
+    return not (any(rx.search(item) for rx in (FILE_SUBJECT, FILE_CHANGE, LIMIT, BAN_TIMING, CONDITION, QUALIFIED, GRANT, MAYBE))
+                or re.search(r"是否|撤回|撤销|取消|解除|作废|失效|不再", item))
+
+
+def sentences(text):
+    """Original nonempty sentence numbers and offsets, including terminal marks."""
     # An exception may follow a semicolon or a period. Preserve the original
     # separator and intervening text rather than detaching it from the rule.
     start, index = 0, 1
     for m in TERMINATOR.finditer(text):
         prefix = text[start:m.start()].rstrip()
         following = text[m.end():].lstrip()
-        if m.group() == "." and following and (ABBREV.search(prefix) or not (EN_HEAD.match(following) or SWITCH.match(following))):
-            continue
+        next_sentence = TERMINATOR.split(following, maxsplit=1)[0].strip()
+        pending = following.startswith("待确认") and labelled_question(next_sentence)
+        delivery = DEFERRED_COMMUNICATION.fullmatch(next_sentence)
+        if m.group() == "." and following and (ABBREV.search(prefix) or not (
+                EN_HEAD.match(following) or SWITCH.match(following) or CHOICE.match(following) or MILESTONE.match(following))):
+            literal = behavior_check.literal_file_rule(prefix)
+            delivery_after_ban = literal and literal[0] == "ban" and delivery
+            delivery_before_ban = (DEFERRED_COMMUNICATION.fullmatch(prefix.strip())
+                                   and (following_rule := behavior_check.literal_file_rule(next_sentence))
+                                   and following_rule[0] == "ban")
+            if not (delivery_after_ban or delivery_before_ban):
+                if not literal:
+                    continue
+                # An explicit filename like display.c is not an initial or a title.
+                if ABBREV.search(prefix) and not re.search(r"[a-z0-9_-]{2,}\.[a-z]$", literal[1], re.I):
+                    continue
+                if not pending:
+                    # "Keep this restriction ..." may qualify the rule.
+                    action = re.match(r"(?:keep|retain|preserve|maintain)\s+(?=\S)", following, re.I)
+                    if literal[0] != "only" or not action or FILE_SUBJECT.match(following[action.end():]):
+                        continue
         if LIMIT.match(prefix) and not ACCEPT.match(following) and re.match(r"^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)", following, re.I):
-            continue
-        if TAIL.match(following) or (prefix.endswith((",", "，", ":","："))
+            literal = behavior_check.literal_file_rule(prefix)
+            independent = literal and (
+                pending or (literal[0] == "ban" and delivery)
+                or (literal[0] == "only" and INDEPENDENT_COMMUNICATION.fullmatch(next_sentence))
+            )
+            if not independent:
+                continue
+        choice = CHOICE.match(prefix.lstrip()) or DECISION.match(prefix.lstrip())
+        if (TAIL.match(following) and not (choice or SEPARATOR.search(prefix))) or (prefix.endswith((",", "，", ":","："))
                 and re.match(r"^(?:if|until|before|unless|when)\b|^(?:如果|除非|在|只有|未经|要是)", prefix.lstrip(), re.I)):
             continue
         sentence = text[start:m.start()].strip()
         if sentence:
-            yield index, sentence
+            pos = text.index(sentence, start)
+            end = m.start() + len(m[0].split("\n", 1)[0].rstrip("\r"))
+            yield Sentence(index, pos, end, sentence)
             index += 1
         start = m.end()
     tail = text[start:].strip()
     if tail:
-        yield index, tail
+        yield Sentence(index, text.index(tail, start), len(text.rstrip()), tail)
 
 
 SWITCH = re.compile(r"^(?:(?:新任务|换个任务|切换任务|new task|switch (?:the )?tasks?)\s*[:：]\s*|(?:switch (?:the )?tasks? to|切换[到为](?:新)?任务)\s*(?:[:：]\s*|\s+))(\S[^\n]*)", re.I)
@@ -109,7 +183,7 @@ OWNER_FORMAT = re.compile(
     r"(?:(?:i|we) (?:hereby )?(?:withdraw|retract|take back|rescind|cancel) (?:the|my|our) "
     + FMT + r" output format (?:requirement|request|instruction)"
     r"|我(?:们)?(?:这次|本次|现在)?也?(?:撤回|撤销|撤掉|取消)"
-    + FMT + r"(?:输出|交付|导出)格式(?:的)?(?:要求|请求|指示|指令))", re.I)
+    + r"[ \t]*" + FMT + r"[ \t]*(?:输出|交付|导出)格式(?:的)?(?:要求|请求|指示|指令))", re.I)
 
 
 def owner_retraction(text):
@@ -280,7 +354,169 @@ def after_closed_reference(text, closing):
 # A goal label can also mark a boundary inside an unfinished reference.
 # It cannot, by itself, authorize a switch or supply a new goal.
 GOAL_LABEL = re.compile(r"^(?:目标|本轮目标|任务目标|goal|objective)\s*[:：]\s*\S", re.I)
+CURRENT_GOAL = re.compile(r"^当前目标是[ \t]*(.{2,160})$")
+UNCLEAR_CURRENT_GOAL = re.compile(
+    r"\.{2,}|[…⋯]|^(?:并非|不|(?:先)?别|没有|尚未|未定|暂不|待|什么|哪[一个项]|是否|怎么)"
+    r"|(?:吗|么|呢|对不对|好不好)$")
+HANDOFF_CHECK = "请先核对交接单，缺少信息先问我"
+HANDOFF_BOUNDARY = "只做我这次授权的下一步"
 UNCERTAIN_SWITCH = object()
+
+
+def leading_current_goal(text):
+    first = next(sentences(text), None)
+    match = CURRENT_GOAL.fullmatch(first.body) if first else None
+    if not match:
+        return ""
+    goal = match[1]
+    if (opaque(goal) or QUOTE.search(goal) or REPORTED.search(goal) or MAYBE.search(goal)
+            or UNCLEAR_CURRENT_GOAL.search(goal) or decision_authority(goal, "")[1]):
+        return ""
+    return goal
+
+
+# A heading introduces attributed content. A reference to a document as
+# the object of the task does not. Keep the existing quoted-reference parser.
+PRESENTATION = re.compile(
+    r"(?:^|[，,：:])\s*(?:以下|下[方面行]|下一行|后面|这里)(?:内容)?(?:为|是|来自|摘自|引自|记录的是)"
+    r"|(?:写着|写道|记载|说道)\s*[:：]"
+    r"|(?:纪要|邮件|原文|记录|清单|材料|决定|内容)\s*(?:原文)?\s*如下\s*(?:[:：]|$)"
+    r"|(?:原文|会议纪要|旧清单)\s*[:：]"
+    r"|^(?:(?:上周|上次|上一版|此前|先前)的?)?旧稿[ \t]*(?:[:：]|如下(?:[ \t]*[:：])?)$"
+    r"|(?:照录|摘录|附上|转发).*(?:以下|下方|旧|原件|原文|供参考|供比较|供对照|纪要)"
+    r"|原样转发|请看转来的")
+
+
+def introduction(sentence, following):
+    if not following and not re.search(r"[:：]\s*\S", sentence):
+        return False
+    body = CHOICE.sub("", sentence)
+    if LEGACY_LIMIT.match(body) or LIMIT.match(body) or MILESTONE.match(body):
+        return False
+    return bool(PRESENTATION.search(body) or (
+        DECISION.match(body) and re.search(r"整理.+原始(?:邮件|材料|文档)$", body) and CHOICE.match(following)))
+
+
+# Match predicates, not bare topic nouns such as 验收条件 or a 需求 document.
+CONDITION = re.compile(
+    r"\b(?:if|unless|until|when|provided|assuming|subject to|dependent on|requires?|pending|"
+    r"after|before|without|on condition|as long as|except|but|provisional(?:ly)?|tentative(?:ly)?)\b"
+    r"|若|假如|假设|如果|要是|除非|只有|仅[当在]|一旦|等到|才(?:能|可以|允许|可)|方可|暂定"
+    r"|(?:前提|条件)\s*(?:是|为|[:：])|取决于|有待|视.+而定|以.+为(?:准|前提|条件)"
+    r"|须|需(?!求)|得等|未(?:经|获|签|得|确认|收到)|尚未"
+    r"|(?:^|[，,（(])(?:待|等|经|先).+(?:签|确认|核实|答复|同意|许可|再)"
+    r"|(?:签字|盖章|签署|批准|同意|许可|确认|答复|回复|签了字)[之以]?[前后]"
+    r"|(?:[之以]?[前后]|未.+)(?:不(?:得|能|可)?|再|才|方可)(?:执行|生效|启用|实施|进行|启动)"
+    r"|但(?:是)?|不过|否则", re.I)
+TASK_SUBJECT = re.compile(r"新任务|这(?:个|项)?任务|切换|(?:new|this) task\b|\bswitch\b", re.I)
+START_ACTION = re.compile(
+    r"(?:启动|开始|切换|开工|执行)(?=$|(?:以下|这个|这项|新|该|下一项)?任务)|\b(?:begin|start|switch|proceed)\b", re.I)
+
+
+def task_condition(body):
+    if not CONDITION.search(body) or CHOICE.match(body) or DECISION.match(body) or MILESTONE.match(body):
+        return False
+    # A ban on *starting* this task is a prerequisite. An unrelated file
+    # rule or a statement solely about the previous task is not.
+    if TASK_SUBJECT.search(body):
+        return not LIMIT.match(body) or START_ACTION.search(body)
+    return START_ACTION.search(body) and not re.search(r"旧任务|上个任务|(?:old|previous) task", body, re.I)
+
+
+def layout_only(body):
+    mark = SEPARATOR.search(body)
+    return (mark and mark.end() == len(body) and not opaque(body) and not GRANT.search(body)
+            and not any(rx.match(body) for rx in (CHOICE, DECISION, MILESTONE, LIMIT, GOAL, SWITCH)))
+
+
+def quoted_start(body):
+    label = CHOICE.match(body) or DECISION.match(body)
+    return QUOTE.match(body, label.end() if label else 0)
+
+
+def closing_after_prefix(request, prefix, source_offset):
+    if source_offset:
+        # owned_scope supplies the original sentence offset. Start at that
+        # switch so the slice and the recovered proviso use the same offsets.
+        start = next((unit.start for unit in sentences(request)
+                      if unit.index == source_offset + 1 and SWITCH.match(unit.body)), None)
+        if start is None:
+            return None
+        request = request[start:]
+    if not request.startswith(prefix) or request == prefix:
+        return None
+    rest = request[len(prefix):].lstrip()
+    opening = quoted_start(rest)
+    if not opening or opening[0] not in QUOTE_END:
+        return None
+    closing = matching_quote(request, len(request) - len(rest) + opening.end())
+    if closing:
+        return request, closing
+
+
+def clauses_after_quote(request, closing):
+    """Keep separate sources for decision provisos and independent prohibitions."""
+    conditions, bans = [], []
+    boundary = REFERENCE_END.match(request, closing.end())
+    if (boundary and boundary[1] == "，") or (not boundary and request[closing.start() - 1] not in ".!?。！？"):
+        return conditions, bans
+    start = boundary.end() if boundary else closing.end()
+    # Count the quoted sentences for citations, never a closing mark by itself.
+    offset = sum(1 for _ in segments(request[:closing.start()]))
+    wrapped = False
+    for unit in sentences(request[start:]):
+        body = unit.body
+        if layout_only(body):
+            continue
+        if (opaque(body) or REPORTED.search(body) or QUOTE.search(body) or REFERENCE_INTRO.match(body)
+                or introduction(body, request[start + unit.end:].lstrip())
+                or any(rx.match(body) for rx in (CHOICE, DECISION, SWITCH, MILESTONE, GOAL, ACCEPT))):
+            return conditions, []
+        end = start + unit.end
+        if request[end - 1:end + 1] == "\r\n":
+            end -= 1  # neither half of a line break belongs to an isolated span
+        span = Sentence(offset + unit.index, start + unit.start, end, body)
+        if (re.match(r"^(?:禁止|不得|不要|不能|never\b|do not\b|must not\b)", body, re.I)
+                and not any(rx.search(body) for rx in (CONDITION, MAYBE, GRANT, GRANT_CHOICE))):
+            bans.append(span)
+            wrapped = False
+            continue
+        if not (wrapped or CONDITION.search(body) or TAIL.match(body) or MAYBE.search(body)):
+            return conditions, []  # an unknown tail could qualify or cancel a ban
+        conditions.append(span)
+        wrapped = request[end - 1] not in "。！；;.!"
+    return conditions, bans
+
+
+def conditions_after_quote(request, closing):
+    return clauses_after_quote(request, closing)[0]
+
+
+def bans_after_quote(reference, closing, has_choice):
+    conditions, bans = clauses_after_quote(reference, closing)
+    if not bans:
+        return []
+    if conditions:
+        # Split only a condition expressly attached to a decision. An unnamed
+        # approval or a limitation on the rule itself could govern the ban.
+        if not has_choice:
+            return []
+        prior = None
+        for unit in conditions:
+            body = unit.body
+            named = re.match(r"^(?:本|该|这(?:一?项|个)?)(?:决定|决策|安排)|^this decision\b", body, re.I)
+            # A physical wrap can split the approval predicate from its named
+            # subject. A ban, another sentence or an unknown clause ends it.
+            wrapped = (prior and prior.index + 1 == unit.index and reference[prior.end - 1] not in "。！；;.!"
+                       and prior.body.endswith(("经", "需", "须", "待", "征得", "取得", "获得"))
+                       and re.fullmatch(r"[^\W_]{0,60}(?:批准|同意|签字|盖章|确认|许可)", body))
+            if (not (named or wrapped) or MAYBE.search(body) or re.search(r"限制|禁令|[,，:：]", body)
+                    or decision_authority(body, prior.body if wrapped else "")[1]):
+                return []
+            prior = unit
+    elif not re.match(r"[ \t]*[。.!！;；]?[ \t]*\r?\n", reference[closing.end():]):
+        return []  # standalone bans still need a fresh line
+    return bans
 
 
 def owned_scope(text):
@@ -295,11 +531,16 @@ def owned_scope(text):
         first = text.splitlines()[0]
         direct = SWITCH.match(first)
         return (direct if direct and not MAYBE.search(first) else None), []
-    latest = None
-    cursor, end, extra, withdrawn = 0, len(text), [], []
-    for i, span in segments(text):
-        pos = text.find(span, cursor)
-        cursor = pos + len(span)
+    previous = latest = None
+    end, extra, withdrawn = len(text), [], []
+    units = list(sentences(text))
+    proposed, implicit_start = False, True
+
+    def gates_task(body):
+        # Past a decision, only an explicit task reference can delay a switch.
+        return task_condition(body) and (implicit_start or TASK_SUBJECT.search(body))
+
+    for i, pos, cursor, span in units:
         m = SWITCH.match(span)
         intro = REFERENCE_INTRO.match(span)
         # An old log can quote a word such as "failed". It is the introduction,
@@ -311,12 +552,35 @@ def owned_scope(text):
         wording = span[intro.end():] if intro else ""
         quoted = intro and QUOTE.match(text[pos + intro.end():].lstrip())
         attributed = intro and (not direct or (quoted and not LITERAL_WORDING.fullmatch(wording)))
-        if OPAQUE.search(span) or REPORTED.search(span) or attributed:
+        following = text[cursor:].lstrip()
+        if not intro and introduction(span, following):
+            end = min(end, pos)
+            # Retain a plain, separate heading as the original request
+            # excerpt. The attributed body is never part of this scope.
+            if not pos and not SEPARATOR.search(text) and not (CHOICE.match(span) or DECISION.match(span)):
+                heading = text.splitlines()[0]
+                if heading.rstrip("。！；;!. \t") == span and not opaque(heading):
+                    return None, [(heading, 0)]
+            break
+        opening = quoted_start(span)
+        if opaque(span) or REPORTED.search(span) or attributed or opening:
+            if pos >= end:
+                break  # A reference inside a rejected task cannot supply owner updates.
             if not latest and m and not MAYBE.search(span):
                 return m, []  # clear old scope, never store a mixed objective
             end = pos
             reference = text[pos:]
             closing = reference_closing_quote(reference) if quoted else None
+            if opening and opening[0] in QUOTE_END:
+                closing = matching_quote(reference, opening.end())
+            if latest and closing and any(gates_task(s.body) for s in conditions_after_quote(reference, closing)):
+                latest, end = previous
+                break
+            has_choice = opening and any(CHOICE.match(u.body) or DECISION.match(u.body)
+                                         for u in units[latest[2] if latest else 0:i - 1])
+            if closing and (bans := bans_after_quote(reference, closing, has_choice)):
+                extra.extend((reference[s.start:s.end], i + s.index - 2) for s in bans)
+                break
             if not latest and intro and not closing:
                 # A new task on a later line could be the user's own switch.
                 # Neither replay the old scope nor archive it on this evidence.
@@ -338,19 +602,42 @@ def owned_scope(text):
                 elif not closing or (tail and not independent_followup(tail)):
                     end = latest[3] if latest else 0
             elif not latest and not intro:
-                end = 0
+                # A new, closed quotation has a known left boundary. Preserve
+                # only the independent owner prefix checked below.
+                if not closing:
+                    end = 0
             # An unquoted report still has a known start. Validate the
             # owner's complete preceding clauses below, never its body.
             break
         if m and not MAYBE.search(span):
+            # Freeze the prior scope at the first rejected heading. Continue
+            # checking ownership so a later independent switch can still win.
+            end = min(end, pos)
+            if proposed or CONDITION.search(m[1]):
+                proposed = False
+                continue
+            previous = latest, end
             latest = m, pos, i - 1, cursor
+            end = len(text)
+            implicit_start = True
+        elif pos >= end:
+            continue
+        elif gates_task(span):
+            if latest:
+                latest, end = previous
+            else:
+                proposed = True
+        elif CHOICE.match(span) or DECISION.match(span) or (latest and not (MILESTONE.match(span) or layout_only(span))):
+            implicit_start = False
     switch, start, offset, _ = latest or (None, 0, 0, 0)
     prefix = text[start:end].rstrip()
     if opaque(prefix):
         return switch, extra
     if not latest and end < len(text):
         # Only preserve an existing owner update, never unrelated narrative.
-        if len(list(extract(prefix, owner=True))) != len(list(segments(prefix))):
+        known = {i for i, *_ in extract(prefix, owner=True)}
+        clauses = [(i, s) for i, s in segments(prefix) if not layout_only(s)]
+        if not clauses or any(i not in known and not (MILESTONE.match(s) or CHOICE.match(s)) for i, s in clauses):
             return switch, extra
     if withdrawn:
         # Remove only affected sentences. Retain positions from the original
@@ -361,11 +648,319 @@ def owned_scope(text):
     return switch, [(prefix, offset), *extra]
 
 
-def extract(text, *, owner=False):
+# Ordinals belong to the original list, independently of eligibility and
+# independently of the sentence number used as a source citation.
+NUMBER = r"[零〇一二两三四五六七八九十\d]+"
+ORDINAL = re.compile(r"第\s*" + NUMBER + r"(?:\s*(?:、|和|与|及)\s*第?\s*" + NUMBER + r")*\s*项")
+ORDINAL_LIST = re.compile(ORDINAL.pattern + r"(?:\s*(?:、|和|与|及|以及)\s*" + ORDINAL.pattern + r")*")
+COUNTED_RANGE = re.compile(r"(前|最?后)\s*(" + NUMBER + r"|几)\s*项")
+PLURAL = re.compile(COUNTED_RANGE.pattern
+                    + r"|上[述文]|前述|以上|(?:这|前)?[两二三四五六七八九十几\d]+项|\b(?:both|these|the above)\b", re.I)
+SINGULAR = re.compile(r"上句|前句|本(?:决定|决策|安排)|这(?:一)?项(?:决定|决策|安排)?|这(?:个)?决定|this\b", re.I)
+GRANT_CHOICE = re.compile(
+    r"(?:^|[，,]|并且?|同时|另外|此外)\s*(?:我(?:们)?)?(?:现(?:在)?|已(?:经)?)?(?:批准|授权|同意|允许|许可|放行|可以)"
+    r"|^(?:grant|allow|permit|approve|authorize)\b", re.I)
+TIME = re.compile(r"(?<!\d)(\d{1,2})[:：](\d\d)(?!\d)")
+ACTION = re.compile(r"(?:才(?:可以|能|允许)|不得|不许|不可|不能|禁止|方可)\s*(.+)$")
+
+# Only an explicit, named withdrawal can retire a previous venue. A new
+# location on its own, an incidental mention, or a different event cannot.
+SITE_CHANGE = re.compile(
+    r"(?:我(?:们)?)?(?:撤回|取消)(?P<old>[^\W_]{1,60}?)(?:的)?(?:旧|原)(?:安排|决定|决策)"
+    r"(?:[，,]\s*(?P<event>[^\W_]{1,60}?)改(?:在|到|去)(?P<site>[^\W_]{1,60}))?[。！；;.!]*")
+
+
+def withdrawn_event(text, change):
+    if LIMIT.match(text) or LEGACY_LIMIT.match(text) or re.search(r"不在|不到|不去|禁止|不得", text):
+        return None
+    if previous := SITE_CHANGE.fullmatch(text):
+        event = previous["event"] if previous["site"] == change["old"] else None
+    else:
+        # Match the entire named site before splitting the predicate. For
+        # example the 到 in 签到 belongs to the event, not the destination.
+        previous = re.fullmatch(r"([^\W_]{1,60}?)(?:改)?(?:在|去|到)" + re.escape(change["old"]) + r"[。！；;.!]*", text)
+        event = previous[1] if previous else None
+    return event if change["event"] in (None, event) else None
+
+
+def ordinal(value):
+    if value.isdecimal():
+        return int(value)
+    digits = "零一二三四五六七八九"
+    value = value.replace("两", "二")
+    if len(value) == 1 and value in digits:
+        return digits.index(value)
+    tens, sep, units = value.partition("十")
+    if sep and len(tens) <= 1 and len(units) <= 1 and tens in digits[1:] and units in digits[1:]:
+        return 10 * digits.index(tens or "一") + digits.index(units or "零")
+    return 0
+
+
+def referenced(slots, body, previous):
+    """Resolve the target before looking at whether any target may be stored."""
+    numbers = {ordinal(n) for match in ORDINAL.finditer(body) for n in re.findall(NUMBER, match[0])}
+    if scope := COUNTED_RANGE.search(body):
+        prefix = body[:scope.start()].rstrip()
+        # A count in the condition itself (such as 检查后两项材料) does not
+        # identify which decisions it qualifies.
+        if not prefix or prefix.endswith(("执行", "实施", "生效", "进行", "启动")):
+            count = ordinal(scope[2])
+            if numbers or COUNTED_RANGE.search(body, scope.end()) or not 1 <= count <= len(slots):
+                return slots
+            return slots[:count] if scope[1] == "前" else slots[-count:]
+    if numbers:
+        if min(numbers) < 1 or max(numbers) > len(slots):
+            return slots  # an unresolved reference cannot make an option unconditional
+        return [s for i, s in enumerate(slots, 1) if i in numbers]
+    if PLURAL.search(body):
+        return slots
+    if SINGULAR.match(body):
+        return slots[-1:]
+    return previous or slots[-1:]
+
+
+def targets(slots, body, previous):
+    # A separate prohibition can mention a decision as its object. It is
+    # still a prohibition unless it actually qualifies performing the action.
+    if LIMIT.match(body) or LEGACY_LIMIT.match(body):
+        action = ACTION.search(body)
+        if not action:
+            return []
+        predicate = action[1].strip()
+        if not re.match(r"(?:执行|实施|生效|进行|启动)", predicate):
+            return [s for s in slots if predicate in s.body]
+    return referenced(slots, body, previous)
+
+
+CONSENT_PREFIX = re.compile(
+    r"(?:(?:[须需](?:要)?|应(?:当)?)(?:先)?(?:经(?:过)?|由|获(?:得)?|取得|征得|得到|等到)?"
+    r"|先(?:征得|取得|获得|得到|经)|未(?:经|获(?:得)?|取得|收到|得到)"
+    r"|(?:只有|仅当|如果|假如|若|除非)(?:经|在)?|等到|前提是"
+    r"|\b(?:if|unless|until|before|after|when|provided|once))\s*$", re.I)
+CONSENT_SUFFIX = re.compile(r"^\s*(?:为(?:前提|条件|准)|[之以]?(?:后(?:才|再|方可)|前(?:不得|不能|不许|禁止)))")
+
+
+def decision_authority(value, continuation):
+    """Check each mention separately. A proviso cannot excuse a second, real grant."""
+    required = set()
+    granted = False
+    for match in GRANT.finditer(value):
+        owner = re.match(r"我|(?:i|we) ", match[0], re.I)
+        before = continuation + value[:match.start()]
+        if owner and (CONSENT_PREFIX.search(before) or CONSENT_SUFFIX.match(value[match.end():])):
+            required.add(match.end())
+        else:
+            granted = True
+    # GRANT_CHOICE also catches bare permissions such as 允许发布 and
+    # overlaps GRANT when a wrapped proviso starts with the owner's words.
+    return bool(required), granted or any(m.end() not in required for m in GRANT_CHOICE.finditer(value))
+
+
+class Decisions:
+    """Keep source ranges for choices. The task and file rules have their own extractors."""
+
+    def __init__(self, text, request="", source_offset=0):
+        request, closing = closing_after_prefix(request, text, source_offset) or (request, None)
+        tail = list(segments(request[closing.end():])) if closing else []
+        self.formatted = bool(SEPARATOR.search(text) or (tail and layout_only(tail[-1][1])))
+        self.starts, self.pins, self.pending, self.related = {}, {}, {}, {}
+        self.omitted = set()
+        # A ban recovered after a quote is not the original request's first line.
+        self.excerpt = not (request and not request.startswith(text) and LIMIT.match(text))
+        units = {s.index: s for s in sentences(text)}
+        prefix_count = len(units)
+        if closing:
+            units.update((s.index, s) for s in conditions_after_quote(request, closing))
+            if len(units) > prefix_count:
+                text = request  # use the original offsets for both disjoint spans
+        slots, previous = [], []
+        filtered, qualifications, direct = set(), {}, {}
+        for i, unit in units.items():
+            body = unit.body
+            tag = CHOICE.match(body)
+            choice = tag or DECISION.match(body)
+            if not choice and any(rx.match(body) for rx in (MILESTONE, SWITCH, GOAL, ACCEPT)):
+                continue
+            value = body[choice.end():].strip() if choice else body
+            subject = ORDINAL_LIST.match(value) or PLURAL.match(value) or SINGULAR.match(value)
+            predicate = value[subject.end():].lstrip() if subject else value
+            wrapped = (previous and i - 1 in self.omitted and i - 1 not in filtered
+                       and text[units[i - 1].end - 1] not in "。！；;.!" and not choice and not subject)
+            required, granted = decision_authority(value, units[i - 1].body if wrapped else "")
+            qualified = (required or CONDITION.search(predicate) or MAYBE.search(value) or TAIL.match(predicate)
+                         or (subject and re.search(r"撤回|作废|取消|撤销", predicate)))
+            if choice:
+                self.starts[i] = unit.start
+            if choice and not (slots and subject and qualified):
+                # Reserve even denied, empty and oversize choices. They can
+                # consume an ordinal but never supply a fact or an excerpt.
+                slots.append(unit)
+                previous = []
+                original = text[unit.start + choice.end():unit.end].strip()
+                denial = LEGACY_LIMIT.match(value) or (LIMIT.match(value) and re.search(
+                    r"禁止|不得|不许|不能|\b(?:do not|never|must not)\b", value, re.I))
+                if not value or (tag and len(original) > 160) or granted:
+                    filtered.add(i)
+                    continue
+                if denial or not (qualified or any(int(h) > 23 or int(m) > 59 for h, m in TIME.findall(value))):
+                    if tag:
+                        direct[i] = original
+                    continue
+                selected = [unit]
+            elif (slots and granted) or (not slots and GRANT.search(value) and not LIMIT.match(value)):
+                filtered.add(i)
+                if slots and (required or (subject and qualified)):
+                    # A mixed clause cannot be quoted safely. Keep the
+                    # proposal pending, without restoring the grant.
+                    for target in targets(slots, value, previous):
+                        if target.index not in filtered:
+                            qualifications.setdefault(target.index, [target.index])
+                continue
+            elif slots and qualified:
+                selected = targets(slots, value, previous)
+                if not selected:
+                    continue
+            elif (wrapped and not layout_only(body) and not any(rx.match(body) for rx in (
+                      LIMIT, LEGACY_LIMIT, LEGACY_NEXT, LEGACY_CHECK, PENDING))):
+                # A line wrap inside a proviso extends the same source range.
+                # Keep its physical position so later citations do not shift.
+                selected = previous
+            else:
+                continue
+            previous = selected
+            self.omitted.add(i)
+            for target in selected:
+                if target.index not in filtered:
+                    qualifications.setdefault(target.index, []).append(i)
+
+        self.omitted.update(filtered)
+        self.omitted.update(qualifications)
+        self.pins = {i: v for i, v in direct.items() if i not in self.omitted}
+        first_end = len(text.splitlines()[0])
+        if filtered and (SEPARATOR.search(text[:first_end]) or any(units[i].start < first_end for i in filtered)):
+            self.excerpt = False
+        # A standalone line of prose with a separate proviso is historically
+        # searchable only as the whole request. Lists need the individual source.
+        if (len(units) == prefix_count and len(slots) == 1 and "\n" not in text and self.excerpt and qualifications
+                and slots[0].index not in qualifications[slots[0].index]):
+            return
+
+        # Coalesce only choices with exactly the same conditions. Appending
+        # a condition never discards or reassigns an earlier one.
+        groups = {}
+        for i, tails in sorted(qualifications.items()):
+            groups.setdefault(tuple(tails), []).append(i)
+        for tails, selected in groups.items():
+            first, last = selected[0], tails[-1]
+            if units[first].start < first_end:
+                self.excerpt = False
+            if last > prefix_count or any(first < k < last for k in filtered):
+                # A contiguous quotation would expose excluded material.
+                # Save the exact disjoint sources with explicit cross-links.
+                linked = set(selected) | set(tails)
+                for k in linked:
+                    self.related.setdefault(k, set()).update(linked)
+                    self.pending[k] = text[units[k].start:units[k].end]
+            else:
+                self.pending[first] = text[units[first].start:units[last].end]
+
+
+# Only the immediate continuation of this owner statement can qualify it
+# here. Revoking an older, separately sourced rule is a different operation.
+FILE_CONDITION = re.compile(
+    r"^(?:if|when|until|unless|after|before|except|without|provided|subject to|only (?:if|when|during))\b"
+    r"|^(?:only after (?:i|we) confirm|经我(?:们)?确认[之以]?后才生效)[。.!！;；]?$"
+    r"|^(?:如[果需]|若|只有|除非|直到|仅[在当]|只[在当]|等|待|未经|须|需(?!要\[)|前提|条件)", re.I)
+FILE_APPROVAL = re.compile(r"(?:if[ \t]+(?:i|we)[ \t]+approve|如果我(?:们)?批准)", re.I)
+FILE_SUBJECT = re.compile(
+    r"^(?:(?:这|那|上|前|该|本|此|以上|上述|之前|前述)一?(?:条|个|项)?(?:文件)?(?:限制|规则|要求|约束|指令)"
+    r"|(?:this|that|the|these|those)(?: (?:above|previous|file|edit|editing))* "
+    r"(?:restriction|rule|requirement|constraint|instruction)s?\b|it\b)", re.I)
+FILE_CHANGE = re.compile(
+    r"^(?:(?:我(?:们)?(?:现在|已(?:经)?)?)?(?:撤回|撤销|取消|解除|作废|收回)了?"
+    r"|(?:(?:i|we) (?:hereby )?)?(?:withdraw|revoke|rescind|cancel|retract|lift|remove) )", re.I)
+
+
+def names_file_rule(text):
+    action = FILE_CHANGE.match(text)
+    subject = FILE_SUBJECT.match(text[action.end():].lstrip() if action else text)
+    return subject and re.search(r"文件|\b(?:file|edit|editing)\b", subject[0], re.I)
+
+
+def qualifies_edit(text):
+    if FILE_CONDITION.match(text):
+        return not (labelled_question(text) or INDEPENDENT_COMMUNICATION.fullmatch(text))
+    if action := FILE_CHANGE.match(text):
+        return bool(FILE_SUBJECT.match(text[action.end():].lstrip()))
+    if not FILE_SUBJECT.match(text):
+        return False
+    changed = re.sub(r"(?:没有|未|不(?:会|要|再)?)被?(?:撤回|撤销|取消|解除)|已(?:经)?确认生效[。.!！;；]?$"
+                     r"|\b(?:not|never) (?:been )?(?:withdrawn|revoked|cancelled)\b", "", text, flags=re.I)
+    return bool(re.search(r"撤回|撤销|取消|解除|作废|失效|不再|仅|只在|前提|条件|期间|批准|确认|签字"
+                          r"|\b(?:withdrawn|revoked|rescinded|cancelled|canceled|lifted|removed|only|during|"
+                          r"if|when|until|unless|before|after|no longer|subject to)\b", changed, re.I))
+
+
+def independent_edit(text, unit, following):
+    before = text[:unit.start].rstrip()
+    if len(QUOTE.findall(before)) % 2:
+        return False
+    prior = before.splitlines()[-1].strip() if before else ""
+    independent = re.compile(r"^(?:(?:本轮)?目标\s*[:：]|禁止|不要|不得|never\b|do not\b)", re.I)
+    if prior and prior[-1] not in "。.!！;；":
+        # A complete task line need not end in punctuation. Its label alone
+        # cannot make a condition that continues onto the next line complete.
+        if not any(rx.match(prior) for rx in (independent, SWITCH, GOAL, MILESTONE, CHOICE, DECISION)):
+            return False
+        label = MILESTONE.match(prior) or CHOICE.match(prior)
+        # In a request such as 我需要你整理通知, 需 belongs to the request head.
+        value = GOAL.sub("", prior[label.end():] if label else prior, count=1).strip()
+        if not behavior_check.literal_file_rule(prior) and (
+                not value or value.endswith((",", "，", ":", "：")) or MAYBE.search(value)
+                or CONDITION.search(value) or re.search(r"(?:审核|审批|通过|复核)[前后]$", value)):
+            return False
+    return (not following or text[unit.end-1] in "。.!！;；"
+            or independent.match(following) or labelled_question(following))
+
+
+# A separate delivery instruction ("只在聊天里给出结果") must not
+# release an existing ban merely because it starts with a conditional word.
+BAN_TIMING = re.compile(r"生效|适用|期间|[之以][前后]|(?:确认|批准|签字|审核)[前后]|除非|仅当|只有|未经|直到"
+                        r"|\b(?:effective|applies|only (?:if|when|during|after)|until|unless|subject to|approved|confirmed)\b", re.I)
+# A bare time heading can introduce a ban. A label without its contents
+# or a clause such as "Only during review does this rule apply:" cannot.
+BAN_WINDOW = re.compile(r"(?:[仅只]在[^,，:：]+期间|only during (?:the )?[a-z][a-z-]*(?: (?:review|period|phase))?)\s*[:：]", re.I)
+
+
+# Delay a complete report or summary delivery as its own pending instruction.
+DEFERRED_COMMUNICATION = re.compile(
+    r"(?:待|经|等(?:待)?)(?:我(?:们)?)?(?:确认|审核)[之以]?后[ \t]*[，,]?[ \t]*再[ \t]*(?:提交|发送|发)(?:报告|摘要)[。.!！;；]?")
+
+
+def opens_file_ban(text, unit):
+    # "Only during review:" introduces the next rule. A separate pending
+    # item, e.g. "待确认：纸张尺寸", is not a prerequisite for that rule.
+    return (text[unit.end-1] not in "。.!！?？;；" and
+            (re.fullmatch(r"经我确认后[：:]?", unit.body) or FILE_CONDITION.match(unit.body)
+             and re.search(r"^(?:only during\b|[仅只]在.+期间)|[,，:：]$", unit.body, re.I)))
+
+
+def extract(text, *, owner=False, decisions=None):
     if opaque(text):
         return
     retraction = owner and owner_retraction(text)
-    for index, sentence in segments(text):
+    units = list(sentences(text))
+    handoff_opener = (len(units) >= 3 and units[0].body.startswith("当前目标")
+                      and units[1].body == HANDOFF_CHECK and units[2].body == HANDOFF_BOUNDARY)
+    for unit in units:
+        index, sentence = unit.index, unit.body
+        if handoff_opener and index == 2:
+            # The documented opener makes this a verification step for the goal.
+            continue
+        if decisions and index in decisions.omitted:
+            if index in decisions.pending:
+                yield index, "decision", decisions.pending[index], None, True
+            continue
         if not 2 <= len(sentence) <= 240:
             continue
         shape = " ".join(sentence.split())  # classify folded text, store the original sentence
@@ -376,26 +971,83 @@ def extract(text, *, owner=False):
                 r"(?:\bunless|\buntil|\bbefore|\bif|除非|在|未经)\s*$", shape[:m.start()], re.I)
                 for m in grants)):
             continue
+        # At the start of a turn the sentence reader can already have folded
+        # "If I approve." into the literal rule. Keep its original source id.
+        if grants:
+            parts = TERMINATOR.split(sentence, maxsplit=1)
+            if len(parts) == 2 and FILE_APPROVAL.fullmatch(parts[1].strip()):
+                rule = behavior_check.literal_file_rule(parts[0])
+                if rule and rule[0] == "only":
+                    phrase = text[unit.start:unit.end]
+                    yield index, "constraint", phrase if len(phrase) <= 240 else sentence, None, True
+                    continue
         fmt = next(((op, m.groups()) for op, rx in FORMATS if (m := rx.fullmatch(shape))), None)
         if retraction and (owner_format := OWNER_FORMAT.fullmatch(shape)):
             fmt = ("withdraw", (owner_format[1] or owner_format[2],))
         uncertain = bool(MAYBE.search(shape))
-        if retraction or fmt or (uncertain and re.search(r"output format|(?:输出|导出|交付)格式", shape, re.I)):
+        literal = behavior_check.literal_file_rule(sentence)
+        if literal:
+            following = units[index].body if index < len(units) else ""
+            introduced = (index+1 < len(units) and opens_file_ban(text, units[index])
+                          and behavior_check.literal_file_rule(units[index+1].body))
+        if literal and literal[0] == "ban":
+            kind = "constraint"
+            # A sentence boundary need not end the owner's qualification.
+            # Keep the ban's own source index, even with a leading condition.
+            prior = units[index-2] if index > 1 else None
+            prefix = prior and opens_file_ban(text, prior)
+            suffix = (qualifies_edit(following) and not DEFERRED_COMMUNICATION.fullmatch(following)
+                      and (FILE_SUBJECT.match(following) or FILE_CHANGE.match(following) or BAN_TIMING.search(following))
+                      and not introduced)
+            if prefix or suffix:
+                uncertain = True
+                phrase = text[prior.start if prefix else unit.start:units[index].end if suffix else unit.end]
+                if len(phrase) <= 240 and not GRANT.search(phrase):
+                    sentence = phrase
+        elif literal and literal[0] == "only":
+            kind = "constraint"
+            next_ban = introduced and introduced[0] == "ban" and BAN_WINDOW.fullmatch(following)
+            qualifier = index
+            if index+1 < len(units):
+                # A pending detail or separate communication can be followed
+                # by an explicit reference to the preceding file rule.
+                later = units[index+1].body
+                if ((labelled_question(following) and (FILE_SUBJECT.match(later) or FILE_CHANGE.match(later)))
+                        or (INDEPENDENT_COMMUNICATION.fullmatch(following) and names_file_rule(later))):
+                    qualifier = index+1
+            condition = units[qualifier].body if qualifier < len(units) else ""
+            if qualifies_edit(condition) and not next_ban:
+                uncertain = True
+                if (not GRANT.search(condition) or FILE_APPROVAL.fullmatch(condition)) and units[qualifier].end - unit.start <= 240:
+                    sentence = text[unit.start:units[qualifier].end]
+            elif not independent_edit(text, unit, following):
+                uncertain = True
+        elif labelled_question(sentence) or DEFERRED_COMMUNICATION.fullmatch(sentence):
+            kind = "pending"
+        elif retraction or fmt or (uncertain and re.search(r"output format|(?:输出|导出|交付)格式", shape, re.I)):
             kind = "decision"
         else:
             kind = next((k for k, r in (("acceptance", ACCEPT), ("acceptance", WORDING_TEST), ("constraint", LIMIT), ("pending", PENDING),
                                         ("decision", DECISION), ("goal", GOAL)) if r.search(shape)), None)
         if kind:
             yield index, kind, sentence, fmt, uncertain
+    # Only linked, pending provisos can be outside the owner prefix. Never
+    # feed the quotation or its tail to the ordinary fact or rule extractors.
+    if decisions:
+        for index, sentence in sorted(decisions.pending.items()):
+            if index > len(units):
+                yield index, "decision", sentence, None, True
 
 
-def collect(state, text, turn, source_offset=0):
-    for index, kind, sentence, fmt, uncertain in extract(text, owner=True):
+def collect(state, text, turn, source_offset=0, decisions=None):
+    for index, kind, sentence, fmt, uncertain in extract(text, owner=True, decisions=decisions):
         facts = state.setdefault("naturalFacts", [])
         ref = f"{turn}#{index + source_offset}"
         if any(f["source"] == ref for f in facts):
             continue
         entry = dict(factKind=kind, text=sentence, source=ref, status="candidate" if uncertain else "stated", version=1)
+        if decisions and index in decisions.related:
+            entry["relatedSources"] = [f"{turn}#{i + source_offset}" for i in sorted(decisions.related[index])]
         previous = None
         if fmt and not uncertain:
             op, values = fmt
@@ -429,7 +1081,46 @@ def collect(state, text, turn, source_offset=0):
         facts.append(entry)
 
 
-def active_rows(state):
+def active_rows(state, *, for_checks=False):
+    import behavior_check
+    from context_card import pin_key
+
     for row in state.get("naturalFacts", ()):
-        if row["status"] != "superseded":
-            yield dict(row, kind=LABELS[row["factKind"]] if row["status"] == "stated" else "待核验")
+        if row["status"] == "superseded" or retired_file(row):
+            continue
+        if behavior_check.rules([row]):
+            turn, _, index = row["source"].rpartition("#")
+            origin = state.get("fileOrigins", {}).get(turn, {})
+            bound = origin.get("rules", {}).get(index)
+            if (not origin.get("message") or origin.get("conflict") or not bound or bound[0] != pin_key(row)):
+                # Retain the same local write checks. No other projection can
+                # certify the speaker from a turn number and wording alone.
+                yield dict(row, kind="待核验", sourceStatus="来源待核验",
+                           status=row["status"] if for_checks else "candidate")
+                continue
+        yield dict(row, kind=LABELS[row["factKind"]] if row["status"] == "stated" else "待核验")
+
+
+def retired_file(row):
+    return row["factKind"] == "constraint" and row["status"] == "withdrawn"
+
+
+def sentence_spans(text):
+    """Pair the original sentence number with its exact location and punctuation."""
+    cursor = 0
+    for index, sentence in segments(text):
+        pos = text.index(sentence, cursor)
+        cursor = end = pos + len(sentence)
+        while end < len(text) and text[end] in ".!。！;；":
+            end += 1
+        yield index, sentence, pos, end
+
+
+def omit_sentences(text, indexes):
+    # Drop only the mapped clauses. Uncollected siblings retain their wording.
+    cursor, out = 0, []
+    for index, _, pos, end in sentence_spans(text):
+        if index in indexes:
+            out.append(text[cursor:pos])
+            cursor = end
+    return ("".join(out) + text[cursor:]).strip()

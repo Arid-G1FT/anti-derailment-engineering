@@ -213,18 +213,38 @@ def reconcile(result, packet):
                 attach(row, kind, ref)
         if event["kind"] == "path":
             continue
+        versioned = "version" in event or "ruleId" in event
+        matches = {}
         for row in rules:
             pin = result["pins"][row["index"]]
-            if (pin["text"] in texts and type(pin.get("version")) is type(event.get("version"))
-                    and pin.get("version") == event.get("version") and pin.get("ruleId") == event.get("ruleId")):
+            if pin["text"] not in texts:
+                continue
+            if "source" in event:
+                if not isinstance(event["source"], str) or event["source"] != pin.get("source"):
+                    continue
+            elif row.get("sourceRequired") and not versioned:
+                continue
+            if versioned and (type(event.get("version")) is not int or event["version"] != pin.get("version")
+                              or event.get("ruleId") != pin.get("ruleId")):
+                continue
+            matches.setdefault(pin["text"], []).append(row)
+        for candidates in matches.values():
+            # Omitting a version cannot select an unversioned twin. Resolve
+            # the identity first, then require metadata for a versioned pin.
+            if len(candidates) != 1:
+                continue
+            row = candidates[0]
+            if versioned or "version" not in result["pins"][row["index"]]:
                 attach(row, kind, ref)
     return {**result, "recovery": inventory(files, rules, legacy=old["firstReport"].get("legacy", False),
                                              operation=old["contentReads"].get("lastOperation"))}
 
 
 def current(state):
+    from session_state import scope_changed
+
     last = state.get("lastAssessment")
-    if not last or state.get("pending"):
+    if not last or state.get("pending") or scope_changed(state):
         return None
     result = last["result"]
     if ("recovery" in result and result.get("epoch") == state["epoch"]

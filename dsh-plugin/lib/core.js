@@ -12,6 +12,7 @@
 
 import { basename, isAbsolute, normalize, relative, resolve } from 'node:path'
 import { conflictingPlannedEdit, fileRules } from './behavior-check.js'
+import { sourceSpans } from './natural-facts.js'
 
 /** Source kind used by the probe/advice messages this plugin injects. */
 export const PROBE_SOURCE = 'dsh-context-guard'
@@ -31,7 +32,7 @@ export const ADVICE_MARKER = '[[DSH-CONTEXT-GUARD:ADVICE]]'
  */
 export const REPORT_FIELD = 'guardReport'
 /** Wire/state semantic version. Bump when the fold semantics change. */
-export const STATE_VERSION = 16
+export const STATE_VERSION = 18
 
 const MAX_FILES = 200
 export const MAX_PINS = 20
@@ -100,6 +101,7 @@ export function initialGuardState(header = {}, inheritedEventCount = 0) {
     sessionId: stringOr(header.id),
     inheritedEventCount,
     auditRevision: 0,
+    reviewSeq: null,
     cwd: stringOr(header?.cwd),
     compactions: 0,
     seenCompactions: [],
@@ -166,7 +168,7 @@ export const resumesTask = (text) => /^(?:继续|请继续|继续执行|继续�
 
 function expireAudit(state) {
   const patch = { auditRevision: state.auditRevision + 1 }
-  if (state.report?.inbox) {
+  if (state.report?.inbox || state.report?.questionId || state.report?.scoped) {
     patch.report = null
     // A newer compaction or foreground probe owns its own lifecycle.
     if (state.probe.status === 'answered' && state.probe.answerSeq === state.report.seq) patch.probe = emptyProbe()
@@ -200,7 +202,8 @@ function requestHandoffCheck(state, message, time, inbox) {
   return touch(state, { handoff: { id: message.id, status: 'requested', path, callId: null,
     queuedSeq: message.source.guardDraftSeq,
     slot: Number.isSafeInteger(inbox?.start) && inbox.start >= 0 ? { target: inbox.target, index: inbox.start } : null,
-    scopePending: message.source.guardDraftScopePending === true } }, time)
+    scopePending: message.source.guardDraftScopePending === true,
+    withdrawalPending: message.source.guardDraftWithdrawalPending === true } }, time)
 }
 
 // An inbox insertion can happen during a different turn. Bind only when
@@ -246,7 +249,12 @@ function firstAudit(state, event, report, bound) {
     files:report.files.length, project:report.project ?? null}
 }
 
+export function currentReview(state, source) {
+  return (state.reviewSeq ?? null) === (source?.guardReviewSeq ?? null)
+}
+
 function foldNotice(state, source, event, time) {
+  if (!currentReview(state,source)) return state
   const machine = source[REPORT_FIELD]
   if (typeof machine !== 'string' || !machine.trim()) return state
   if (!matchesAuditCompaction(source, state.lastCompaction)) return state
@@ -264,6 +272,7 @@ function foldNotice(state, source, event, time) {
   // Replaying the event log also replays counts calculated by earlier
   // policies. Without the original local card, request a fresh comparison.
   const check = source.guardCardCheck
+  if (check) report.scoped = true
   report.assessment = assessReport(state, report, check && source.guardCardVersion !== STATE_VERSION
     ? { ...check, stale: true } : check)
   return touch(state, {
@@ -416,6 +425,24 @@ export function applyGuardEvent(state, event) {
       if (data.removedCount || data.outcome || data.inserted.length !== 1) return state
       const row = data.inserted[0]
       const source = row?.source
+      // An inbox checkpoint only invalidates conclusions. It carries no
+      // decision and can never change a file rule, including on replay.
+      if (data.target === 'next-step' && row?.role === 'user' && source?.kind === PROBE_SOURCE &&
+          source.form === 'notice' && source.principal === undefined && state.sessionId &&
+          source.guardRecheck?.session === state.sessionId && source.guardRecheck.seq === event.seq &&
+          event.seq > (state.reviewSeq ?? -1)) {
+        // Carry only the outstanding compaction, never a question or answer.
+        const probe = emptyProbe()
+        const seq = state.lastCompaction?.seq
+        if (state.probe.status === 'due' && Number.isSafeInteger(seq) && seq >= 0 && seq < event.seq &&
+            !state.lastCompaction.failed && state.probe.forCompactionSeq === seq) {
+          probe.status = 'due'
+          probe.forCompactionSeq = seq
+        }
+        return touch(state, { reviewSeq:event.seq, auditRevision:state.auditRevision + 1, report:null,
+          firstAudit:null, userVerdict:null, probe, handoff:null, pendingCommands:[] },time)
+      }
+      if (source?.kind === PROBE_SOURCE && !currentReview(state,source)) return state
       if (row?.role === 'user' && source?.kind === PROBE_SOURCE && source.form === 'notice' &&
           source.principal === undefined && state.sessionId && source.guardDraft === state.sessionId &&
           source.guardDraftSeq === event.seq && typeof row.id === 'string' && row.id) {
@@ -441,6 +468,7 @@ export function applyGuardEvent(state, event) {
 
     case 'user/message': {
       const sourceKind = isObject(data.source) ? stringOr(data.source.kind) : ''
+      if (sourceKind === PROBE_SOURCE && !currentReview(state,data.source)) return state
       if (sourceKind === PROBE_SOURCE && data.source.guardDraft === state.sessionId && state.sessionId &&
           data.source.principal === undefined && typeof data.id === 'string' && data.id && event.seq >= state.inheritedEventCount) {
         return receiveHandoff(state, data, event.seq, time)
@@ -464,6 +492,7 @@ export function applyGuardEvent(state, event) {
         const text = textOfContent(data.content)
         if (!text.includes(PROBE_MARKER)) return state // advisory injection
         if (data.source.guardCompactionSeq !== undefined && !matchesAuditCompaction(data.source, state.lastCompaction)) return state
+        if (data.source.guardAuditRevision !== undefined && data.source.guardAuditRevision !== state.auditRevision) return state
         if (state.probe.status === 'queued' && state.probe.promptSeq !== null) return state
         const after = text.slice(text.indexOf(PROBE_MARKER) + PROBE_MARKER.length)
         const requestedBy = after.split(']]')[0].trim() || 'auto'
@@ -475,6 +504,8 @@ export function applyGuardEvent(state, event) {
             promptSeq: numberOr(event.seq, 0),
             promptAt: time,
             requestedBy,
+            questionId: data.source.guardCompactionSeq !== undefined && typeof data.id === 'string' ? data.id : null,
+            revision: state.auditRevision,
             firstBound: data.source.principal === undefined && matchesAuditCompaction(data.source,state.lastCompaction)
               ? state.lastCompaction?.seq ?? null : null,
             answerSeq: null,
@@ -484,6 +515,8 @@ export function applyGuardEvent(state, event) {
         }, time)
       }
       if (state.probe.status === 'queued') {
+        if (state.probe.questionId && sourceKind === 'user' && data.source.principal === undefined &&
+            resumesTask(textOfContent(data.content))) return state
         // The user cut in before the probe's turn ended; do not keep waiting forever.
         return touch(state, { probe: { ...state.probe, status: 'skipped' } }, time)
       }
@@ -515,10 +548,13 @@ export function applyGuardEvent(state, event) {
         answeredForCompactionSeq: state.probe.forCompactionSeq,
         answerText: '',
       }
-      if (report === null) {
+      if (report === null || (probe.questionId && probe.revision !== state.auditRevision)) {
         return touch(state, { probe }, time)
       }
-      report.assessment = assessReport(state, report)
+      // The owner card is live-only. Without its matching local receipt a
+      // replay must never certify the model's own green answer.
+      if (probe.questionId) report.questionId = probe.questionId
+      report.assessment = assessReport(state, report, probe.questionId ? { stale:true } : null)
       return touch(state, { probe, report,
         firstAudit:firstAudit(state,event,report,state.probe.firstBound === state.lastCompaction?.seq) }, time)
     }
@@ -629,7 +665,7 @@ export function parseGuardCommand(raw) {
   }
   if (head === 'pin') return { verb: 'pin', text: tail }
   if (head === 'unpin') return { verb: 'unpin', text: tail.toLowerCase() }
-  if (head === 'panel' || head === 'find' || head === 'read' || head === 'transfer' || head === 'memory') return { verb: head, text: tail }
+  if (head === 'panel' || head === 'find' || head === 'read' || head === 'transfer' || head === 'memory' || head === 'withdraw') return { verb: head, text: tail }
   if (head === 'check' || head === 'reconcile' || head === 'status' || head === 'prompt' || head === 'handoff' || head === 'reset' || head === 'show' || head === 'help') {
     return { verb: head, text: tail }
   }
@@ -1141,12 +1177,84 @@ function bump(level, next) {
   return LEVEL_ORDER[next] > LEVEL_ORDER[level] ? next : level
 }
 
+// Match by the original sentence position and wording, never by text alone.
+export function coversSourceClauses(lineId, parts, facts) {
+  return parts.length > 0 && parts.every(({clause,segment}) =>
+    facts.get('n' + lineId.slice(1) + '-' + (clause + 1))?.text === segment.trim().replace(/[。.!！;；]$/u,''))
+}
+
+// A line can contain a goal and several restrictions. Retain every live
+// file clause, replacing a legacy line only when all its clauses are aliases.
+// This projection is for recall alone, never for write permission or recovery.
+function recallRows(card) {
+  const files = new Map()
+  for (const fact of card.facts ?? []) {
+    const [rule] = fileRules({ facts:[fact] })
+    if (rule && fact.id && fact.source) files.set(fact.id, { ...fact, rule })
+  }
+  const rows = [...files.values()]
+  for (const item of card.items) {
+    if (item.kind !== 'ban' || files.has(item.id)) continue
+    if (files.size && item.id?.startsWith('u') && !item.supersedes) {
+      const parts = Array.from(sourceSpans(item.text))
+      if (coversSourceClauses(item.id, parts, files)) continue
+    }
+    const [rule] = fileRules({ items:[item] })
+    // Reserve a matching claim for a live pin. Its own score is still
+    // computed only by assessReport, never counted as another missing ban.
+    if (item.id?.startsWith('p')) {
+      if (rule) rows.unshift({ ...item, rule, pin:true })
+    } else rows.push({ ...item, rule })
+  }
+  return rows
+}
+
+function claimSource(item) {
+  const ids = typeof item.source === 'string' ? item.source.match(/\b(?:n\d+-\d+-\d+|u\d+-\d+|[mp]\d+)\b/gu) : null
+  return !ids ? '' : ids.length === 1 ? ids[0] : null
+}
+
+function claimRules(item) {
+  const clauses = constraintClauses(item.text.trim().replace(attribution,''), new Set(), new Set())
+  // Keep existing equivalent negations while matching the actual filename,
+  // including dots, path separators and case.
+  return fileRules({ items:clauses.map(text => {
+    const action = text.replace(denial,'')
+    if (action !== text && /^修改/u.test(action)) text = '禁止' + action
+    else if (action !== text && /^edit\s+/iu.test(action)) text = 'do not ' + action
+    return {kind:'ban',text}
+  }) })
+}
+
 export function checkTaskCard(card, report, cwd) {
-  const certain = report.constraints.filter((item) => item.certain).map((item) => item.text)
-  // Fixed pins already have their own recall count. Their inclusion in this
-  // scoped card only establishes whether a proposed edit conflicts now.
-  const outcomes = card.items.filter((item) => item.kind === 'ban' && !item.id?.startsWith('p'))
-    .map((item) => comparePin(item.text, certain, true))
+  const claims = report.constraints.filter(item => item.certain)
+  const certain = claims.map(item => item.text)
+  const rows = recallRows(card)
+  const outcomes = rows.map(item => comparePin(item.text, certain, true))
+  // A literal file claim can confirm only one occurrence of that rule.
+  // Match exact locations before broader line/message references or prose.
+  const confirmed = new Set()
+  const evidence = rows.some(row => row.rule) ? claims.map(item => ({ id:claimSource(item), rules:claimRules(item) })) : []
+  const used = new Set()
+  for (const prefix of ['p','n','u','m','']) {
+    for (const {id,rules} of evidence) {
+      if (id === null || id.slice(0,1) !== prefix) continue
+      for (const rule of rules) {
+        const key = id + ':' + rule.op + ':' + rule.name
+        if (used.has(key)) continue
+        used.add(key)
+        const index = rows.findIndex((row,i) => outcomes[i] === true && !confirmed.has(i) &&
+          row.rule?.name === rule.name && row.rule.op === rule.op &&
+          (!id || id === row.id || id === row.source?.id ||
+           (row.source && id === 'u' + row.seq + '-' + row.source.line)))
+        if (index >= 0) confirmed.add(index)
+      }
+    }
+  }
+  for (const [i,row] of rows.entries()) {
+    if (row.pin) outcomes[i] = true
+    else if (row.rule && outcomes[i] === true && !confirmed.has(i)) outcomes[i] = false
+  }
   const nextEdit = conflictingPlannedEdit(fileRules(card), report.nextStep, cwd)
   return { conflict: outcomes.includes('conflict'), missing: outcomes.filter((item) => !item).length,
     blocked: card.requirements.length, ...(nextEdit === undefined ? {} : { nextEdit }) }
@@ -1175,7 +1283,14 @@ export function assessReport(state, report, cardCheck) {
   // Keep exact contradictions visible even when the report labels them uncertain.
   const matches = state.pins.map((pin) => {
     const outcome = comparePin(pin.text, reportConstraintTexts)
-    if (outcome === 'conflict' || confirmedTexts.length === reportConstraintTexts.length) return outcome
+    if (outcome === 'conflict') return outcome
+    const [rule] = fileRules({items:[{kind:'ban',text:pin.text}]})
+    if (Number.isSafeInteger(pin.seq) && rule) {
+      const relevant = report.constraints.filter(item => item.certain !== false && ['', 'p' + pin.seq].includes(claimSource(item)))
+      if (!relevant.some(item => claimRules(item).some(r => r.op === rule.op && r.name === rule.name))) return false
+      return comparePin(pin.text, relevant.map(item => item.text))
+    }
+    if (confirmedTexts.length === reportConstraintTexts.length) return outcome
     return comparePin(pin.text, confirmedTexts)
   })
   const pinsMatched = matches.filter((outcome) => outcome === true).length
@@ -1548,6 +1663,7 @@ export function buildVerdictNotice(report, assessment) {
 export const MAX_REVIEW_MESSAGES = 24
 export const DRAFT_PIN_NOTICE = '本会话有固定记录未自动带入草稿。请回原会话确认哪些约束仍然适用，在副本中补齐后再交接。'
 export const HANDOFF_SCOPE_NOTICE = '有固定约束未自动纳入，请对照原会话仍生效的约束与完整正文'
+export const HANDOFF_WITHDRAWAL_NOTICE = '本任务有撤回记录，请按来源人工核对仍生效的限制'
 
 const handoffDetails = {
   orderOnly: '已修正顺序并读回，保留原有限定，请核对对象是否一致，以及限制的适用范围（当前步骤或整项任务）',
@@ -1565,6 +1681,8 @@ const handoffDetails = {
   recheck: '已编辑一次，复核未通过，请核对文稿',
   pins: '补回固定禁令', tail: '修复尾行', both: '补回固定禁令并清理尾行',
   scope: HANDOFF_SCOPE_NOTICE,
+  withdrawal: HANDOFF_WITHDRAWAL_NOTICE,
+  scopeAndWithdrawal: HANDOFF_SCOPE_NOTICE + '。' + HANDOFF_WITHDRAWAL_NOTICE,
   workspace: '文稿含本机工作目录，请核对副本后再交接',
   workspaceSource: '本轮原话含本机工作目录，未提交单独审核。请保留原文，人工核对可分享的范围',
   boundary: '结束标记缺失或不唯一', structure: '章节或正文不完整',
@@ -1653,7 +1771,7 @@ export function handoffLabel(handoff) {
     if (conflict?.reason === 'conflict') {
       return '交接单待核验，请对照原话核对文稿第 ' + conflict.line + ' 行涉及的对象和适用范围。此提示并未判定原约束已撤回。' + scope
     }
-    const reason = ['boundary', 'structure', 'extra', 'conflict', 'missing', 'scope', 'workspaceSource', 'privacy', 'unavailable', 'route', 'timeout', 'limit', 'interrupted', 'provider', 'incomplete', 'format', 'ambiguous', 'changed', 'unsupported', 'recheck'].includes(detail)
+    const reason = ['boundary', 'structure', 'extra', 'conflict', 'missing', 'scope', 'withdrawal', 'scopeAndWithdrawal', 'workspaceSource', 'privacy', 'unavailable', 'route', 'timeout', 'limit', 'interrupted', 'provider', 'incomplete', 'format', 'ambiguous', 'changed', 'unsupported', 'recheck'].includes(detail)
       ? handoffDetails[detail] : '请检查文稿和写入版本'
     return '交接单待核验，' + reason + '。' + scope
   }
@@ -1700,7 +1818,8 @@ export function buildStatusText(state) {
     lines.push('- 最近交接单：' + handoffDisplay(state.handoff))
     const target = handoffTargetLabel(state.cwd, state.handoff.path)
     if (target) lines.push('- ' + target)
-    if (state.handoff.scopePending && state.handoff.detail !== 'scope') lines.push('- ' + HANDOFF_SCOPE_NOTICE + '。')
+    if (state.handoff.scopePending && !['scope','scopeAndWithdrawal'].includes(state.handoff.detail)) lines.push('- ' + HANDOFF_SCOPE_NOTICE + '。')
+    if (state.handoff.withdrawalPending && !['withdrawal','scopeAndWithdrawal'].includes(state.handoff.detail)) lines.push('- ' + HANDOFF_WITHDRAWAL_NOTICE + '。')
   }
   lines.push(`- 判定：${effective === null ? '尚无' : `${effective.level.toUpperCase()}（来源：${effective.source}）`}`)
   lines.push(`- 建议：${adviceFor(effective?.level ?? null)}`)
@@ -1944,6 +2063,11 @@ export function buildHandoffMarkdown({ state, sessionId, measurement = null, pre
 
   lines.push('## 2. 当前状态')
   lines.push('')
+  if (extra?.currentCard === true && extra.progress?.length > 0) {
+    lines.push('### 用户自述进度')
+    for (const item of extra.progress) lines.push('- ' + item)
+    lines.push('')
+  }
   lines.push('### 已完成')
   if (done.length === 0) lines.push(extra?.currentCard === true ? '- （当前卡未记录可核验的已完成事项；在原会话核对证据。）' : '- （未记录可核验的已完成事项。）')
   else for (const item of done) lines.push(`- ${item}`)

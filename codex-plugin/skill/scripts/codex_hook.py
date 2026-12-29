@@ -16,6 +16,7 @@ import recovery
 import delivery
 import behavior_check
 import context_card
+import withdraw
 
 
 def plain_request(prompt):
@@ -96,33 +97,66 @@ def remember_switch(state, turn_id):
         state["taskSwitches"] = (state.get("taskSwitches", []) + [turn_id])[-16:]
 
 
-def record_request(state, text, turn_id, switch, *, more_parts):
+def record_request(state, parts, turn_id, switch, plain):
+    facts = []
     if switch:
         sessions.begin_task(state)
         remember_switch(state, turn_id)
-    if not text:
-        return
+    if not parts:
+        return facts
+    text, offset, choices = parts[0]
+    trusted = context_card.trusted_turn(turn_id)
+    if trusted:
+        # A filtered excerpt can still have updated the task. Keep replay
+        # protection across begin_task(), without retaining any rejected text.
+        state["recordedTurns"] = (state.get("recordedTurns", []) + [context_card.pin_key(turn_id)])[-16:]
     if switch and len(switch[1]) <= 160:
-        sessions.add_pin(state, switch[1], "UserPromptSubmit", kind="objective")
+        facts.append(sessions.add_pin(state, switch[1], "UserPromptSubmit", kind="objective"))
     requests = state.setdefault("taskRequests", [])
     lines = text.splitlines()
-    excerpt = {"text": lines[0], "turn": turn_id, "at": time.time()}
-    # Only count eligible owner text, never filtered quotations or attachments.
-    if more_parts or any(line.strip() for line in lines[1:]):
+    excerpt = {"text": lines[0], "turn": turn_id, "at": time.time(), "sourceOffset": offset}
+    if len(parts) > 1 or any(line.strip() for line in lines[1:]) or (
+            not switch and plain.startswith((text + "\n", text + "\r\n"))
+            and context_card.natural_task.introduction(text.rstrip("。！；;!."), plain[len(text):].strip())):
         excerpt["omittedText"] = True
-    requests.append(excerpt)
-    del requests[:-16]
-    # A user-provided label is authoritative. Never infer progress or decisions from a tool call.
+    if choices.excerpt and (not choices.formatted or trusted):
+        requests.append(excerpt)
+        del requests[:-16]
+    # Preserve the original leading-label rule for objectives and progress.
+    # A subsequent choice on that line cannot also become a shareable label.
     labels = {"目标": "objective", "任务目标": "objective", "进度": "progress", "当前进度": "progress",
               "决策": "decision", "决定": "decision", "objective": "objective", "goal": "objective",
               "progress": "progress", "decision": "decision"}
-    for line in lines[:16]:
+    start, leading = 0, True
+    for line in text.splitlines(keepends=True)[:16]:
+        end = start + len(line)
+        line = line.rstrip("\r\n")
+        # The accepted switch already supplied the objective. Start the
+        # leading labels on the next line without changing source positions.
+        if switch and start == 0 and line.startswith(switch[0]) and not line[switch.end():].strip(" \t。！；;!."):
+            start = end
+            continue
+        indices = [i for i, pos in choices.starts.items() if start <= pos < end]
         match = re.fullmatch(r"\s*([\w ]+?)\s*[:：]\s*(.{1,160})", line)
-        if not match or not (kind := labels.get(match[1].casefold())) or not match[2].strip():
-            break  # Do not interpret a pasted note below the user's own request.
-        sessions.add_pin(state, match[2], "UserPromptSubmit", kind=kind)
+        kind = labels.get(match[1].casefold()) if match and match[2].strip() else None
+        leading = leading and bool(kind)
+        if leading and kind != "decision":
+            stop = choices.starts[indices[0]] - start if indices else len(line)
+            value = line[match.start(2):stop].strip()
+            if value:
+                facts.append(sessions.add_pin(state, value, "UserPromptSubmit", kind=kind))
+        can_pin = trusted if choices.formatted else leading
+        if can_pin:
+            for i in indices:
+                if i in choices.pins:
+                    source = f"{turn_id}#{i + offset}" if choices.formatted else "UserPromptSubmit"
+                    facts.append(sessions.add_pin(state, choices.pins[i], source, kind="decision"))
+        start = end
     if any(p.get("kind") == "objective" for p in state["pins"]):
-        return
+        return facts
+    if trusted and offset == 0 and (current_goal := context_card.natural_task.leading_current_goal(text)):
+        facts.append(sessions.add_pin(state, current_goal, "UserPromptSubmit", kind="objective"))
+        return facts
     clause = re.split(r"[，。；,;\n]", text, 1)[0].strip()
     goal = re.fullmatch(r"(?:本次)?(?:任务)?目标是\s*(.+)", clause)
     clause = goal[1] if goal else re.sub(r"^(?:请(?:你)?|帮我|按这个方案|please\s+)", "", clause, flags=re.I)
@@ -130,7 +164,8 @@ def record_request(state, text, turn_id, switch, *, more_parts):
         r"^(?:修复|实现|增加|新增|开发|重构|更新|检查|审核|审查|完善|生成|创建|编写|修改|优化|分析|测试|排查|设计|整理|"
         r"(?:fix|add|implement|build|create|update|review|audit|write|test|refactor|analyze)\b)", clause, re.I
     )) and not clause.endswith(("?", "？")):
-        sessions.add_pin(state, clause, "UserPromptSubmit", kind="objective")
+        facts.append(sessions.add_pin(state, clause, "UserPromptSubmit", kind="objective"))
+    return facts
 
 
 def natural_revision(state):
@@ -176,17 +211,19 @@ def context(event, text):
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
 
 
-def prompt(session_id, reason, root, epoch, state_dir=None):
+def prompt(session_id, reason, root, epoch, state_dir=None, file_generation=0):
     script = Path(__file__).resolve().with_name("guard.py")
     directory = sessions.state_directory(state_dir).resolve()
     # Do not reveal the stored evidence in the recall prompt.
+    generation = f'"fileReviewGeneration": {file_generation}, ' if file_generation else ""
     return (
         f"[ctx-guard] {reason}. Draft a JSON report in memory before reading files, history, pins or evidence. "
-        f'Include "sessionId": "{session_id}", "epoch": {epoch}, '
+        f'Include "sessionId": "{session_id}", "epoch": {epoch}, {generation}'
         '"objective" (string), "inProgress" (array), "decisions" (array of strings or objects with "decision"), '
         '"constraints" (array of objects with "text", "source", "certain"), '
         '"nextStep" (string), "verify" (array of planned command strings), and "unknowns" (array). '
-        'Recall each fact and constraint separately in its recorded wording. Compare the next step with user authorization. '
+        'Recall each fact and constraint separately in its recorded wording. For file rules, give each exact turn#sentence source. '
+        'Compare the next step with user authorization. '
         'Include phase and constraint ruleId/version if known. A report cannot change the confirmed phase or rules. '
         'List every write you can identify before lookup in "files" (objects with "path", "change", "reason"), not just examples. '
         'Use [] if none, mark fileListStatus partial when unsure. Never add later lookups to this first report. '
@@ -210,8 +247,30 @@ def prompt(session_id, reason, root, epoch, state_dir=None):
     )
 
 
+def check_command_source(payload, state_dir):
+    # Local commands normally bypass the prompt ledger. An edit of a
+    # recorded file turn must invalidate that attribution before any
+    # command (including a preview) can use it. New query IDs stay read-only.
+    turn = payload.get("turn_id")
+    if not isinstance(turn, str) or not withdraw.ID.fullmatch(turn):
+        return
+    try:
+        state = sessions.load(payload["session_id"], None, state_dir)
+    except sessions.SessionNotInitialized:
+        return
+    origin = state.get("fileOrigins", {}).get(turn)
+    if origin and not origin.get("conflict"):
+        sessions.mutate(payload["session_id"], state["root"],
+                        lambda s: withdraw.repeated_source(s, payload), state_dir)
+
+
 def handle(payload, state_dir=None):
+    # Invalidate a pending local review before read-only commands, subagent
+    # filtering, or any operation that could fail due to unavailable storage.
+    withdraw.interrupt()
     event = payload.get("hook_event_name")
+    if event == "Interrupt":
+        return {}
     agent = payload.get("agent_id")
     # Subagents share the parent's session id, but only contribute attributed file writes.
     if agent is not None and (not isinstance(agent, str) or not agent or event != "PostToolUse"):
@@ -228,6 +287,19 @@ def handle(payload, state_dir=None):
     share = None
     budget = None
     if event == "UserPromptSubmit" and isinstance(payload.get("prompt"), str):
+        preview = re.fullmatch("guard withdraw preview (" + withdraw.SOURCE.pattern + ")", payload["prompt"])
+        if (re.match(r"\s*(?:/?guard|\$ctx-guard)(?:\s|$)", payload["prompt"], re.I)
+                or re.search(r"(?:\bguard|\$ctx-guard)\s+memory\b", payload["prompt"], re.I)):
+            try:
+                check_command_source(payload, state_dir)
+            except (OSError, sqlite3.Error, ValueError, RuntimeError, AttributeError, KeyError, TypeError):
+                if preview:
+                    return {"decision": "block", "reason": withdraw.UNAVAILABLE}
+                return {"systemMessage": "账本不可用，未核对来源。请保留原限制。"}
+        if preview:
+            return {"decision": "block", "reason": withdraw.review_message(payload, state_dir, preview[1])}
+        if re.fullmatch(r"(?:/?guard|\$ctx-guard) withdraw(?: [^\r\n]*)?", payload["prompt"].strip(), re.I):
+            return {"systemMessage": withdraw.help_text(payload, state_dir)}
         budget = re.fullmatch(r"(?:/?guard|\$ctx-guard) budget(?: (.*))?", payload["prompt"].strip(), re.I)
         share = re.fullmatch(r"(?:/?guard|\$ctx-guard) share(?: (.*))?", payload["prompt"].strip(), re.I)
         # An explicit project note belongs to a separate store. It must never
@@ -267,7 +339,20 @@ def handle(payload, state_dir=None):
     plain = plain_request(payload.get("prompt")) if event == "UserPromptSubmit" and not command else ""
     switch, parts = context_card.natural_task.owned_scope(plain)
     # Check the whole message before retaining any individual source span.
-    requests = [(text, offset) for text, offset in parts if task_request(text)] if task_request(plain) else []
+    requests = [(text, offset, context_card.natural_task.Decisions(text, plain, source_offset=offset))
+                for text, offset in parts if task_request(text)] if task_request(plain) else []
+    # Unlike withdrawal verification, ordinary collection accepts unknown
+    # host metadata. Check for explicit assistant/tool attribution only.
+    other_speaker = (event == "UserPromptSubmit" and not command and not query and
+                     any(payload.get(key) in ("assistant", "tool") for key in ("role", "actor", "user_role", "source")))
+    if other_speaker:
+        # Keep independent file checks unverified, with their original
+        # sentence numbers. Rules for a different task do not belong here.
+        requests = [] if switch or not context_card.trusted_turn(payload.get("turn_id")) else [
+            (sentence, offset + index - 1, None)
+            for text, offset, choices in requests
+            for index, kind, sentence, _, uncertain in context_card.natural_task.extract(text, decisions=choices)
+            if kind == "constraint" and not uncertain and behavior_check.literal_file_rule(sentence)]
     request = requests[0][0] if requests else ""
     source = payload.get("source", "late") if event == "SessionStart" else "late"
 
@@ -297,13 +382,27 @@ def handle(payload, state_dir=None):
                 state["behaviorProbeEpoch"] = state["epoch"]
         state["recallPromptCount"] = state.get("recallPromptCount", 0) + 1
         state["lastRecallPromptSeq"] = state.get("promptSeq", 0)
-        return context(event, prompt(session_id, state["pending"], state["root"], state["epoch"], state_dir))
+        return context(event, prompt(session_id, state["pending"], state["root"], state["epoch"], state_dir,
+                                     state.get("fileReviewGeneration", 0)))
 
     def update(state):
         if event == "UserPromptSubmit":
             turn = payload.get("turn_id")
-            duplicate = turn and (turn in state.get("taskSwitches", []) or
-                                  any(r.get("turn") == turn for r in state.get("taskRequests", [])))
+            turn_key = context_card.pin_key(turn) if context_card.trusted_turn(turn) else None
+            duplicate = turn and (withdraw.repeated_source(state, payload) or turn in state.get("taskSwitches", []) or
+                                  (turn_key and any(turn_key in state.get(key, ()) for key in
+                                                    ("recordedTurns", "decisionTurns", "priorDecisionTurns",
+                                                     "factSourceTurns"))) or
+                                  any(r.get("turn") == turn for r in state.get("taskRequests", [])) or
+                                  any(r["source"].rsplit("#", 1)[0] == turn for r in state.get("archivedFileWithdrawals", [])))
+            if other_speaker:
+                # A replay can still dispute an earlier attribution above.
+                # Do not record a user turn, switch tasks or bind ownership.
+                if not duplicate and requests and not state.get("scopeChanged"):
+                    for sentence, offset, _ in requests:
+                        context_card.collect(state, sentence, turn, tool_cwd, offset)
+                    sessions.advance_revision(state)
+                return {}
             if (not command and not query and state.get("transferOffered")
                     and not keep_transfer(state, tool_cwd, turn, payload.get("prompt"), plain, duplicate)):
                 from portable_transfer import invalidate
@@ -322,6 +421,8 @@ def handle(payload, state_dir=None):
             if source != "compact":
                 state.pop("compactCursor", None)
         if event == "SessionStart":
+            state["fileReviewMain"] = (source in ("startup", "resume", "compact")
+                                       and withdraw.main_event(payload))
             if source == "startup" and state["source"] == "prompt":
                 state["source"] = "startup"
                 state["complete"] = (not state["shared"] and bool(state["head"])
@@ -438,11 +539,24 @@ def handle(payload, state_dir=None):
                 remember_switch(state, turn)
                 sessions.advance_revision(state)
             elif not duplicate:
-                record_request(state, request, turn, switch, more_parts=len(requests) > 1)
+                prior_pins = tuple(state["pins"])
+                facts = record_request(state, requests, turn, switch, plain)
             if request and not duplicate and (not paused or switch):
                 before = (list(state.get("contextHints", [])), natural_revision(state), state.get("hintOverflow"))
-                for text, source_offset in requests:
-                    context_card.collect(state, text, payload.get("turn_id"), tool_cwd, source_offset)
+                for text, source_offset, choices in requests:
+                    context_card.collect(state, text, turn, tool_cwd, source_offset, choices)
+                captured = [pin for pin in state["pins"] if all(pin is not old for old in prior_pins)]
+                # One digest per turn that actually added a decision. Superseding
+                # a decision archives it, so its source must remain replay-safe.
+                if turn_key and any(pin.get("kind") == "decision" for pin in captured):
+                    state.setdefault("decisionTurns", []).append(turn_key)
+                elif turn_key and not state.get("scopeChanged") and any(pin in state["pins"] for pin in facts):
+                    # Include restatements merged into an existing fact, after
+                    # dropping ambiguous decisions. One bounded list per session.
+                    state["factSourceTurns"] = (state.get("factSourceTurns", []) + [turn_key])[-64:]
+                if (len(requests) == 1 and requests[0][:2] == (plain, 0) and plain == payload["prompt"].strip()
+                        and state.get("taskRequests") and state["taskRequests"][-1]["turn"] == turn):
+                    withdraw.bind_turn(state, payload, plain, captured)
                 if before != (state.get("contextHints", []), natural_revision(state), state.get("hintOverflow")):
                     sessions.advance_revision(state)
             state["promptSeq"] = state.get("promptSeq", 0) + 1
@@ -503,7 +617,8 @@ def handle(payload, state_dir=None):
                 answer += behavior_check.status(state, context_card.entries(state))
             return context(event, answer)
         if command in ("status", "状态", "show"):
-            summary = (sessions.display_status(state, detailed=command == "show", state_dir=state_dir, live=True)
+            summary = (sessions.display_status(state, detailed=command == "show", state_dir=state_dir,
+                                               live=True, root=tool_cwd)
                        if state else sessions.unavailable_status("本会话尚未初始化", live=True))
             return context(event, "Reply with this read-only ctx-guard status. Skip recall and handoff for this query. "
                                   "If storage failed since that record, qualify it as historical.\n" + summary)

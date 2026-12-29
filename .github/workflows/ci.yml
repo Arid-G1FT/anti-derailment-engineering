@@ -45,6 +45,8 @@ jobs:
         run: node dsh-plugin/test/client.test.mjs
       - name: scoped context
         run: node dsh-plugin/test/beta.test.mjs
+      - name: owner review
+        run: node --test dsh-plugin/test/owner-review.test.mjs
 
   skill:
     name: skill tests

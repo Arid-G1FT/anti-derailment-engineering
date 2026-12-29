@@ -109,7 +109,7 @@ def peer_text(item, session):
                 return notice["status"].get("completed")
 
 
-def citations(text):
+def citations(text, item=None):
     for token in text.split("`")[1:-1:2]:
         match = re.fullmatch(r"([^\r\n:]{1,512})(?::\d[\d,:–-]*)?", token)
         if match:
@@ -139,7 +139,7 @@ def retained(stream, state, window, select=citations):
                 for item in payload["replacement_history"]
                 if item.get("type") == "message" and item.get("role") in ("user", "assistant")
                 for part in item["content"] if part.get("type") in ("input_text", "output_text")
-                for name in select(part["text"])}
+                for name in select(part["text"], item)}
     except (KeyError, AttributeError, TypeError, ValueError, RecursionError):
         return {}
 
@@ -197,26 +197,40 @@ def attach(state, result, stop):
         import behavior_check
         import context_card
         import natural_task
+        from session_state import retired_file_rows
         rows = list(context_card.entries(state))
         rules = behavior_check.rules(rows)
         by_text = {}
+        excluded = {row["text"].strip().rstrip("。.") for row in retired_file_rows(state)}
         for row in rows:
             matched = behavior_check.rules([row])
             if matched:
-                by_text.setdefault(row["text"].strip(), set()).add(matched[0][2])
-        # An exact line with multiple active source versions is ambiguous.
-        known = {line: ("file-rule", next(iter(ids))) for line, ids in by_text.items() if len(ids) == 1}
-        def select(text):
+                line = row["text"].strip().rstrip("。.")
+                if row.get("sourceStatus"):
+                    excluded.add(line)
+                turn = row["source"].rsplit("#", 1)[0] if row.get("factKind") == "constraint" else None
+                by_text.setdefault(line, set()).add((matched[0][2], turn))
+        # Text retained from a retired or unverified source cannot
+        # identify another active source, even on a later task.
+        known = {line: next(iter(ids)) for line, ids in by_text.items()
+                 if len(ids) == 1 and line not in excluded}
+        def select(text, item=None):
+            def reference(line):
+                if line in known:
+                    signature, turn = known[line]
+                    if turn is None or item is None or item.get("turn_id", turn) == turn:
+                        return "file-rule", signature
+
             yield from citations(text)
             for line in text.splitlines():
                 line = line.strip()
-                if (key := known.get(line)) is not None:
+                if (key := reference(line.rstrip("。."))) is not None:
                     yield key
                 # P1 keeps exact clauses rather than full paragraphs. Apply its
                 # same conservative segment/qualifier rules to a small line.
                 if len(line) <= 512:
                     for _, kind, sentence, _, uncertain in natural_task.extract(line):
-                        if kind == "constraint" and not uncertain and (key := known.get(sentence)) is not None:
+                        if kind == "constraint" and not uncertain and (key := reference(sentence)) is not None:
                             yield key
         all_refs = references(state, window, stop[1], select=select)
         state["behaviorSources"] = {"key": [state["epoch"], behavior_check.signature(rules)],

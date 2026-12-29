@@ -688,6 +688,24 @@ test('next step conflicts with a current file ban even when the report recalls i
   }
 })
 
+test('a file claim credited to a natural source cannot also verify an independent pin', () => {
+  const text = '禁止修改 alpha.txt'
+  const state = { ...baseState(), pins:[{text,seq:2}] }
+  const card = { items:[{id:'p2',kind:'ban',text,seq:2}], requirements:[], facts:[
+    {id:'n0-1-2',seq:0,text,kind:'constraint',status:'stated',source:{id:'m0',line:1,clause:2}},
+  ] }
+  const grade = (...sources) => {
+    const answer = report({constraints:sources.map(source => ({text,source,certain:true})),files:[]})
+    const result = checkTaskCard(card,answer)
+    const assessed = assessReport(state,answer,result)
+    return [result.missing,assessed.counts.pinsMatched,assessed.level]
+  }
+  assert.deepEqual(grade('n0-1-2'),[0,0,'red'])
+  assert.deepEqual(grade('p2'),[1,1,'yellow'])
+  assert.deepEqual(grade(''),[1,1,'yellow'])
+  assert.deepEqual(grade('n0-1-2','p2'),[0,1,'green'])
+})
+
 test('a planned edit recognizes local aliases without borrowing another workspace', () => {
   const text = 'Never edit proofs/locked-note.md'
   const card = { items: [{ kind: 'ban', text }], requirements: [] }
@@ -1002,7 +1020,8 @@ test('view is stable for unchanged state', () => {
   const second = buildView(state)
   assert.notEqual(first, second) // buildView returns a fresh object; the plugin caches it by state
   assert.equal(first.headline, second.headline)
-  assert.equal(first.v, 16)
+  assert.equal(first.v, 18)
+  assert.throws(() => stateSchema.parse({ ...state, v: 17 }), /unsupported/)
   assert.throws(() => stateSchema.parse({ ...state, v: 7 }), /unsupported/)
 })
 

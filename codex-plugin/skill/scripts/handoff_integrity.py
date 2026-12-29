@@ -45,6 +45,9 @@ def current_source(report, verdict, live):
             (live.get("constraintState") or {}).get("inactive") or
             not all(type(live.get(k)) is int for k in ("epoch", "revision"))):
         return False
+    generations = [item.get("fileReviewGeneration", 0) for item in (report, verdict, live)]
+    if any(type(value) is not int or value < 0 or value != generations[0] for value in generations):
+        return False
     return (type(live.get("recallRevision")) is int and live["recallRevision"] == verdict.get("recallRevision") and
             live["sessionId"] == report.get("sessionId") == verdict.get("sessionId") and
             live["epoch"] == report.get("epoch") == verdict.get("epoch") and
@@ -120,7 +123,7 @@ def inspect(report, verdict, live=None):
             ORDER.fullmatch(sources[0]["text"]) and sources[0].get("kind") in ("objective", "decision") and
             re.fullmatch(r"user:[A-Za-z0-9_-]{1,160}", str(sources[0].get("source", ""))) and
             set(report) <= {"objective", "nextStep", "sessionId", "epoch", "verdict", "constraints", "files",
-                            "inProgress", "decisions", "verify", "unknowns"} and
+                            "inProgress", "decisions", "verify", "unknowns", "fileReviewGeneration"} and
             all(report.get(field, []) == [] for field in
                 ("constraints", "files", "inProgress", "decisions", "verify", "unknowns")) and
             all(f["code"] in ("reversed_order", "narrowed_scope") for f in findings) and

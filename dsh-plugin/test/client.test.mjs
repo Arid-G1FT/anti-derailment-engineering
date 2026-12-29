@@ -22,6 +22,13 @@ async function loadClient(t) {
   }
   const React = {
     createElement: (...args) => ({ type: 'element', args }),
+    useRef(initial) {
+      return React.useState(() => ({current:initial}))[0]
+    },
+    useEffect(start) {
+      const [stop] = React.useState(start)
+      if (typeof stop === 'function') t.after(stop)
+    },
     useState(initial) {
       const index = cursor++
       if (!(index in hooks)) hooks[index] = typeof initial === 'function' ? initial() : initial
@@ -53,8 +60,62 @@ async function loadClient(t) {
     const textOf = (name) => elements.find(([, attrs]) => attrs?.className === name)?.[2]
     return { button, has, done: textOf('dcg_offer_done'), offer: textOf('dcg_offer_meta') }
   }
-  return { exports, render, remount: () => { hooks.length = 0 } }
+  return { exports, render, remount: () => { hooks.length = 0 }, begin: () => { cursor = 0 } }
 }
+
+test('owner review: the current dock requests a preview first, a main-view switch invalidates it', async t => {
+  const {exports,begin,remount}=await loadClient(t)
+  const requests=[], subscriptions=new Set()
+  let generation={id:1},mainView=1,slot
+  const source = read => ({getSnapshot:read,subscribe(fn){ subscriptions.add(fn);return ()=>subscriptions.delete(fn) }})
+  const services={
+    sessions:{ retainInfo:()=>source(()=>({retainedBy:{mainView}})) },
+    connection:{ isLoopback:true,interactions:'answer',generation:source(()=>generation),state:source(()=>'connected'),
+      rpc:{async call(channel,method,{args},signal) {
+        requests.push({channel,method,args,signal})
+        if(args.event)return {ok:true,value:{state:'refused'}}
+        return {ok:true,value:args.clause ? {state:'preview',view:'synthetic-view',display:'正待本机核对'} :
+          {state:'choices',choices:[{id:'n1-1-1',text:'禁止修改 alpha.txt'}]}}
+      }} },
+  }
+  exports.apply({slots:{inject:(_,fn)=>fn(),register(def){slot=def}},get:key=>services[key]})
+  const props={...slot.inject('A'),useProjection:()=>({windowsReview:true,compactions:0,lastCompaction:null,
+    probe:{status:'none'},effective:null,report:null,files:[],pins:[]})}
+  const find=(node,match)=>{
+    if (node?.args && match(...node.args)) return node.args
+    const children=Array.isArray(node) ? node : node?.args?.slice(2) ?? []
+    for (const child of children) { const row=find(child,match); if(row)return row }
+  }
+  const button=(node,label)=>find(node,(tag,_,name)=>tag==='button'&&name===label)?.[1]
+  const component=name=>tag=>typeof tag==='function' && tag.name===name
+  const dock=()=>{begin();return exports.ContextGuardDock(props)}
+  button(dock(),'详情').onClick()
+  const [Details,detailProps]=find(dock(),component('Details'))
+  const [Review,reviewProps]=find(Details(detailProps),component('ReviewControl'))
+  remount()
+  const render=()=>{begin();return Review(reviewProps)}
+  assert.equal(button(render(),'请求本机核验'),undefined)
+  assert.equal(requests.length,0)
+  await button(render(),'撤回限制').onClick()
+  await button(render(),'核对 n1-1-1').onClick()
+  assert.deepEqual(requests.map(r=>[r.channel,r.method,r.args.clause]),[
+    ['/api','contextGuardReview/preview',''],['/api','contextGuardReview/preview','n1-1-1'],
+  ])
+  await button(render(),'请求本机核验').onClick()
+  assert.deepEqual(requests.at(-1).args,{event:{sessionId:'A',view:'synthetic-view',operation:'requestLocalReview'}})
+  assert.equal(button(render(),'请求本机核验'),undefined)
+  await button(render(),'撤回限制').onClick()
+  await button(render(),'核对 n1-1-1').onClick()
+  const stale=button(render(),'请求本机核验')
+  mainView=0
+  for(const listener of subscriptions)listener()
+  generation={id:2}
+  mainView=1
+  assert.equal(requests.at(-1).signal.aborted,true)
+  await stale.onClick()
+  assert.equal(requests.length,5)
+  assert.equal(button(render(),'请求本机核验'),undefined)
+})
 
 test('client bundle loads and registers the context-guard dock', async (t) => {
   const { exports } = await loadClient(t)
