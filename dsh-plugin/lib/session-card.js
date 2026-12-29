@@ -1,5 +1,6 @@
-import { isDraftReference, resumesTask, textOfContent } from './core.js'
-import { naturalRows, addNatural, reportedText, foldedCondition, uncertain, beforeReference, referenceParts, prohibition, request } from './natural-facts.js'
+import { coversSourceClauses, isDraftReference, resumesTask, textOfContent } from './core.js'
+import { naturalRows, addNatural, explicitProgressRows, reportedText, foldedCondition, proposedTask, uncertain, beforeReference, referenceParts, prohibition, request, sourceSpans, withoutFileApproval, pendingDecisionHead, independentCommunication, manualHandoffGoal } from './natural-facts.js'
+import { fileRules } from './behavior-check.js'
 
 export const success = (text) => ({ kind: 'success', text })
 export const failure = (text) => ({ kind: 'error', text })
@@ -64,6 +65,19 @@ export function taskBoundary(text) {
 // Only discount a whole numeric line when deciding whether to pause a task.
 const draftUsage = /^- (?:当前计量：total≈|下一请求预估：|压缩次数：\d+；最近一次 (?:[\d/: .-]+|未知时间)，回收 ≈)\d+ tokens(?=\r?$)/gmu
 
+// A short confirmation or a separate step between independent file rules can
+// keep an existing task in scope. It never supplies a rule or changes a fact.
+const fileAside = text => independentCommunication.test(text) ||
+  /^(?:这条限制(?:仍然?有效|已(?:经)?确认生效|(?:没有|未)被?(?:撤回|撤销|取消|解除))|经我们?确认[之以]?后再提交)$/u.test(text)
+function continuesFileRules(rows) {
+  return rows.length > 0 && rows.every((row, i) => {
+    if (row.kind) return row.status === 'stated'
+    if (!fileAside(row.text) || !rows[i - 1] || !rows[i + 1]) return false
+    const [only, ban] = fileRules({ facts:[rows[i - 1], rows[i + 1]] })
+    return only?.op === 'only' && ban?.op === 'ban' && only.name.toLowerCase() !== ban.name.toLowerCase()
+  })
+}
+
 // Purpose-limited task boundary: the handoff auditor still uses taskBoundary.
 export function captureTaskBoundary(text, existing = false) {
   // A complete generated draft can exceed the free-text parser's input limit.
@@ -71,6 +85,7 @@ export function captureTaskBoundary(text, existing = false) {
     return { kind:containsCredential(text.replace(draftUsage, '')) ? 'unknown' : 'same' }
   }
   if (text.length > 8192 || containsCredential(text)) return { kind:'unknown' }
+  if (manualHandoffGoal(text)) return existing ? { kind:'same' } : { kind:'start', line:0, clause:0 }
   const scope = referenceParts(text, { scopeOnly:true })
   text = scope.prefix || text
   if (reportedText(text)) {
@@ -86,7 +101,12 @@ export function captureTaskBoundary(text, existing = false) {
       /^(?:(?!please\b|do\b|never\b|new\b|switch\b)[a-z][\w'-]*\s+){1,5}(?:said|says|told|writes|wrote|instructed|replied)\b/iu.test(text)
     return { kind:onlyQuotation || onlyReport ? 'same' : 'unknown' }
   }
+  if (proposedTask(text)) return { kind:existing ? 'same' : 'unknown' }
   const legacy = taskBoundary(text)
+  // A folded goal must pass the same scope check as an explicit switch.
+  // Otherwise freeze the previous card and retain its confirmed file vetoes.
+  if (legacy.kind === 'start' && foldedCondition(text) &&
+      !naturalRows(text, { owner:true }).some(r => r.startsTask && r.status === 'stated')) return { kind:'unknown' }
   if (legacy.kind === 'start' || resumesTask(text)) return legacy
   const rows = naturalRows(text, { owner:true })
   const explicit = rows.findLast(r => r.startsTask && r.status === 'stated')
@@ -96,7 +116,21 @@ export function captureTaskBoundary(text, existing = false) {
   const start = explicit ?? (!existing ? goal : undefined)
   if (start) return { kind:'start', line:start.line, clause:start.clause }
   if (existing && /[?？]$/u.test(text.trim())) return { kind:'same' }
-  return legacy.kind === 'same' || (rows.length && rows.every(r => r.kind)) ? { kind:'same' } : { kind:'unknown' }
+  if (legacy.kind === 'same' || (rows.length && rows.every(r => r.kind))) return { kind:'same' }
+  if (existing && !scope.prefix && !privateOrAuthority(text)) {
+    const lines = text.split(/\r?\n/u)
+    const lineCount = lines.filter(line => line.trim()).length
+    const progressLines = new Set(explicitProgressRows(text).map(row => row.line))
+    if (progressLines.size === lineCount) return { kind:'same' }
+    // A mixed update must account for each complete line at its original position.
+    if (progressLines.size && rows.length === lineCount && rows.every(row =>
+      row.clause === 0 && (progressLines.has(row.line) || row.kind === 'decision' && row.status === 'stated') &&
+      row.text === lines[row.line].trim().replace(/[。.!！?？;；]+$/u, ''))) return { kind:'same' }
+  }
+  if (existing && !scope.prefix && !uncertain.test(text) && !grantedAuthority.test(text) && continuesFileRules(rows)) {
+    return { kind:'same' }
+  }
+  return { kind:'unknown' }
 }
 
 // Without a task, a format is a local statement to verify, never a task fact.
@@ -105,6 +139,111 @@ export function draftFormatNote(text, seq) {
   const rows = naturalRows(text)
   if (rows.length !== 1 || rows[0].status !== 'stated' || rows[0].edit?.op !== 'set') return
   return '本会话用户陈述（任务待确认）：' + rows[0].text + ' · 来源 m' + seq
+}
+
+// A pending file instruction covers both source clauses for projection
+// purposes only. Neither half is a live or individually withdrawable rule.
+function pendingApproval(row) {
+  if (row?.kind !== 'constraint' || row.status !== 'candidate' || !row.source || typeof row.text !== 'string') return
+  const head = withoutFileApproval(row.text)
+  if (head === row.text || privateOrAuthority(head)) return
+  const parts = Array.from(sourceSpans(row.text))
+  if (parts.length === 2) return parts
+}
+
+function approvalClauses(facts) {
+  const covered = new Map()
+  for (const row of facts) {
+    for (const {line, clause, segment} of pendingApproval(row) ?? []) {
+      const number = line ? clause + 1 : row.source.clause + clause
+      const key = 'n' + row.seq + '-' + (row.source.line + line) + '-' + number
+      covered.set(key, {text:segment.trim().replace(/[。.]+$/u,'')})
+    }
+  }
+  return covered
+}
+
+// Use the original parser's offsets. Re-splitting a displayed line could
+// detach a qualifier or turn an example into an independent instruction.
+export function fileClause(session, card, id) {
+  const fact = card.facts.find(row => row.id === id)
+  if (!fact || !fileRules({ facts:[fact] }).length || fact.source.session !== session.id) return null
+  const event = session.eventAt(fact.seq)
+  const text = event && userText(event)
+  if (!text || event.seq !== fact.seq || event.data.content.length !== 1 ||
+      typeof event.data.id !== 'string' || !event.data.id || event.data.content[0].text.trimStart() !== event.data.content[0].text ||
+      /[\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]|[^\S \r\n]|\r(?!\n)/u.test(event.data.content[0].text) ||
+      reportedText(text) || privateOrAuthority(withoutFileApproval(text)) || uncertain.test(text)) return null
+  const line = fact.source.line
+  // Even a formerly valid card cannot detach a qualification on another
+  // line. Only a standalone rule at this exact source may be offered.
+  if (!naturalRows(text,{owner:true}).some(r => r.kind === 'constraint' && r.status === 'stated' &&
+      r.line + 1 === line && r.clause + 1 === fact.source.clause && r.text === fact.text)) return null
+  const legacyId = 'u' + fact.seq + '-' + line
+  const spans = Array.from(sourceSpans(text)).filter(part => part.line + 1 === line)
+  const selected = spans.find(part => part.clause + 1 === fact.source.clause)
+  if (!selected || selected.segment.trim().replace(/[。.!！;；]$/u,'') !== fact.text) return null
+  // A legacy goal or request can include the bans. Accept only independent
+  // siblings which the current card can retain at their original positions.
+  // A correction replaces the objective, not its independent siblings.
+  // Only trace the current goal back to its own original source line.
+  let origin = card.items.find(item => item.kind === 'goal' || item.kind === 'correction')
+  while (origin?.kind === 'correction') origin = origin.supersedes
+  const approvals = approvalClauses(card.facts)
+  let goal
+  for (const { clause,segment } of spans) {
+    const key = 'n' + fact.seq + '-' + line + '-' + (clause + 1)
+    const value = segment.trim().replace(/[。.!！;；]$/u,'')
+    const row = card.facts.find(r => r.id === key) ?? card.withdrawn?.find(r => r.id === key)
+    if (approvals.get(key)?.text === value) continue
+    if (row && row.text === value && fileRules({ facts:[{...row,status:'stated'}] }).length) continue
+    const explicit = goalLine.exec(value)
+    if (clause === 0 && (explicit && origin?.kind === 'goal' && origin.id === legacyId && origin.seq === fact.seq ||
+        row?.kind === 'goal' && row.status === 'stated' && row.text === value)) {
+      goal = explicit ? explicit[1].trim() : value
+      continue
+    }
+    return null
+  }
+  return { fact, event, legacyId, goal, original:selected.segment.trim() }
+}
+
+function currentRestrictions(session, card, changes) {
+  const gone = new Set(), lines = new Map()
+  const withdrawn = []
+  for (const change of changes) {
+    const target = fileClause(session,card,change.id)
+    if (!target || change.event !== target.event || change.version !== target.fact.version || gone.has(change.id)) continue
+    gone.add(change.id)
+    lines.set(target.legacyId,target.goal)
+    withdrawn.push({ ...target.fact,status:'withdrawn' })
+  }
+  if (!gone.size) return card
+  const facts = card.facts.filter(r => !gone.has(r.id))
+  const items = card.items.flatMap(item => {
+    if (!lines.has(item.id)) {
+      const matching = item.kind === 'ban' && item.id.startsWith('u') && facts.find(r =>
+        'u' + r.seq + '-' + r.source.line === item.id && r.kind === 'constraint' && r.status === 'stated' &&
+        item.text.replace(/[。.!！;；]$/u,'') === r.text && fileRules({ facts:[r] }).length)
+      return matching ? [{ ...item,id:matching.id,text:matching.text }] : [item]
+    }
+    const goal = lines.get(item.id)
+    return item.kind === 'goal' && goal ? [{ ...item,text:goal }] : []
+  })
+  // Preserve the surviving bans for the explicit-card self-check. Use the
+  // exact natural id/text, so recovery and action checks see one source.
+  for (const fact of facts) {
+    if (fact.kind === 'constraint' && fact.status === 'stated' &&
+        lines.has('u' + fact.seq + '-' + fact.source.line)) {
+      items.push({ id:fact.id,seq:fact.seq,kind:'ban',text:fact.text })
+    }
+  }
+  let candidateGoal = card.candidateGoal
+  if (candidateGoal && lines.has(candidateGoal.id)) {
+    const text = lines.get(candidateGoal.id)
+    candidateGoal = text ? { ...candidateGoal,text } : null
+  }
+  return { ...card,items,facts,candidateGoal,withdrawn }
 }
 
 /** Select explicit facts from the owned log. Other text remains available by lookup. */
@@ -116,6 +255,7 @@ export function readSessionCard(session, pins, scope) {
     return { facts: [], items: [], candidateGoal: null, requirements: [] }
   }
   const facts = []
+  const progress = []
   const items = new Map()
   const requirements = new Map()
   let goal = null
@@ -124,12 +264,25 @@ export function readSessionCard(session, pins, scope) {
     const original = userText(event)
     if (!original || containsCredential(original) || isDraftReference(original)) continue
     const text = beforeReference(original) || original
+    if (!reportedText(text) && proposedTask(text)) continue
     if (!Array.isArray(event.data.content) || !event.data.content.every(b => b?.type === 'text' && typeof b.text === 'string')) continue
-    if (scope) {
-      for (const row of naturalRows(original, { owner:true })) {
-        if (event.seq === first && (row.line < firstLine || row.line === firstLine && row.clause < firstClause)) continue
-        addNatural(facts, row, event.seq, session.id)
+    const progressRows = scope ? explicitProgressRows(original) : []
+    if (progressRows.length > 0) {
+      const leadingLines = textOfContent(event.data.content).match(/^\s*/u)[0].split('\n').length - 1
+      for (const row of progressRows) {
+        if (event.seq === first && (row.line < firstLine || row.line === firstLine && firstClause > 0) ||
+            privateOrAuthority(row.text)) continue
+        addNatural(progress, { ...row, line:row.line + leadingLines }, event.seq, session.id)
       }
+    }
+    // Only the original owner message can establish a receiving task.
+    // A later opener leaves the active task's objective in place.
+    const opening = event.seq === first && manualHandoffGoal(original)
+    const qualified = new Set()
+    for (const row of opening ? [opening] : naturalRows(original, { owner:true })) {
+      if (row.qualifiedBan) qualified.add(row.line)
+      if (!scope || event.seq === first && (row.line < firstLine || row.line === firstLine && row.clause < firstClause)) continue
+      addNatural(facts, row, event.seq, session.id)
     }
     if (reportedText(text) || foldedCondition(text)) continue
     for (const [index, entry] of text.split(/\r?\n/u).entries()) {
@@ -155,7 +308,7 @@ export function readSessionCard(session, pins, scope) {
         }
       } else if (taskGoal !== null) {
         goal = { ...source, kind: 'goal', text: taskGoal[1].trim() }
-      } else if (prohibition.test(line) && !uncertain.test(line)) {
+      } else if (prohibition.test(line) && !uncertain.test(line) && !qualified.has(index)) {
         // Literal owner pins are separate; an uncertain natural line must
         // never become a certain ban in a handoff check or compaction recovery.
         items.set(id, { ...source, kind: 'ban', text: line })
@@ -182,29 +335,63 @@ export function readSessionCard(session, pins, scope) {
     }
   }
   if (goal !== null) items.set(goal.id, goal)
-  return {
+  if (progress.length) {
+    // Progress counts leading blank lines. Natural facts keep their existing offsets.
+    const factIds = new Set(facts.map(row => row.id))
+    for (const row of progress) {
+      if (factIds.has(row.id)) row.id = 'progress' + row.id.slice(1)
+    }
+  }
+  const card = {
     facts,
     items: [...items.values()].sort((left, right) => priorities[left.kind] - priorities[right.kind] || right.seq - left.seq),
     candidateGoal: goal === null ? candidateGoal : null,
     requirements: [...requirements.values()],
+    ...(progress.length ? { progress } : {}),
   }
+  return scope?.withdrawn?.length ? currentRestrictions(session,card,scope.withdrawn) : card
+}
+
+export function ownerProgressText(card) {
+  return (card?.progress ?? []).map(({id, text, source}) =>
+    '用户陈述（未独立验证）：[' + id + '] ' + text + ' · 来源 ' + source.id)
 }
 
 // The manual draft consumes the same current card as the panel. Source text is
 // reference material, never a verified outcome or an execution grant.
 export function handoffCardSections(card) {
   const safe = (row) => typeof row?.text === 'string' && row.text !== '' && !privateOrAuthority(row.text)
-  const items = (card?.items ?? []).filter(safe)
-  const facts = (card?.facts ?? []).filter(safe)
-  const cite = (row) => `[${row.id}] ${row.text}${row.source?.id ? ' · 来源 ' + row.source.id : ''}${row.version ? ' · v' + row.version : ''}`
+  const facts = (card?.facts ?? []).filter(row => {
+    if (safe(row) || pendingApproval(row)) return true
+    if (row?.kind !== 'decision' || row.status !== 'candidate' || !row.source ||
+        typeof row.text !== 'string' || containsCredential(row.text)) return false
+    const head = pendingDecisionHead(row.text)
+    return !!head && !privateOrAuthority(head)
+  })
+  const suffix = row => (row.source?.id ? ' · 来源 ' + row.source.id : '') + (row.version ? ' · v' + row.version : '')
+  const cite = row => `[${row.id}] ${row.text}${suffix(row)}`
   const stated = (kind) => facts.filter(row => row.kind === kind && row.status === 'stated')
+  const live = new Map(stated('constraint').map(row => [row.id, row]))
+  const covered = new Map([...live, ...approvalClauses(facts)])
+  // Keep the complete line if even one sibling lacks a current, safe citation.
+  const items = (card?.items ?? []).filter(safe).flatMap(row => {
+    if (!live.size || !row.id?.startsWith('u') || row.supersedes) return [row]
+    const parts = Array.from(sourceSpans(row.text))
+    const first = row.kind === 'goal' ? parts.shift() : null
+    if (!coversSourceClauses(row.id, parts, covered)) return [row]
+    return first ? [{ ...row, text:first.segment.trim() }] : []
+  })
   const goal = items.find(row => row.kind === 'goal' || row.kind === 'correction')
   const naturalGoals = stated('goal')
   const objective = goal ?? (naturalGoals.length === 1 ? naturalGoals[0] : null)
   const constraints = new Map()
-  for (const row of [...items.filter(row => row.kind === 'ban'), ...stated('constraint')]) {
+  const cited = new Set()
+  for (const row of [...items.filter(row => row.kind === 'ban'), ...live.values()]) {
+    if (cited.has(row.id)) continue
+    cited.add(row.id)
     const key = row.text.replace(/[。.!！?？;；]+$/u, '')
-    if (!constraints.has(key)) constraints.set(key, cite(row))
+    const previous = constraints.get(key)
+    constraints.set(key, previous ? `${previous} · 同文 [${row.id}]${suffix(row)}` : cite(row))
   }
   const pending = facts.filter(row => row.kind === 'pending' || row.status !== 'stated')
     .filter(row => row.kind !== 'decision')
@@ -215,6 +402,7 @@ export function handoffCardSections(card) {
   return {
     objective: objective ? cite(objective) : null,
     acceptance: stated('acceptance').map(cite),
+    progress: objective ? ownerProgressText(card) : [],
     decisions: facts.filter(row => row.kind === 'decision').map(row =>
       `${row.status === 'stated' ? '用户陈述' : row.status === 'withdrawn' ? '已撤回' : '待核对'}：${cite(row)}`),
     constraints: [...constraints.values()],
@@ -281,10 +469,17 @@ export function lookupSession(session, card, verb, input, pins = []) {
   // list, independently of panel order, filtering or the shortened preview.
   const position = (item) => pins.findIndex(pin =>
     item.id === `p${pin.seq}` && item.seq === pin.seq && item.text === pin.text) + 1
-  const cardItems = [...card.items, ...card.requirements, ...(card.facts ?? [])]
+  const cardItems = [...(card.withdrawn ?? []), ...card.items, ...card.requirements, ...(card.facts ?? [])]
   if (card.candidateGoal !== null) cardItems.push({ ...card.candidateGoal, status: 'candidate' })
   if (verb === 'read') {
     const entry = cardItems.find((item) => item.id === input)
+    const progress = card.progress?.filter(item => item.id === input && item.source.session === session.id) ?? []
+    if (progress.length) {
+      if (entry || progress.length > 1) {
+        return failure(`此编号对应多个当前条目。请用 /guard read ${progress[0].source.id} 核对原话。`)
+      }
+      return success(ownerProgressText({ progress })[0])
+    }
     if (entry) {
       const line = lookupLine(entry, excerpt(entry.text, 4000))
       const n = position(entry)

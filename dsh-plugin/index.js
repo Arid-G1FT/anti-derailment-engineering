@@ -24,6 +24,8 @@ import { reconcileTaskCard } from './lib/card-host.js'
 import { finalDelivery, describe as describeDelivery } from './lib/final-delivery.mjs'
 import { createReadLedger } from './lib/read-evidence.js'
 import { projectScope } from './lib/project-scope.js'
+import { installOwnerReview } from './lib/owner-review.js'
+import { reviewPackaged } from './lib/windows-review.js'
 import { dshSourceWitnesses } from './lib/transfer-witness.js'
 import { dshRows, runTransfer } from './lib/transfer.js'
 import { defaultMemoryDir, executeMemory } from './lib/project-memory.js'
@@ -32,6 +34,7 @@ import { availableRules, probeInputs, recoveryStatus, recoveryText, latestCompac
 import {
   ADVICE_MARKER,
   HANDOFF_SCOPE_NOTICE,
+  HANDOFF_WITHDRAWAL_NOTICE,
   DRAFT_PIN_NOTICE,
   PROBE_MARKER,
   PROBE_SOURCE,
@@ -56,6 +59,7 @@ import {
   initialGuardState,
   isDraftReference,
   matchesAuditCompaction,
+  currentReview,
   parseGuardCommand,
   parseReport,
   parseCompleteReport,
@@ -188,6 +192,7 @@ function cacheView(state) {
   const cached = VIEW_CACHE.get(state)
   if (cached && cached.report === visible.report) return cached.view
   const view = buildView(visible)
+  if (reviewPackaged && state.auditRevision > 0) view.windowsReview = true
   VIEW_CACHE.set(state, { report: visible.report, view })
   return view
 }
@@ -236,6 +241,7 @@ export function apply(ctx, config) {
   const draftHints = new WeakMap()
   const compactTasks = new WeakMap()
   const pendingAudits = new WeakMap()
+  const foreground = new WeakMap()
   const reportedAudits = new WeakMap()
   const activeAudits = new WeakMap()
   const autoAttempts = new WeakMap() // one attempt per unchanged evidence version; never store conversations
@@ -253,11 +259,24 @@ export function apply(ctx, config) {
   // their projection. Show the new target without minting a receipt.
   const latestHandoffs = new WeakMap()
   ctx.on('agent/inbox/discarded', ({ agent, message }) => {
+    const question = foreground.get(agent.session)
+    if (question && !question.admitted && question.id === message?.id) foreground.delete(agent.session)
     if (message?.id && latestHandoffs.get(agent.session)?.id === message.id) {
       latestHandoffs.set(agent.session, { id: message.id, status: 'cancelled' })
     }
   })
+  const reviewedTask = (session, state) => {
+    const task = session && tasks.get(session)
+    return task && task.through === undefined && !guestTurns.has(session) && session.id === state.sessionId &&
+      session.header?.cwd === state.cwd && task.project === projectScope(session) ? task : null
+  }
+  const needsReviewScope = (session, state) => state.reviewSeq != null &&
+    (!reviewedTask(session, state) || !isMainSession(session) || !isOwner())
   const commandStatus = (session, state) => {
+    if (needsReviewScope(session, state)) {
+      return buildStatusText({ ...state, report:null, userVerdict:null, handoff:null }) +
+        '\n- 本次会话的原任务范围待确认。请核对原话和仍生效的限制，再明确当前目标。旧核对不会延续。'
+    }
     const latest = latestHandoffs.get(session)
     if (latest?.status === 'cancelled') {
       return buildStatusText({ ...state, handoff: null }) + '\n- 最近的交接请求已取消。请勿把旧文件当作本次成稿。'
@@ -269,10 +288,36 @@ export function apply(ctx, config) {
     return buildStatusText({ ...state, handoff: latest })
   }
 
+  // A replay can retain a later verdict while losing the live task on
+  // which it depended. Keep that history in the fold, not in current views.
+  const reviewState = (state) => {
+    if (state.reviewSeq == null && !state.report?.questionId) return state
+    let session
+    try { session = ctx.agents.get(state.sessionId)?.session } catch { /* detached snapshot */ }
+    if (state.report?.questionId) state = foregroundState(session, state)
+    if (state.reviewSeq == null) return state
+    const task = reviewedTask(session, state)
+    if (task) {
+      const report = state.report?.seq < task.first ? null : state.report
+      const userVerdict = state.userVerdict?.seq < task.first ? null : state.userVerdict
+      // The log has no dispatch event for a fork or an undelivered question.
+      // Keep an old due slot only for its live task and unstarted first check.
+      const compact = compactTasks.get(session)
+      const seq = state.probe.forCompactionSeq
+      if (state.probe.status === 'due' && seq < state.reviewSeq &&
+          (compact?.task !== task || compact.seq !== seq || compact.startedAtSeq <= state.reviewSeq)) {
+        return { ...state, report, userVerdict, probe: { ...state.probe, status: 'none', forCompactionSeq: null } }
+      }
+      return report === state.report && userVerdict === state.userVerdict ? state : { ...state, report, userVerdict }
+    }
+    return { ...state, report:null, userVerdict:null, handoff:null, firstAudit:null,
+      probe:{ ...state.probe, status:'历史自检，当前任务待核验' } }
+  }
+
   /** Read the guard projection state; never throw into a command or event handler. */
   const readState = (session) => {
     try {
-      return scopedState(ctx.sessionProjections.stateOf(session, 'contextGuard') ?? initialGuardState(session.header))
+      return scopedState(reviewState(ctx.sessionProjections.stateOf(session, 'contextGuard') ?? initialGuardState(session.header)))
     } catch (error) {
       logger.warn(`dsh-context-guard: cannot read projection state: ${String(error)}`)
       return initialGuardState(session.header)
@@ -411,12 +456,41 @@ export function apply(ctx, config) {
 
   const auditScope = (session) => {
     const task = currentTask(session)
-    return { task, changed: task?.changed, project: projectScope(session), revision: readState(session).auditRevision }
+    const head = task && projectScope(session, { withHead:true })
+    return { task, changed:task?.changed, project:task?.project ?? projectScope(session),
+      head:head?.head, revision:readState(session).auditRevision }
   }
-  const matchesScope = (session, scope) => {
-    if (!scope || guestTurns.has(session) || scope.revision !== readState(session).auditRevision) return false
+  const matchesScope = (session, scope, state) => {
+    if (!scope || guestTurns.has(session) || scope.revision !== (state ?? readState(session)).auditRevision) return false
     const task = currentTask(session)
-    return scope.task === task && scope.changed === task?.changed && scope.project === projectScope(session)
+    if (scope.task !== task || scope.changed !== task?.changed) return false
+    if (!task) return scope.project === projectScope(session)
+    const origin = session.eventAt?.(task.first)
+    const head = projectScope(session, {withHead:true})
+    return origin?.seq === task.first && Boolean(userText(origin)) &&
+      head?.scope === scope.project && head.head === scope.head
+  }
+
+  const compareTask = (session, state, task, report) => task === null ? null :
+    checkTaskCard(readSessionCard(session, trustedPins(session, state), task), report, session.header?.cwd)
+
+  // Keep the replayable fold free of task material. Only a live, admitted
+  // question can resolve a provisional answer, for both commands and the dock.
+  const foregroundState = (session, state) => {
+    const question = foreground.get(session)
+    const report = state.report
+    if (!question?.admitted || question.id !== report.questionId || question.agent !== agentOf(session) ||
+        !matchesScope(session, question.scope, state) || !matchesAuditCompaction(question.target, state.lastCompaction) ||
+        (question.answer && question.answer.seq !== report.seq)) {
+      const probe = state.probe.answerSeq === report.seq
+        ? { ...state.probe, status:'历史自检，当前任务待核验' } : state.probe
+      return { ...state, report:null, probe }
+    }
+    if (!question.answer) {
+      const check = compareTask(session, state, question.scope.task, report)
+      question.answer = { seq: report.seq, assessment: assessReport(state, report, check) }
+    }
+    return { ...state, report:{ ...report, assessment:question.answer.assessment } }
   }
 
   const actionInput = exec => {
@@ -457,9 +531,12 @@ export function apply(ctx, config) {
     return decision
   }, { prepend: true })
 
-  const auditTarget = (session) => {
-    const compaction = readState(session).lastCompaction
-    return { guardCompactionId: compaction?.compactionId ?? null, guardCompactionSeq: compaction?.seq ?? null }
+  const beginAudit = (session) => {
+    const { lastCompaction:compaction, reviewSeq } = readState(session)
+    const compact = compactTasks.get(session)
+    if (compact && compact.seq === compaction?.seq) compact.startedAtSeq ??= session.seq
+    return { guardCompactionId: compaction?.compactionId ?? null, guardCompactionSeq: compaction?.seq ?? null,
+      ...(reviewSeq == null ? {} : { guardReviewSeq:reviewSeq }) }
   }
 
   // The native fork copies only through the last completed turn. A manual
@@ -527,6 +604,48 @@ export function apply(ctx, config) {
     }
     if (decision.kind === 'reject' || signal.aborted) return decision
     const session = agent.session
+    const isQuestion = row => row.source?.kind === PROBE_SOURCE && (row.source.guardAuditRevision !== undefined ||
+      (row.source.form !== 'notice' && row.source.guardCompactionSeq !== undefined) ||
+      (Array.isArray(row.content) && row.content.some(b => typeof b?.text === 'string' && b.text.includes(PROBE_MARKER))))
+    // A checkpoint is local bookkeeping, never model input. Queued foreground
+    // questions and handoffs from an earlier revision cannot run later.
+    if (decision.messages.some(row => row.source?.kind === PROBE_SOURCE)) {
+      const state = readState(session)
+      const sameTask = decision.messages.every(input => input.source?.kind !== 'user' ||
+        (Array.isArray(input.content) && input.content.every(b => b?.type === 'text' && typeof b.text === 'string') &&
+          resumesTask(userText({ type:'user/message', data:input }))))
+      const admitQueued = row => {
+        if (isQuestion(row)) {
+          const question = foreground.get(session)
+          if (!question || question.id !== row.id || question.admitted) return false
+          const valid = sameTask && !decision.messages.some(m => m.source?.guardDraft) &&
+            question.agent === agent && agentOf(session) === agent && row.role === 'user' &&
+            row.source.principal === undefined && row.source.form === undefined && row.source[REPORT_FIELD] === undefined &&
+            !needsReviewScope(session, state) &&
+            matchesScope(session, question.scope, state) && matchesAuditCompaction(question.target, state.lastCompaction) &&
+            matchesAuditCompaction(row.source, state.lastCompaction) && row.source.guardAuditRevision === state.auditRevision &&
+            Array.isArray(row.content) && row.content.length === 1 &&
+            row.content[0]?.type === 'text' && row.content[0].text === question.prompt
+          if (valid) question.admitted = true
+          else foreground.delete(session)
+          return valid
+        }
+        if (row.source.guardDraft === undefined) return true
+        if (state.reviewSeq == null && !row.source.guardDraftBound) return true
+        const queued = latestHandoffs.get(session)
+        if (!queued?.admit || queued.id !== row.id) return false
+        const valid = queued.admit(agent,row,state) && sameTask
+        delete queued.admit
+        if (!valid) {
+          latestHandoffs.set(session,{ id:row.id, status:'cancelled' })
+          handoffCheck.cancel(session)
+        }
+        return valid
+      }
+      const valid = decision.messages.filter(row => row.source?.kind !== PROBE_SOURCE ||
+        (!row.source.guardRecheck && currentReview(state,row.source) && admitQueued(row)))
+      if (valid.length !== decision.messages.length) decision = { ...decision,messages:valid }
+    }
     if (decision.messages.some(row => row.source?.guardHandoff)) {
       const admitted = admitHandoffReceipts(decision.messages, session.id, readState(session).handoff)
       decision = { ...decision, messages: admitted }
@@ -543,11 +662,14 @@ export function apply(ctx, config) {
     const sameScope = isMainSession(session) && continuing && task === captured?.task
     const active = readState(session).lastCompaction
     const pending = pendingAudits.get(session)
+    // A verdict can quote a conflicting filename. A recovery can also
+    // reintroduce omitted pins or supply answers to the foreground check.
+    const dedicated = messages.some(row => row.source?.guardDraft || isQuestion(row))
     const filtered = messages.filter((row) => !legacy(row) && (!notice(row) ||
-      (pending?.id === row.id && (continuing || (users.length === 0 && pending.wake)) &&
+      (!dedicated && pending?.id === row.id && (continuing || (users.length === 0 && pending.wake)) &&
         matchesScope(session, pending.scope) && matchesAuditCompaction(row.source, active))))
     const accepted = filtered.length === messages.length ? decision : { ...decision, messages: filtered }
-    if (!sameScope || task === null || !captured.ready || filtered.length === 0 || active?.compactionId !== captured.id) return accepted
+    if (dedicated || !sameScope || task === null || !captured.ready || filtered.length === 0 || active?.compactionId !== captured.id) return accepted
     const compaction = latestCompaction(session)
     if (compaction?.id !== captured.id) return accepted
     const card = readSessionCard(session, trustedPins(session, readState(session)), task)
@@ -565,12 +687,23 @@ export function apply(ctx, config) {
     if (typeof agent?.followup !== 'function') {
       throw new Error('the live agent does not accept follow-up messages')
     }
-    agent.followup(
-      createInboxMessage({
-        content: [{ type: 'text', text: buildProbePrompt(reason) }],
-        source: { kind: PROBE_SOURCE, ...auditTarget(agent.session) },
-      }),
-    )
+    const session = agent.session
+    const scope = auditScope(session)
+    const target = beginAudit(session)
+    const prompt = buildProbePrompt(reason)
+    const message = createInboxMessage({
+      content: [{ type:'text', text:prompt }],
+      source: { kind:PROBE_SOURCE, ...target, guardAuditRevision:scope.revision },
+    })
+    const previous = foreground.get(session)
+    foreground.set(session, { id:message.id, agent, scope, target, prompt })
+    try {
+      agent.followup(message)
+    } catch (error) {
+      if (previous) foreground.set(session, previous)
+      else foreground.delete(session)
+      throw error
+    }
   }
 
   /** Resolve an optional host service without failing when it is absent. */
@@ -622,6 +755,7 @@ export function apply(ctx, config) {
       // Current hosts accept a flat spec. Keep the same input for older hosts
       // without retrying a potentially billable activation.
       const scope = auditScope(session)
+      if (!matchesScope(session, scope)) return null
       const request = { prompt: [{ type: 'text', text: buildProbePrompt(reason) }], parent: agent }
       attempted?.()
       activation = await subagents.startActivation({
@@ -649,9 +783,7 @@ export function apply(ctx, config) {
         return null
       }
       if (!matchesScope(session, scope)) return null
-      const task = scope.task
-      const cardCheck = task === null ? null :
-        checkTaskCard(readSessionCard(session, trustedPins(session, state), task), report, session.header?.cwd)
+      const cardCheck = compareTask(session, state, scope.task, report)
       return { report, scope, cardCheck, assessment: assessReport(state, report, cardCheck) }
     } finally {
       clearTimeout(timer)
@@ -731,6 +863,12 @@ export function apply(ctx, config) {
   const requestHandoff = (session, agent) => {
     if (agent === undefined || typeof agent.followup !== 'function') return false
     const state = readState(session)
+    const task = currentTask(session)
+    if (state.reviewSeq != null && (!task || !isOwner() || guestTurns.has(session) || !isMainSession(session))) return false
+    const changed = task?.changed
+    // Pins enter the request only via the scope and wording checks below.
+    // A matching owner statement still has its own independent source.
+    const selection = task?.withdrawn?.length ? readSessionCard(session, [], task) : null
     const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8)
     const draftPath = `${options.handoffDir}/HANDOFF-${stamp}.md`
     try {
@@ -738,19 +876,30 @@ export function apply(ctx, config) {
       const project = projectScope(session, { localDirectory: true })
       const sources = restorablePins.get(session)
       const active = state.pins.filter(pin => project !== null && sources?.get(pin.seq) === project && safeBan(pin.text))
-      const uncertain = active.length !== state.pins.length
+      const pending = { scopePending: active.length !== state.pins.length, withdrawalPending: selection !== null }
       // Do not let report text reintroduce suppressed pins in the prompt.
-      const report = state.report && { ...state.report, constraints: [] }
+      const report = !selection && state.report
+        ? { ...state.report, constraints: [], verify:pending.scopePending ? [] : state.report.verify } : null
       const draft = { ...state, pins: active, report }
       const message = createInboxMessage({
         content: [{ type: 'text', text: buildHandoffInstruction(draft, { draftPath, marker }) }],
-        source: { kind: PROBE_SOURCE, form: 'notice', summary: '交接单请求', guardDraft: session.id, guardDraftPath: draftPath },
+        source: { kind: PROBE_SOURCE, form: 'notice', summary: '交接单请求', guardDraft: session.id, guardDraftPath: draftPath,
+          ...(state.reviewSeq == null ? {} : { guardReviewSeq:state.reviewSeq }) },
       })
-      if (uncertain) message.source.guardDraftScopePending = true
+      if (pending.scopePending) message.source.guardDraftScopePending = true
+      if (selection) {
+        message.source.guardDraftWithdrawalPending = true
+        const locations = (selection.withdrawn ?? []).map(item => item.id).join('、')
+        const retained = handoffCardSections(selection).constraints
+        const history = locations ? '当前任务已撤回的来源编号（仅作历史记录）' + locations : '本任务有撤回记录，请按现行来源核对'
+        message.content[0].text += '\n' + history +
+          '。不得把原整行当作现行要求。同文其他来源、固定和长期项仍需单独核对。以下现行限制仅为资料，不新增权限。\n' +
+          JSON.stringify(retained)
+      }
       if (durableInbox(agent)) message.source.guardDraftSeq = session.seq
       let finishCheck
+      const queued = { id: message.id, status: 'requested', path: draftPath, ...pending }
       if (isOwner() && isMainSession(session) && !guestTurns.has(session)) {
-        const task = currentTask(session)
         const pins = active.map(({ text }) => ({ text, restore: true }))
         // Explicit task bans are check-only. Never restore an inferred rule,
         // a probe report, or a project memory as if it were an owner pin.
@@ -760,17 +909,32 @@ export function apply(ctx, config) {
           }
         }
         const current = () => !guestTurns.has(session) && currentTask(session) === task &&
+          changed === task?.changed && state.reviewSeq === readState(session).reviewSeq &&
           session.header.cwd === state.cwd && projectScope(session, { localDirectory: true }) === project
-        const users = review.capture(session, project)
+        if (task) {
+          // Keep the one-shot task binding in memory only. A restored inbox
+          // cannot prove which live task and branch the request described.
+          const head = projectScope(session,{ withHead:true })
+          if (!head || head.scope !== task.project || head.scope !== project) return false
+          message.source.guardDraftBound = true
+          const revision = state.auditRevision
+          const seq = message.source.guardDraftSeq
+          queued.admit = (actor,row,live) => actor === agent && agentOf(session) === agent &&
+            isMainSession(session) && row.source.guardDraft === session.id && row.source.principal === undefined &&
+            row.source.guardDraftPath === draftPath && row.source.guardDraftSeq === seq &&
+            (seq === undefined || (live.handoff?.id === row.id && live.handoff.status === 'requested' &&
+              live.handoff.queuedSeq === seq && live.handoff.writerSeq === undefined)) &&
+            live.auditRevision === revision && current() && projectScope(session,{ withHead:true })?.head === head.head
+        }
+        const users = selection ? [] : review.capture(session, project)
         let route
         try {
           const selected = agent.model?.current?.()
           if (selected) route = { provider: selected.provider, model: selected.model }
         } catch { /* unavailable */ }
-        finishCheck = handoffCheck.track(agent, message, draftPath, { pins, marker, current, uncertain, users, route })
+        finishCheck = handoffCheck.track(agent, message, draftPath, { pins, marker, current, ...pending, users, route })
       }
       const previous = latestHandoffs.get(session)
-      const queued = { id: message.id, status: 'requested', path: draftPath, scopePending: uncertain }
       latestHandoffs.set(session, queued)
       try {
         agent.followup(message)
@@ -783,7 +947,7 @@ export function apply(ctx, config) {
         throw error
       }
       finishCheck?.(true)
-      return { id: message.id, target: handoffTargetLabel(state.cwd, draftPath), uncertain }
+      return { id: message.id, target: handoffTargetLabel(state.cwd, draftPath), ...pending }
     } catch {
       logger.warn('dsh-context-guard: cannot confirm the handoff request')
       return false
@@ -856,7 +1020,7 @@ export function apply(ctx, config) {
     if (reason !== 'compaction' && timers.has(session.id)) return
     const now = Date.now()
     const state = readState(session)
-    if (state.probe.status === 'queued') return
+    if (state.probe.status === 'queued' || needsReviewScope(session, state)) return
     const epoch = state.lastCompaction?.seq ?? null
     if (activeAudits.get(session) === epoch) return
     const pending = pendingAudits.get(session)
@@ -904,7 +1068,7 @@ export function apply(ctx, config) {
           return
         }
         try {
-          const target = auditTarget(session)
+          const target = beginAudit(session)
           const outcome = await runBackgroundProbe(session, agent, reason, () => { if (budget) budget.issued = 1 })
           if (outcome !== null && matchesAuditCompaction(target, readState(session).lastCompaction) &&
               deliverVerdict(agent, outcome, target)) {
@@ -945,6 +1109,10 @@ export function apply(ctx, config) {
     if (state.probe.forCompactionSeq !== compactionSeq) return
     if (state.lastCompaction?.seq !== compactionSeq) return
     if (state.lastCompaction?.failed === true) return
+    // A new task may arrive while the delay timer is still pending.
+    // Amendments of the original task retain the unstarted first check.
+    const captured = compactTasks.get(session)
+    if (isMainSession(session) && (captured?.seq !== compactionSeq || captured.task !== currentTask(session))) return
     // Compaction rewrote memory: probe even if a pressure check just ran.
     runAutoProbe(session, 'compaction', true)
   }
@@ -1038,7 +1206,7 @@ export function apply(ctx, config) {
     apply: applyGuardEvent,
     wire: {
       viewSchema,
-      view: cacheView,
+      view: state => cacheView(reviewState(state)),
     },
   })
 
@@ -1050,6 +1218,7 @@ export function apply(ctx, config) {
     if (actor?.name === 'read') liveReads.observed(readScope(actor.agent?.session), serviceOf('fs'), target, observation, actor)
   })
   registerHandoffRoute()
+  installOwnerReview(ctx, { tasks,agentOf,isMainSession,trustedPins,guestTurns,compactTasks })
 
   // Triggers: a successful compaction means working memory was rewritten;
   // context pressure and the step interval catch long sessions that never
@@ -1062,6 +1231,15 @@ export function apply(ctx, config) {
     }
     const type = event?.type
     if (type === 'agent/inbox/spliced') {
+      if (event.data?.inserted?.[0]?.source?.guardRecheck && readState(session).reviewSeq === event.seq) {
+        pendingAudits.delete(session)
+        foreground.delete(session)
+        reportedAudits.delete(session)
+        latestHandoffs.delete(session)
+        acceptedTransfers.delete(session)
+        senderWitnesses.retire(session.id)
+        handoffCheck.cancel(session)
+      }
       const pending = pendingAudits.get(session)
       if (pending && event.data?.inserted?.[0]?.id === pending.id && readState(session).report?.seq === event.seq) {
         reportedAudits.set(session, { scope: pending.scope, seq: event.seq })
@@ -1170,7 +1348,7 @@ export function apply(ctx, config) {
     description:
       '上下文交接哨兵：压缩后做三项行为自检（约束 / 已改文件 / 下一步+验证命令），判定 🟢🟡🔴 并生成交接单',
     input: {
-      hint: '[panel|find <文本>|read <id>|memory|transfer|status|check|reconcile|pin <约束>|handoff|reset]',
+      hint: '[panel|find <文本>|read <id>|memory|transfer|status|check|reconcile|pin <约束>|withdraw|handoff|reset]',
     },
     handler: async (invocation) => {
       const { agent, rawInput } = invocation
@@ -1179,6 +1357,12 @@ export function apply(ctx, config) {
       }
       const session = agent.session
       const command = parseGuardCommand(rawInput)
+
+      if (command.verb === 'withdraw') {
+        if (!ownerCommand(agent, invocation) || guestTurns.has(session)) return failure('请回到机主的主会话。')
+        if (!reviewPackaged) return success('此环境仅可查看。请用 /guard panel 核对限制。只有 Windows 专用包能在哨兵条详情提供“撤回限制”，需本人核对原话并通过 Windows Hello。')
+        return success('此命令只显示帮助。请在机主页面的哨兵条展开详情，选择“撤回限制”，核对来源和仍生效的条款，再请求本机 Windows Hello 核验。只影响当前任务，不授予写入权限。无法独立识别的表述将保留。')
+      }
 
       if (command.verb === 'reconcile') {
         if (!isOwner() || !isMainSession(session)) return failure('任务卡核对只接受主会话的所有者命令。')
@@ -1233,7 +1417,16 @@ export function apply(ctx, config) {
         if (command.verb !== 'panel') {
           const scoped = currentTask(session)
           const legacy = readSessionCard(session, pins)
-          legacy.facts = scoped ? readSessionCard(session, pins, scoped).facts : []
+          const current = scoped && readSessionCard(session, pins, scoped)
+          legacy.facts = current?.facts ?? []
+          if (command.verb === 'read' && !guestTurns.has(session)) legacy.progress = current?.progress
+          if (current?.withdrawn?.length) {
+            const affected = new Set(current.withdrawn.map(r => 'u' + r.seq + '-' + r.source.line))
+            legacy.items = legacy.items.filter(r => !affected.has(r.id))
+              .concat(current.items.filter(r => affected.has(r.id)))
+            legacy.withdrawn = current.withdrawn
+            if (affected.has(legacy.candidateGoal?.id)) legacy.candidateGoal = current.candidateGoal
+          }
           return lookupSession(session, legacy, command.verb, command.text, state.pins)
         }
         if (command.text !== '') return failure('用法：`/guard panel`')
@@ -1265,7 +1458,8 @@ export function apply(ctx, config) {
         const scope = readScope(session)
         const retained = retainedTask(session)
         const reads = await liveReads.snapshot(scope)
-        if (scope !== readScope(session) || retained !== retainedTask(session)) return failure('当前任务已切换，请重新打开面板。')
+        if (scope !== readScope(session) || retained !== retainedTask(session) ||
+            state.reviewSeq !== readState(session).reviewSeq) return failure('当前任务已切换，请重新打开面板。')
         const budget = task && autoAttempts.get(task)
         const suspended = task === null ? suspendedReference(session, pins) : []
         return success(renderPanel(session, visible, card, status, reads, task, compaction, suspended) +
@@ -1284,6 +1478,7 @@ export function apply(ctx, config) {
         const usage = [
           '',
           mode,
+          '- /guard withdraw 只显示帮助。Windows 专用包可在机主页面的哨兵条详情核对一条文件限制。',
           '用法：',
           '- `/guard panel`：显示任务卡、自检、缺口和受影响步骤',
           '- `/guard memory save|list|find|read|revoke|delete`：显式管理当前项目分支的本地事实，删除不清除宿主命令日志。',
@@ -1307,6 +1502,9 @@ export function apply(ctx, config) {
       }
 
       if (command.verb === 'check') {
+        if (needsReviewScope(session, state)) {
+          return failure('未启动自检。请回到机主的主会话，核对仍适用的限制并明确当前目标，再运行 /guard check。')
+        }
         if (state.probe.status === 'queued') {
           return {
             kind: 'success',
@@ -1329,7 +1527,7 @@ export function apply(ctx, config) {
           activeAudits.set(session, epoch)
           try {
             const compaction = latestCompaction(session)
-            const target = auditTarget(session)
+            const target = beginAudit(session)
             const outcome = await runBackgroundProbe(session, agent, 'manual')
             if (outcome === null) {
               return {
@@ -1376,7 +1574,7 @@ export function apply(ctx, config) {
               agent.inject(
                 createInboxMessage({
                   content: [{ type: 'text', text: buildAdviceMessage(level) }],
-                  source: { kind: PROBE_SOURCE },
+                  source: { kind: PROBE_SOURCE, ...(state.reviewSeq == null ? {} : { guardReviewSeq:state.reviewSeq }) },
                 }),
               )
             }
@@ -1456,11 +1654,12 @@ export function apply(ctx, config) {
             kind: 'success',
             text: [
               '已把写交接单的请求交给模型，尚未确认写入。生成交接单可能经云端并计费。',
-              requested.uncertain
+              requested.scopePending || requested.withdrawalPending
                 ? '本次将跳过写后的模型审核，请手动核对。'
                 : '满足核验条件时，当前模型还会对照选入的用户消息审核新稿，可能另行计费。较早的材料可能不在审核范围内。',
               ...(requested.target ? [requested.target] : []),
-              ...(requested.uncertain ? [HANDOFF_SCOPE_NOTICE + '。'] : []),
+              ...(requested.scopePending ? [HANDOFF_SCOPE_NOTICE + '。'] : []),
+              ...(requested.withdrawalPending ? [HANDOFF_WITHDRAWAL_NOTICE + '。'] : []),
               '用 `/guard status` 查看写入和核验状态。核对后请把完整正文提供给新会话。',
               '想要不依赖模型的确定性草稿，用 `/guard handoff draft`。',
             ].join('\n'),

@@ -17,7 +17,7 @@ import recovery
 import runtime_status
 from guard import FILE_LIST_LABEL, git_changed_files, normalize_path, recall_counts, run_git
 
-POLICY_VERSION = 7
+POLICY_VERSION = 10
 DB_TIMEOUT = 0.25
 PIN_KINDS = ("constraint", "critical", "objective", "progress", "decision")
 TASK_FACT_KINDS = ("objective", "progress", "decision")
@@ -128,6 +128,15 @@ def advance_revision(state, *, file_ledger=False):
     state[key] = state.get(key, 0) + 1
 
 
+def publish_generation(db, state):
+    # An outstanding portable snapshot must stop matching in the same
+    # transaction as any change of its source material.
+    if state.get("transferGeneration"):
+        origin = hashlib.sha256(json.dumps(["source-session", "codex", state["sessionId"]], separators=(",", ":")).encode()).hexdigest()[:24]
+        db.execute("CREATE TABLE IF NOT EXISTS ctx_guard_source_v1 (origin TEXT PRIMARY KEY, generation TEXT NOT NULL)")
+        db.execute("INSERT OR REPLACE INTO ctx_guard_source_v1 (origin,generation) VALUES (?,?)", (origin,state["transferGeneration"]))
+
+
 def mutate(session_id, root, change, state_dir=None, source="late"):
     if not isinstance(session_id, str) or not session_id.strip():
         raise ValueError("a non-empty session id is required")
@@ -162,7 +171,8 @@ def mutate(session_id, root, change, state_dir=None, source="late"):
         def portable_boundary(s):
             # Current native P1 projection already loaded by this host. This includes changes
             # through pin/phase APIs rather than a user prompt. No extra history is read.
-            return json.dumps([s.get(k) for k in ("cardBranch","scopeChanged","naturalFacts","pins","phaseSource","taskSwitches")],
+            return json.dumps([s.get(k) for k in ("cardBranch","scopeChanged","naturalFacts","fileOrigins",
+                                                  "pins","phaseSource","taskSwitches")],
                               sort_keys=True,separators=(",",":"))
         previous_boundary = portable_boundary(state) if state.get("transferGeneration") else None
         result = change(state)
@@ -170,10 +180,7 @@ def mutate(session_id, root, change, state_dir=None, source="late"):
             state["transferGeneration"] = str(uuid.uuid4())
         # Opt-in public-to-the-local-peer projection: one opaque key / version. This commits
         # atomically with the actual P1 state; no Node binary or exchange disk is involved.
-        if state.get("transferGeneration"):
-            origin = hashlib.sha256(json.dumps(["source-session", "codex", session_id], separators=(",", ":")).encode()).hexdigest()[:24]
-            db.execute("CREATE TABLE IF NOT EXISTS ctx_guard_source_v1 (origin TEXT PRIMARY KEY, generation TEXT NOT NULL)")
-            db.execute("INSERT OR REPLACE INTO ctx_guard_source_v1 (origin,generation) VALUES (?,?)", (origin,state["transferGeneration"]))
+        publish_generation(db, state)
         db.execute("INSERT OR REPLACE INTO sessions VALUES (?, ?, ?)",
                    (session_id, root, json.dumps(state, ensure_ascii=False)))
     return result
@@ -264,7 +271,7 @@ def candidate_files(state):
                   if os.path.normcase(path) not in confirmed and any(item.get("inferred") for item in origins))
 
 
-def effective_pins(state):
+def effective_pins(state, *, project=True):
     source = state.get("phaseSource")
     phase = state.get("phaseHistory", {}).get(source)
     active, inactive = [], list(state.get("replacedPins", []))
@@ -273,19 +280,54 @@ def effective_pins(state):
             inactive.append(dict(item, reason="phase"))
         else:
             active.append(item)
+    if project and state.get("fileReviewGeneration"):
+        from context_card import projected_pin
+        active = [row for item in active if (row := projected_pin(state, item))]
     return active, {"phase": phase, "source": source, "inactive": inactive}
+
+
+def file_limits(state):
+    import behavior_check
+    import natural_task
+    verified, uncertain = [], []
+    for row in natural_task.active_rows(state, for_checks=True):
+        if behavior_check.rules([row]):
+            if row.get("sourceStatus"):
+                uncertain.append(dict(text=row["text"], source=row["source"]))
+            else:
+                verified.append(row)
+    return verified, uncertain
+
+
+def scope_changed(state, root=None):
+    from context_card import same_scope
+    return bool(state.get("cardBranch")) and not same_scope(state, root or state["root"])
+
+
+def retired_file_rows(state):
+    import natural_task
+    yield from (row for row in state.get("naturalFacts", ()) if natural_task.retired_file(row))
+    yield from state.get("archivedFileWithdrawals", ())
 
 
 def evidence(session_id, root, state_dir=None, *, read_only=False):
     def snapshot(state):
         pins, scope = effective_pins(state)
-        from context_card import review_material, same_scope
-        changed = bool(state.get("cardBranch")) and not same_scope(state, root)
+        from context_card import active_hints, review_material
+        changed = scope_changed(state, root)
         pins, candidates = review_material(state, pins)
+        file_rows, uncertain = ([], []) if changed else file_limits(state)
+        retired = list(retired_file_rows(state))
+        historical = {row["text"].rstrip("。.") for row in [*retired, *scope["inactive"]]}
         return {
-            "candidateLimits": [] if changed else candidates,
+            "fileReviewGeneration": state.get("fileReviewGeneration", 0),
+            "naturalFileRules": file_rows,
+            "unverifiedFileRules": uncertain,
+            "withdrawnFileSources": [row["source"] for row in retired],
+            "ambiguousFileTexts": [p["text"] for p in pins if p["text"].rstrip("。.") in historical],
+            "candidateLimits": [] if changed else sorted(set(candidates) | {row["text"] for row in file_rows + uncertain}),
             "exclusiveLimits": not changed and any(x["kind"] == "limit" and
-                x["text"].startswith(("只允许", "仅允许", "撤销", "取消许可")) for x in state.get("contextHints", [])),
+                x["text"].startswith(("只允许", "仅允许", "撤销", "取消许可")) for x in active_hints(state)),
             "contextUncertain": changed or state.get("hintOverflow", False),
             "sessionId": session_id, "root": state["root"], "actualFiles": state["files"],
             "candidateFiles": candidate_files(state),
@@ -315,12 +357,18 @@ def save_assessment(session_id, root, report, result, evidence_revision=None, st
     import delivery
 
     def save(state):
+        if scope_changed(state, root):
+            raise ValueError("task scope changed; check the original workspace and branch")
+        # A job may have queued its report before withdrawal and read the
+        # ledger only afterwards. Bind the report itself as well as its result.
+        for packet in (report, result):
+            check_generation(state, packet)
         revision = state["revision"]
         recall_revision = state.get("recallRevision", 0)
         file_revision = state.get("fileRevision", 0)
         last = state.get("lastAssessment")
         if (last and not state["pending"] and last["epoch"] == state["epoch"]
-                and last.get("recallRevision") == recall_revision and last["policyVersion"] == POLICY_VERSION
+                and last.get("recallRevision") == recall_revision and last.get("policyVersion") == POLICY_VERSION
                 and last["result"].get("reportDigest")):
             if result.get("reportDigest") != last["result"]["reportDigest"]:
                 raise ValueError("recall already saved; use --reconcile for new evidence or request guard check")
@@ -337,7 +385,8 @@ def save_assessment(session_id, root, report, result, evidence_revision=None, st
             if not file_only:
                 raise ValueError("session evidence changed during the check; retry with a fresh recall report")
             revision, file_revision = evidence_revision, checked_files
-        checked = delivery.attach(state, result, delivery_stop)
+        # The saved assessment travels separately from the ledger. Bind both to this policy.
+        checked = dict(delivery.attach(state, result, delivery_stop), policyVersion=POLICY_VERSION)
         # Count distinct conflicting reports against one explicitly corrected
         # rule. Replays, version changes and a clean check cannot escalate it.
         conflict = checked.get("conflictRule")
@@ -369,7 +418,28 @@ def save_assessment(session_id, root, report, result, evidence_revision=None, st
     return mutate(session_id, root, save, state_dir)
 
 
+def check_generation(state, packet):
+    current = state.get("fileReviewGeneration", 0)
+    value = packet.get("fileReviewGeneration", 0)
+    if type(current) is not int or current < 0 or type(value) is not int or value != current:
+        raise ValueError("file rules changed during the check; request guard check for a new report")
+
+
 def begin_task(state):
+    import behavior_check
+    import natural_task
+    from context_card import pin_key
+    # Keep history across a task switch, without reactivating old clauses.
+    retired = [row for row in state.get("naturalFacts", ()) if natural_task.retired_file(row)]
+    if retired:
+        state.setdefault("archivedFileWithdrawals", []).extend(retired)
+    # A task switch clears request excerpts. A replay of an old file turn,
+    # including one still active at the switch, is never a new source.
+    turns = set(state.pop("fileOrigins", {}))
+    turns.update(row["source"].rsplit("#", 1)[0] for row in state.get("naturalFacts", ())
+                 if behavior_check.rules([row]))
+    if turns:
+        state["priorFileTurns"] = sorted(set(state.get("priorFileTurns", ())) | {pin_key(turn) for turn in turns})
     state.pop("behaviorCheck", None)
     state.pop("behaviorSources", None)
     state.pop("behaviorReturned", None)
@@ -391,6 +461,10 @@ def begin_task(state):
         items = state.get(key, [])
         state.setdefault("archivedPins", []).extend(p for p in items if p.get("kind") != "critical")
         state[key] = [p for p in items if p.get("kind") == "critical"]
+    # All decisions from this task now live in the session archive, including
+    # ones superseded before the switch. Keep only their source digests.
+    if decisions := state.pop("decisionTurns", None):
+        state.setdefault("priorDecisionTurns", []).extend(decisions)
     state.setdefault("archivedAudits", []).append({
         key: state.get(key) for key in ("files", "fileSources", "complete", "uncertainWrites")
     })
@@ -427,6 +501,7 @@ def set_phase(state, phase, source, *, confirmed=False):
 
 def add_pin(state, text, source, *, kind="constraint", new_task=False, phase=None,
             rule_id=None, version=None, replaces=None, confirmed=False):
+    """Return the normalized pin even when this statement repeats an active one."""
     if not text.strip() or not source.strip():
         raise ValueError("pin text and its source are required")
     if kind not in PIN_KINDS:
@@ -456,7 +531,7 @@ def add_pin(state, text, source, *, kind="constraint", new_task=False, phase=Non
         begin_task(state)
     active = state["pins"]
     if value in active:
-        return
+        return value
     if rule_id is not None:
         old = next((p for p in active if p.get("ruleId") == value["ruleId"]), None)
         if old:
@@ -483,6 +558,7 @@ def add_pin(state, text, source, *, kind="constraint", new_task=False, phase=Non
                                  if h["kind"] != "limit" or h["text"] != value["text"]]
     state["pins"].append(value)
     advance_revision(state)
+    return value
 
 
 def pin(session_id, root, text, source, state_dir=None, **options):
@@ -503,9 +579,11 @@ def report_path(session_id, root, epoch, state_dir=None, revision=0, *, fresh=Fa
     return str(path)
 
 
-def status(state, state_dir=None, *, live=False):
+def status(state, state_dir=None, *, live=False, root=None):
     # Do not reveal answers to the next recall check.
     result = {k: state[k] for k in ("sessionId", "epoch", "pending", "complete", "revision", "tokenUsage")}
+    result["fileReviewGeneration"] = state.get("fileReviewGeneration", 0)
+    changed = result["scopeChanged"] = scope_changed(state, root)
     result["runtime"] = runtime_status.inspect_runtime(state, live=live)
     if reads := recovery.live_counts(state):
         result["liveContentReads"] = reads
@@ -519,7 +597,7 @@ def status(state, state_dir=None, *, live=False):
     result["lastAssessment"] = None
     if last:
         same_policy = last.get("policyVersion") == POLICY_VERSION
-        current = (same_policy and last.get("recallRevision") == state.get("recallRevision", 0)
+        current = (not changed and same_policy and last.get("recallRevision") == state.get("recallRevision", 0)
                    and last["epoch"] == state["epoch"] and not state["pending"])
         saved = last["result"]
         summary = {"level": saved["level"], "current": current, "policyVersion": last.get("policyVersion"),
@@ -532,7 +610,7 @@ def status(state, state_dir=None, *, live=False):
         if "fileListStatus" in saved:
             summary.update(recall_counts(saved), fileListStatus=saved["fileListStatus"],
                            evidenceStatus=saved["evidenceStatus"],
-                           fileAuditCurrent=same_policy and last.get("fileRevision") == state.get("fileRevision", 0))
+                           fileAuditCurrent=not changed and same_policy and last.get("fileRevision") == state.get("fileRevision", 0))
         result["lastAssessment"] = summary
     pins, scope = effective_pins(state)
     facts = [p["kind"] for p in pins if p.get("kind") in TASK_FACT_KINDS]
@@ -541,6 +619,8 @@ def status(state, state_dir=None, *, live=False):
     origins = state.get("fileSources", {}).values()
     last_audit = result["lastAssessment"] or {}
     gaps = []
+    if changed:
+        gaps.append("任务或分支范围未确认，原范围记录仅供历史核对")
     if "objective" not in facts:
         gaps.append("缺少独立任务目标")
     if not state["complete"]:
@@ -569,8 +649,8 @@ def unavailable_status(reason, *, live=False):
     return f"任务健康度 · 尚无可用评估\n哨兵运行状态 · {runtime}\n证据完整度 · {reason}，请继续主任务。"
 
 
-def display_status(state, detailed=False, state_dir=None, *, live=False):
-    info = status(state, state_dir, live=live)
+def display_status(state, detailed=False, state_dir=None, *, live=False, root=None):
+    info = status(state, state_dir, live=live, root=root)
     last = info["lastAssessment"]
     verdict = "尚未评估"
     coverage = "完整（观测范围内）" if info["complete"] else "部分"
@@ -585,7 +665,7 @@ def display_status(state, detailed=False, state_dir=None, *, live=False):
         pending = "待自检（自动提醒已暂停）"
     integrity = info["evidenceIntegrity"]
     details = "，".join(integrity["gaps"]) or "观测范围内已覆盖"
-    lines = [f"ctx-guard · 已记录压缩 {info['epoch']} 次 · {pending}",
+    lines = [f"ctx-guard · 已记录压缩 {info['epoch']} 次 · {pending} · fileReviewGeneration={info['fileReviewGeneration']}",
              f"任务健康度 · {verdict}",
              "哨兵运行状态 · " + runtime_status.describe_runtime(info["runtime"]),
              f"证据完整度 · {details} · 文件覆盖{coverage}"]
@@ -593,7 +673,11 @@ def display_status(state, detailed=False, state_dir=None, *, live=False):
         audit = "上次文件核对基于当前账本" if last["fileAuditCurrent"] else "历史文件核对"
         lines[-1] += " · " + audit
     scope = info["constraintState"]
-    lines.append(f"阶段 · {scope['phase'] or '未确认'} · 现行约束 {scope['active']} · 不生效 {scope['inactive']}")
+    files, uncertain = file_limits(state)
+    prefix = "原范围历史记录 · " if info["scopeChanged"] else ""
+    lines.append(prefix + f"阶段 · {scope['phase'] or '未确认'} · 现行固定约束 {scope['active']} · 非现行固定项 {scope['inactive']} · 用户原话文件规则 {len(files)}")
+    if uncertain:
+        lines[-1] += f" · 文件限制来源待核验 {len(uncertain)}"
     if reads := info.get("liveContentReads"):
         lines.append("本轮工具读取" + recovery.describe_content(reads))
     if last and "recoveryCounts" in last:

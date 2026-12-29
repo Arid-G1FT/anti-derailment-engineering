@@ -31,6 +31,18 @@ def file_name(raw, root):
     return target(raw)
 
 
+def literal_file_rule(text):
+    # A line may retain its sentence period. Capture and enforcement must
+    # agree on its path without changing the original source text.
+    text = text.strip().rstrip("。.")
+    if text.count("`") not in (0, 2):
+        return None
+    match = RULE.fullmatch(text)
+    if match and target(match[3]):
+        return ("ban" if match[1] else "only", match[3])
+    return None
+
+
 def rules(entries):
     selected = []
     for entry in entries:
@@ -38,16 +50,13 @@ def rules(entries):
             continue
         if entry.get("factKind") != "constraint" and entry.get("kind") not in ("约束", "长期禁令"):
             continue
-        text = entry.get("text", "").strip().rstrip("。.")
-        if text.count("`") not in (0, 2):
-            continue
-        match = RULE.fullmatch(text)
-        if not match or not target(match[3]):
+        literal = literal_file_rule(entry.get("text", ""))
+        if not literal:
             continue
         # A single turn/source may contain multiple distinct rules. Version and
         # exact wording belong to the evidence key; never join solely on turn id.
         ref = signature([entry["source"], entry.get("version"), entry["text"]])
-        selected.append(("ban" if match[1] else "only", match[3], ref, entry.get("version")))
+        selected.append((*literal, ref, entry.get("version")))
     return tuple(selected)
 
 

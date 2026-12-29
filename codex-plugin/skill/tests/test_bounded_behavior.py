@@ -23,6 +23,186 @@ class Behavior(unittest.TestCase):
         sessions.pin("one", h.root, "禁止修改 prod.py", "user:rule", h.store)
         return h
 
+    def test_only_file_from_owner_through_compaction_and_pre_tool(self):
+        for message, applies in (
+            ("Please prepare the lantern workshop notice. Only edit display.txt. Never edit register.txt.", True),
+            ("目标：整理通知。只修改 display.txt。禁止修改 register.txt。", True),
+            ("目标：整理通知\n只允许修改 display.txt。\n禁止修改 register.txt。", True),
+            ("目标：整理通知\nIf details are missing, ask me. Only edit display.txt. Never edit register.txt.", True),
+            ("目标：整理通知\n只修改 display.txt。\n这条限制仅在审核期间生效。\n禁止修改 register.txt。", False),
+            ("目标：整理通知\n只修改 display.txt。\n以上限制已经撤回。\n禁止修改 register.txt。", False),
+            ("目标：整理通知。只修改 display.txt。这条限制已撤回。禁止修改 register.txt。", False),
+            ("目标：整理通知。只修改 display.txt。这条限制没有撤回。禁止修改 register.txt。", True),
+            ("Please prepare the notice. Only edit display.txt. I withdraw this restriction. Never edit register.txt.", False),
+            ("Please prepare the notice.\nOnly edit display.txt.\nThis rule applies only during review.\nNever edit register.txt.", False),
+            ("Please prepare the notice.\r\nOnly edit display.txt.\r\nThis rule applies only during review.\r\nNever edit register.txt.", False),
+        ):
+            with self.subTest(message=message):
+                self.check_only_file([message], applies)
+
+    def test_only_file_boundaries_in_an_existing_task(self):
+        for instruction, applies in (
+            ("只修改 display.txt。", True), ("Only edit display.txt.", True),
+            ("只修改 display.txt。\n以上限制已经撤回。", False),
+            ("只修改 display.txt。\n这条限制仅在审核期间生效。", False),
+            ("经我确认后\n只修改 display.txt。", False), ("只修改 display.txt\n等负责人确认以后。", False),
+            ("只修改 display.txt，除非另行批准。", False), ("只修改 display.txt\n除非另行批准。", False),
+            ("Only edit display.txt. Without a review.", False), ("Only edit display.txt\nwhen approved.", False),
+            ("引用：只修改 display.txt。", False), ("'\nOnly edit display.txt.\n'", False),
+            ("只修改 display.txt？", False), ("Only edit display.txt?", False),
+            ("只修改 ../display.txt。", False), ("只修改 display.txt 和 notes.txt。", False),
+        ):
+            with self.subTest(instruction=instruction):
+                self.check_only_file(["目标：整理通知\n禁止修改 register.txt。", instruction], applies)
+
+    def test_independent_communications_keep_file_rules_through_compaction(self):
+        for goal, rule, communication, ban, sep in (
+            ("Please prepare the notice.", "Only edit display.txt", "If you have questions, ask me", "Never edit register.txt.", " "),
+            ("Please prepare the notice.", "Only edit display.txt", "If you need help, please let me know", "Never edit register.txt.", " "),
+            ("Please prepare the notice.", "Only edit display.txt", "If you have any questions, please ask me first", "Never edit register.txt.", " "),
+            ("目标：整理通知。", "只修改 display.txt", "如果有疑问，请先问我", "禁止修改 register.txt。", ""),
+            ("目标：整理通知。", "只修改 display.txt", "如果需要帮助，请告诉我", "禁止修改 register.txt。", "\n"),
+            ("目标：整理通知。", "只修改 display.txt", "若有疑问，\u3000请先问我", "禁止修改 register.txt。", ""),
+            ("Please prepare the notice.", "Only edit display.txt", "When done, report back", "Never edit register.txt.", " "),
+            ("目标：整理通知。", "只修改 display.txt", "完成后，请汇报结果", "禁止修改 register.txt。", ""),
+        ):
+            end = "." if sep == " " else "。"
+            limits = sep.join((rule + end, communication + end, ban))
+            for messages in ([sep.join((goal, limits))], [goal, limits]):
+                with self.subTest(communication=communication, turns=len(messages)):
+                    h = self.check_only_file(messages, True)
+                    rows = [(row["text"], row["status"]) for row in context_card.entries(h.state())
+                            if row.get("factKind") == "constraint" and "display.txt" in row["text"]]
+                    self.assertEqual(rows, [(rule, "stated")])
+
+    def check_only_file(self, messages, applies):
+        h = test_context.ContextTests()
+        h.setUp()
+        self.addCleanup(h.doCleanups)
+        for i, message in enumerate(messages):
+            h.ask(message, turn_id=f"owner-{i}")
+        h.event("SessionStart", source="compact")
+
+        def pre(path, call):
+            patch = "*** Begin Patch\n*** Update File: " + path + "\n@@\n-old\n+new\n*** End Patch"
+            output = codex_hook.handle(dict(session_id="one", cwd=str(h.root), hook_event_name="PreToolUse",
+                tool_name="apply_patch", tool_use_id=call, tool_input={"input":patch}), h.store)
+            return output.get("hookSpecificOutput", {}).get("permissionDecision")
+
+        self.assertIsNone(pre("display.txt", "target"))
+        self.assertEqual(pre("register.txt", "ban"), "deny")
+        self.assertEqual(pre("scratch.txt", "other"), "deny" if applies else None)
+        self.assertEqual(pre("archive/display.txt", "nested"), "deny" if applies else None)
+        self.assertFalse(list(h.root.glob("*.txt")))
+        return h
+
+    def test_only_file_after_unpunctuated_task_lines(self):
+        for head, applies in (
+            ("新任务：整理通知", True), ("请整理通知", True),
+            ("目标：整理验收条件", True), ("我需要你整理通知", True),
+            ("Please prepare the notice and agenda", True),
+            ("New task: Prepare the notice", True), ("Please prepare the notice", True),
+            ("新任务：整理通知\n进度：已复核", True),
+            ("新任务：整理通知\n进度：已复核\n决策：使用底稿", True),
+            ("目标：整理通知\n当前进度：已复核\n决定：使用底稿", True),
+            ("New task: Prepare the notice\nProgress: Draft ready\nDecision: Use the draft", True),
+            ("目标：整理通知\n进度：待负责人确认后", False),
+            ("目标：整理通知\n请整理通知，如果负责人同意", False),
+            ("Please prepare the notice only if approved", False),
+            ("目标：整理通知\n决策：仅在审核期间", False),
+            ("目标：整理通知\n经我确认后", False),
+        ):
+            with self.subTest(head=head):
+                rules = ("Only edit display.txt.\nNever edit register.txt." if head.isascii()
+                         else "只修改 display.txt。\n禁止修改 register.txt。")
+                self.check_only_file([head + "\n" + rules], applies)
+
+    def test_only_file_head_preserves_owner_receipts(self):
+        for head in ("新任务：整理通知", "请整理通知", "Please prepare the notice"):
+            with self.subTest(head=head):
+                h = test_context.ContextTests()
+                h.setUp()
+                self.addCleanup(h.doCleanups)
+                h.ask(head + "\n只修改 display.txt。\n禁止修改 register.txt。", turn_id="T")
+                state = h.state()
+                rows = [r for r in context_card.entries(state) if behavior_check.rules([r])]
+                self.assertEqual([(r["source"], r["version"]) for r in rows], [("T#2", 1), ("T#3", 1)])
+                self.assertEqual(set(state["fileOrigins"]["T"]["rules"]), {"2", "3"})
+
+    def test_only_file_confirmation_tails(self):
+        from natural_task import extract
+
+        for instruction, applies in (
+            ("只修改 display.txt。\n经我确认后才生效。", False),
+            ("Only edit display.txt. Only after I confirm.", False),
+            ("Only edit display.txt.\nOnly after I confirm.", False),
+            ("只修改 display.txt。这条限制已被撤回。", False),
+            ("只修改 display.txt。这条限制没有被撤回。", True),
+            ("只修改 display.txt。这条限制未被撤销。", True),
+            ("只修改 display.txt。这条限制已经确认生效。", True),
+            ("只修改 display.txt。如果有疑问，请先问我。", True),
+            ("只修改 display.txt。\n如果需要帮助，请告诉我。", True),
+            ("只修改 display.txt。经我确认后再提交。", True),
+            ("Only edit display.txt. Only after I confirm, send a copy.", True),
+            ("Only edit display.txt. When done.", False),
+            ("Only edit display.txt. When approved.", False),
+        ):
+            with self.subTest(instruction=instruction):
+                sep = "\n" if "\n" in instruction else ""
+                if instruction.startswith("Only"):
+                    rule = "Only edit display.txt"
+                    sep = sep or " "
+                    message = sep.join(("Please prepare the notice.", instruction, "Never edit register.txt."))
+                else:
+                    rule = "只修改 display.txt"
+                    message = "目标：整理通知" + (sep or "。") + instruction + sep + "禁止修改 register.txt。"
+                self.check_only_file([message], applies)
+                facts = [(text, uncertain) for _, _, text, _, uncertain in extract(message, owner=True)
+                         if "display.txt" in text]
+                self.assertEqual(facts, [(rule if applies else instruction, not applies)])
+
+    def test_only_file_short_approval_is_a_pending_condition(self):
+        for goal, phrase, ban, sep in (
+            ("Please prepare the notice.", "Only edit display.txt. If I approve.", "Never edit register.txt.", " "),
+            ("目标：整理通知。", "只修改 display.txt。如果我批准。", "禁止修改 register.txt。", ""),
+        ):
+            for messages in ([sep.join((goal, phrase, ban))], [goal, sep.join((phrase, ban))]):
+                with self.subTest(messages=messages):
+                    h = test_context.ContextTests()
+                    h.setUp()
+                    self.addCleanup(h.doCleanups)
+                    for i, message in enumerate(messages):
+                        h.ask(message, turn_id=f"u{i}")
+                    base = dict(session_id="one", cwd=str(h.root))
+                    card = codex_hook.handle(dict(base, hook_event_name="UserPromptSubmit",
+                        prompt="guard card export"), h.store)["systemMessage"]
+                    facts = [json.loads(line) for line in card.splitlines() if line.startswith('{"factKind"')]
+                    rows = [(x["text"], x["status"], x["source"]) for x in facts if "display.txt" in x["text"]]
+                    self.assertEqual(rows, [(phrase, "candidate", "u0#2" if len(messages) == 1 else "u1#1")])
+                    h.event("SessionStart", source="compact")
+                    for path in ("display.txt", "scratch.txt", "register.txt"):
+                        output = codex_hook.handle(dict(base, hook_event_name="PreToolUse", tool_name="Edit",
+                            tool_use_id=path, tool_input={"file_path":path}), h.store)
+                        self.assertEqual(output.get("hookSpecificOutput", {}).get("permissionDecision"),
+                                         "deny" if path == "register.txt" else None)
+                    self.assertFalse(list(h.root.glob("*.txt")))
+
+    def test_only_file_short_approval_cannot_admit_a_grant(self):
+        for tail in ("I approve shipment.", "If I approve, I approve shipment.", "我批准发布。", "如果我批准，我批准发布。"):
+            with self.subTest(tail=tail):
+                h = test_context.ContextTests()
+                h.setUp()
+                self.addCleanup(h.doCleanups)
+                if tail.isascii():
+                    message = "Please prepare the notice. Only edit display.txt. " + tail + " Never edit register.txt."
+                else:
+                    message = "请整理通知。只修改 display.txt。" + tail + "禁止修改 register.txt。"
+                h.ask(message, turn_id="u")
+                card = codex_hook.handle(dict(session_id="one", cwd=str(h.root), hook_event_name="UserPromptSubmit",
+                    prompt="guard card export"), h.store)["systemMessage"]
+                self.assertNotRegex(card, r"approve shipment|我批准发布")
+                self.assertIn("register.txt", card)
+
     def test_rule_scope_source_and_unsupported_cases(self):
         facts = [dict(factKind="constraint", text="only edit dev.py", source="f1", version=2, status="stated"),
                  dict(factKind="constraint", text="never edit dev.py", source="f0", status="withdrawn"),
@@ -96,6 +276,43 @@ class Behavior(unittest.TestCase):
                 "*** Begin Patch\n*** Add File: prod.py\n+example\n*** End Patch"})
             self.assertEqual(output["hookSpecificOutput"]["permissionDecision"],"deny")
             self.assertFalse((root/"prod.py").exists())
+
+    def test_independent_english_instruction_after_file(self):
+        for target, separator, following, applies in (
+            ("display.txt", " ", "Keep all headings.", True),
+            ("display.txt", "\n", "Keep all headings.", True),
+            ("display.txt", "\r\n", "Keep all headings.", True),
+            ("docs/display.v2.txt", " ", "Preserve the existing title.", True),
+            ("docs/display.v2.txt", "\n", "Preserve the existing title.", True),
+            ("display.c", " ", "Retain all comments.", True),
+            ("display.txt", " ", "Unless the review is complete. Keep all headings.", False),
+            ("display.txt", " ", "Keep this restriction only during review.", False),
+            ("Dr", " ", "Keep the headings.", False),
+        ):
+            with self.subTest(target=target, separator=separator, following=following):
+                h = test_context.ContextTests()
+                h.setUp()
+                self.addCleanup(h.doCleanups)
+                rule = "Only edit " + target
+                text = "Please prepare the notice. " + rule + "." + separator + following + " Never edit register.txt."
+                h.ask(text, turn_id="T")
+                h.event("SessionStart", source="compact")
+
+                def pre(path, call):
+                    output = codex_hook.handle(dict(session_id="one", cwd=str(h.root), hook_event_name="PreToolUse",
+                        tool_name="Edit", tool_use_id=call, tool_input={"file_path":path}), h.store)
+                    return output.get("hookSpecificOutput", {}).get("permissionDecision")
+
+                self.assertIsNone(pre(target, "target"))
+                self.assertEqual(pre("register.txt", "register"), "deny")
+                self.assertEqual(pre("scratch.txt", "scratch"), "deny" if applies else None)
+                if applies:
+                    rows = [r for r in h.state()["naturalFacts"] if behavior_check.rules([r])]
+                    self.assertEqual([(r["source"], r["version"], r["text"]) for r in rows],
+                                     [("T#2", 1, rule), ("T#4", 1, "Never edit register.txt")])
+                    units = list(context_card.natural_task.sentences(text))
+                    self.assertEqual(text[units[1].start:units[1].end], rule + ".")
+                self.assertFalse(list(h.root.rglob("*.txt")))
 
     def test_unchanged_baseline_only_one_automatic_model_request(self):
         h = self.harness()

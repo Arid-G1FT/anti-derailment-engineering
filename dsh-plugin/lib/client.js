@@ -228,11 +228,95 @@ window.__ModuleLoader__.load({
       }, copied ? '已复制' : props.label || props.command)
     }
 
+    // A preview dies with this main view or connection. Only the local
+    // Windows component can ask for a decision, never a browser button.
+    function ReviewControl({ ownerContext,sessionId }) {
+      const [panel,setPanel] = useState(null)
+      const active = React.useRef(null)
+      React.useEffect(() => {
+        const subscriptions = []
+        try {
+          const connection = ownerContext.get('connection',false)
+          const main = ownerContext.get('sessions',false).retainInfo(sessionId)
+          const generation = connection.generation.getSnapshot()
+          const current = () => connection.isLoopback === true && connection.interactions === 'answer' &&
+            generation && connection.generation.getSnapshot() === generation &&
+            connection.state.getSnapshot() === 'connected' && main.getSnapshot().retainedBy.mainView === 1
+          if (!current()) return
+          const control = { connection,current,controller:new AbortController(),busy:false }
+          active.current = control
+          const stop = () => {
+            control.controller.abort()
+            if (active.current === control) active.current = null
+          }
+          const changed = () => {
+            if (!current()) {
+              stop()
+              setPanel({ note:'页面或连接已变更。请在当前主会话重新打开详情，核对任务卡。' })
+            }
+          }
+          subscriptions.push(stop)
+          for (const source of [connection.generation,connection.state,main]) subscriptions.push(source.subscribe(changed))
+          changed()
+        } catch {
+          for (const dispose of subscriptions) dispose()
+          return
+        }
+        return () => { for (const dispose of subscriptions) dispose() }
+      },[ownerContext,sessionId])
+      const send = async (method,args) => {
+        const control = active.current
+        if (!control || !control.current()) {
+          setPanel({note:'请在这台 Windows 电脑上的机主主会话里重新打开详情。'})
+          return
+        }
+        if (control.busy) return
+        control.busy = true
+        const signal = control.controller.signal
+        setPanel({busy:true,note:args.event?.operation === 'requestLocalReview' ? '请在本机核对原话。' : '正在核对当前任务…'})
+        try {
+          const result = await control.connection.rpc.call('/api','contextGuardReview/' + method,{args},signal)
+          if (signal.aborted || active.current !== control || !control.current()) return
+          const reply = result?.ok && result.value
+          if (method === 'preview' && !args.clause && reply?.state === 'choices' && Array.isArray(reply.choices)) {
+            setPanel({ choices:reply.choices,note:reply.choices.length ? '选择要核对的那一条。' :
+              '没有可独立撤回的文件限制。引文、条件不明或不能安全拆分的原话会保留。' })
+          } else if (method === 'preview' && args.clause && reply?.state === 'preview' &&
+              typeof reply.display === 'string' && typeof reply.view === 'string') {
+            setPanel({ display:reply.display,view:reply.view })
+          } else if (args.event?.operation === 'cancel' && reply?.state === 'cancelled') {
+            setPanel({ note:'本次预览已取消。' })
+          } else if (args.event?.operation === 'requestLocalReview' && reply?.state === 'withdrawn') {
+            setPanel({ note:'已从当前会话的本次任务撤回这一条。重载后请重新核对。写入仍需授权。' })
+          } else {
+            setPanel({ note:'未撤回。请核对当前主会话、Git 分支及本机组件，等任务空闲后再预览。' })
+          }
+        } catch {
+          if (!signal.aborted) setPanel({ note:'未取得结果。请先用 /guard panel 核对当前限制。' })
+        } finally { control.busy = false }
+      }
+      const button = (name,fn) => h('button',{type:'button',className:'dcg_btn',onClick:fn},name)
+      const choose = clause => send('preview',{sessionId,clause})
+      const act = operation => send('action',{event:{sessionId,view:panel.view,operation}})
+      return h('div',{className:'dcg_section'},
+        panel?.busy || panel?.view ? null : button('撤回限制',() => choose('')),
+        panel?.note ? h('div',{role:'status'},panel.note) : null,
+        panel?.choices?.map(row=>h('div',{ key:row.id },
+          button('核对 ' + row.id,() => choose(row.id)),' ',row.text)),
+        panel?.view ? h('div',null,
+          h('pre',{className:'dcg_pre'},panel.display),
+          button('请求本机核验',() => act('requestLocalReview')),' ',
+          button('取消',() => act('cancel'))) : null)
+    }
+
     function Details(props) {
       const view = props.view
       const report = view.report
       const assessment = report && report.assessment
       const sections = []
+      if (view.windowsReview && props.ownerContext) sections.push(h(ReviewControl,{
+        key:props.sessionId,ownerContext:props.ownerContext,sessionId:props.sessionId,
+      }))
       if (view.pins && view.pins.length > 0) {
         sections.push(h('div', { className: 'dcg_section', key: 'pins' },
           h('div', { className: 'dcg_h' }, '固定约束（' + view.pins.length + '）'),
@@ -299,6 +383,7 @@ window.__ModuleLoader__.load({
       const dockEpoch = String(view.dockEpoch === undefined ? 0 : view.dockEpoch)
       const hidden = hiddenEpoch === dockEpoch
       const active =
+        view.windowsReview ||
         view.compactions > 0 ||
         view.lastCompaction !== null ||
         (view.probe && view.probe.status !== 'none') ||
@@ -399,7 +484,7 @@ window.__ModuleLoader__.load({
             }, '×'),
           ),
         ),
-        open ? h(Details, { view }) : null,
+        open ? h(Details, { view,sessionId,ownerContext:props.ownerContext }) : null,
       )
     }
 
@@ -412,7 +497,7 @@ window.__ModuleLoader__.load({
           id: 'context-guard',
           order: 20,
           // The red popup needs the session id to call the host endpoint.
-          inject: (sessionId) => ({ sessionId }),
+          inject: (sessionId) => ({ sessionId,ownerContext:ctx }),
         }, ContextGuardDock),
       )
     }

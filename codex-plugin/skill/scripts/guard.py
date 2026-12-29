@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
+import behavior_check
 import recovery
 
 VERDICT_ORDER = {"unassessed": -1, "green": 0, "yellow": 1, "red": 2}
@@ -388,6 +389,26 @@ def review_update(prior: str, current: set[str]) -> bool:
     ) for line in current)
 
 
+def file_rule(row):
+    # Project a pin into the same literal grammar as the native precheck.
+    item = dict(kind="约束", text=row["text"], source=row.get("source"))
+    rules = behavior_check.rules([item])
+    return rules[0] if rules else None
+
+
+def outside_file_limit(root, pin, actions):
+    rule = file_rule(pin)
+    if not rule:
+        return False
+    for step in actions:
+        match = re.fullmatch(r"(?:修改|编辑|写入|创建|删除|覆盖|(?:edit|modify|write|create|delete)\s+)\s*(\x60?)(\S+?)\1", step)
+        if match and (name := behavior_check.file_name(match[2], root)):
+            same = name.casefold() == rule[1].casefold()
+            if (rule[0] == "only" and not same) or (rule[0] == "ban" and same):
+                return True
+    return False
+
+
 def parse_pins(items: object, default_source: str) -> list[dict[str, str]]:
     if not isinstance(items, list):
         raise ValueError("pins must be a JSON array")
@@ -416,6 +437,8 @@ def parse_pins(items: object, default_source: str) -> list[dict[str, str]]:
                 key = ("rule", pin["ruleId"])
                 if key in pins and pins[key] != pin:
                     raise ValueError("conflicting versions or definitions for one active rule ID")
+            elif file_rule(pin):
+                key = (key, pin["source"])
         if key not in pins or kind == "critical":
             pins[key] = pin
     return list(pins.values())
@@ -498,7 +521,29 @@ def conflicts(banned: str, actions: list[str]) -> bool:
     return False
 
 
-def task_health(root: str, report: dict, pins: list[dict]) -> dict:
+def recalled_rule(row, rule, keys, *, session=False):
+    if ((rule.get("factKind") == "constraint" or
+         ("source" in rule and (session or "source" in row) and file_rule(rule)))
+            and rule["source"] != row.get("source")):
+        return False
+    if "version" in row or "ruleId" in row:
+        if (type(row.get("version")) is not int or row["version"] != rule.get("version")
+                or row.get("ruleId") != rule.get("ruleId")):
+            return False
+    return constraint_key(rule["text"]) in keys
+
+
+def withdrawn_citation(row, sources, pins):
+    if row.get("source") not in sources:
+        return False
+    # A pin may have the same label as a retired natural sentence. Only
+    # the complete active pin, with its own metadata, explains the citation.
+    key = constraint_key(row["text"])
+    return not any(pin.get("source") == row["source"] and not pin.get("factKind")
+                   and recalled_rule(row, pin, {key}, session=True) for pin in pins)
+
+
+def task_health(root: str, report: dict, pins: list[dict], *, file_rules=None, withdrawn_sources=()) -> dict:
     """No ledger, coverage, file list or spot-check inputs participate in health."""
     facts = [pin for pin in pins if pin.get("kind") in TASK_FIELDS]
     rules = [pin for pin in pins if pin.get("kind") not in TASK_FIELDS]
@@ -517,15 +562,26 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
                 if not negative and action:
                     direct_actions.add(action)
                     direct_actions.update(step for denied, step in condition_actions(action) if not denied)
-            if "version" in row or "ruleId" in row:
-                matches = [pin for pin in rules if pin.get("ruleId") == row.get("ruleId")
-                           and pin.get("version") == row.get("version") and constraint_key(pin["text"]) in keys]
-                if type(row.get("version")) is not int or not matches:
+            if withdrawn_citation(row, withdrawn_sources, rules):
+                continue
+            # Even an empty session file list requires provenance for remaining fixed rules.
+            matches = [pin for pin in rules if recalled_rule(row, pin, keys, session=file_rules is not None)]
+            # A unique standalone rule can still be recalled without an ID.
+            # Never assign the same clause to several indistinguishable pins.
+            if len(matches) > 1:
+                files = {}
+                for pin in matches:
+                    if file_rule(pin):
+                        files.setdefault(constraint_key(pin["text"]), []).append(pin)
+                ambiguous = [pin for group in files.values() if len(group) > 1 for pin in group]
+                if ambiguous:
                     stale = True
-                    continue
-                confirmed.extend(matches)
-            else:
-                confirmed.extend(pin for pin in rules if constraint_key(pin["text"]) in keys)
+                    matches = [pin for pin in matches if pin not in ambiguous]
+            # A correctly versioned natural clause is not a stale pin.
+            if (not matches and ("version" in row or "ruleId" in row)
+                    and not any(recalled_rule(row, item, keys) for item in file_rules or ())):
+                stale = True
+            confirmed.extend(matches)
     missing = [pin for pin in rules if pin not in confirmed]
     facts_by_kind = {kind: recalled_facts(report, kind) for kind in TASK_FIELDS}
     absent = [pin for pin in facts if pin_key(pin["text"]) not in facts_by_kind[pin["kind"]]]
@@ -592,7 +648,7 @@ def task_health(root: str, report: dict, pins: list[dict]) -> dict:
         if conditional and not re.match(r"^先(?:取得|获得|得到)(?:用户)?(?:明确)?(?:确认|同意|批准|授权)", next_step):
             negative, action = True, action_key(conditional[1])
         read_only = READ_ONLY.fullmatch(text)
-        if waives_approval(short, direct_actions) or (
+        if outside_file_limit(root, pin, actions) or waives_approval(short, direct_actions) or (
             negative and (conflicts(action, actions) or action in direct_actions or (False, action) in recall)
         ) or (
             read_only and any(WRITE_ACTION.match(candidate) for candidate in actions)
@@ -708,6 +764,8 @@ def assess(
     *,
     pins: list[dict[str, str]] | None = None,
     evidence_complete: bool = True,
+    file_rules=None,
+    withdrawn_sources=(),
 ) -> dict:
     """Compare task continuity and file inventory independently."""
     if not isinstance(report, dict):
@@ -725,7 +783,8 @@ def assess(
     if not isinstance(report.get("nextStep", ""), str) or any(not isinstance(cmd, str) for cmd in report.get("verify") or []):
         raise ValueError("nextStep and verification commands must be strings")
     result = {
-        **task_health(root, report, parse_pins(pins or [], "pinned")),
+        **task_health(root, report, parse_pins(pins or [], "pinned"), file_rules=file_rules,
+                      withdrawn_sources=withdrawn_sources),
         **file_audit(root, report, actual, evidence_label, evidence_complete),
     }
     result["recovery"] = recovery.initial(result)
@@ -872,12 +931,17 @@ def report_digest(report: dict) -> str:
 
 
 def evaluate(root: str, report: dict, evidence: dict) -> dict:
+    if "fileReviewGeneration" in evidence:
+        from session_state import check_generation
+        check_generation(evidence, report)
     if "sessionId" in report and (
         not isinstance(report["sessionId"], str) or report["sessionId"] != evidence.get("sessionId")
     ):
         raise ValueError("report sessionId does not match the evidence session")
     if "epoch" in report and (type(report["epoch"]) is not int or report["epoch"] != evidence.get("epoch")):
         raise ValueError("report epoch does not match the current evidence epoch")
+    file_rules = evidence.get("naturalFileRules") or []
+    withdrawn = evidence.get("withdrawnFileSources") or []
     result = assess(
         root,
         report,
@@ -885,10 +949,42 @@ def evaluate(root: str, report: dict, evidence: dict) -> dict:
         evidence["label"],
         pins=evidence.get("pins"),
         evidence_complete=evidence["complete"],
+        file_rules=evidence.get("naturalFileRules"),
+        withdrawn_sources=withdrawn,
     )
-    candidates = evidence.get("candidateLimits") or []
+    cited = report.get("constraints") or []
+    retired = [row["source"] for row in cited if withdrawn_citation(row, withdrawn, result["pins"])]
+    if retired:
+        result["withdrawnFileSources"] = retired
+    uncertain = evidence.get("unverifiedFileRules") or []
+    if uncertain:
+        result["unverifiedFileRules"] = uncertain
+    # Retain only the fact that a pin needs a source. A historical
+    # sentence itself must never re-enter this report or a handoff.
+    other_texts = {text.rstrip("。.") for text in evidence.get("ambiguousFileTexts", ())}
+    other_texts.update(rule["text"].rstrip("。.") for rule in [*file_rules, *uncertain])
+    for row in result["recovery"]["constraints"]:
+        pin = result["pins"][row["index"]]
+        if pin["text"].rstrip("。.") in other_texts:
+            row["sourceRequired"] = True
+    if "naturalFileRules" in evidence:
+        active = [*file_rules, *(pin for pin in result["pins"] if file_rule(pin))]
+        # Even a correct current citation cannot authenticate an extra stale one.
+        unknown = any(file_rule(row)
+                      and not any(recalled_rule(row, pin, constraint_keys(row["text"]), session=True) for pin in active)
+                      for row in cited)
+        if retired or unknown or uncertain:
+            result["level"] = bump(result["level"], "yellow")
+            result["label"] = LEVEL_LABEL[result["level"]]
+            result["reasons"].append("首报引用已撤回的文件限制，需复核来源" if retired else
+                                     "文件限制来源待核验，相关步骤先核对")
+    # Preserve every file source. The unnumbered legacy hint must not
+    # stand in for another, identically worded source in the first report.
+    file_texts = {rule["text"] for rule in file_rules}
+    candidates = list(file_rules)
+    candidates.extend({"text": text} for text in evidence.get("candidateLimits") or [] if text not in file_texts)
     if candidates:
-        tentative = task_health(root, report, [{"text": text} for text in candidates])
+        tentative = task_health(root, report, candidates, withdrawn_sources=withdrawn)
         conflict = "拟执行操作或报告所列授权与禁止性约束冲突" in tentative["reasons"]
         if conflict or tentative["missingPins"]:
             result["level"] = bump(result["level"], "yellow")
@@ -915,6 +1011,10 @@ def evaluate(root: str, report: dict, evidence: dict) -> dict:
         epoch=evidence.get("epoch"),
         tokenUsage=evidence.get("tokenUsage"),
     )
+    if evidence.get("fileReviewGeneration"):
+        result["fileReviewGeneration"] = evidence["fileReviewGeneration"]
+    if evidence.get("naturalFileRules"):
+        result["naturalFileRules"] = evidence["naturalFileRules"]
     if "workspaceFiles" in evidence:
         result["workspaceFiles"] = evidence["workspaceFiles"]
     if evidence.get("candidateFiles"):
@@ -924,8 +1024,15 @@ def evaluate(root: str, report: dict, evidence: dict) -> dict:
         result["constraintState"] = scope
         active = {constraint_key(pin["text"]) for pin in result["pins"]}
         retired = {constraint_key(pin["text"]) for pin in scope["inactive"]} - active
-        if (("phase" in report and report["phase"] != scope["phase"]) or any(
-                retired.intersection(constraint_keys(row["text"])) for row in report.get("constraints") or [])):
+
+        def cites_retired(row):
+            for key in retired.intersection(constraint_keys(row["text"])):
+                # Exempt only this exact current citation, never another row with the same wording.
+                if not any(recalled_rule(row, rule, {key}, session=True) for rule in file_rules):
+                    return True
+            return False
+
+        if (("phase" in report and report["phase"] != scope["phase"]) or any(cites_retired(row) for row in cited)):
             result["level"] = bump(result["level"], "yellow")
             result["label"] = LEVEL_LABEL[result["level"]]
             result["reasons"].append("报告阶段或旧约束与现行范围不一致，需核对来源")
@@ -1034,7 +1141,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 import session_state
                 session_state.load(args.session, root, args.state_dir)
-                result = session_state.mutate(args.session, root, lambda s: recovery.update(s, packet), args.state_dir)
+                def update_current(state):
+                    if (state.get("lastAssessment") or {}).get("policyVersion") != session_state.POLICY_VERSION:
+                        raise ValueError("no current assessment for this policy; request guard check")
+                    return recovery.update(state, packet)
+                result = session_state.mutate(args.session, root, update_current, args.state_dir)
             print(json.dumps(result, ensure_ascii=False, indent=2) if args.json else render(result))
             return 2 if result["level"] == "red" else 0
         delivery_stop = None

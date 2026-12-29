@@ -14,7 +14,23 @@ except ImportError:
 
 VERSION = "0.2.2"
 PLUGIN_ID = "ctx-guard@context-sentinel-local"
-HOOKS = ("session_start", "pre_tool_use", "post_tool_use", "post_model_request", "user_prompt_submit", "session_end")
+
+
+def _registered_hooks():
+    # The dedicated Windows build adds Interrupt. Count this package's
+    # registrations, independently of any trust records left by older builds.
+    try:
+        path = Path(__file__).resolve().parents[2] / "hooks/hooks.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    hooks = manifest.get("hooks") if isinstance(manifest, dict) else None
+    if not isinstance(hooks, dict):
+        return ()
+    return tuple(re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower() for event in hooks)
+
+
+HOOKS = _registered_hooks()
 
 
 def _installed_version(home):
@@ -51,7 +67,7 @@ def _configuration(home):
         enabled = None
     hooks = config.get("hooks", {})
     records = hooks.get("state", {}) if isinstance(hooks, dict) else None
-    if not isinstance(records, dict):
+    if not HOOKS or not isinstance(records, dict):
         return enabled, None
     trust_records = 0
     for hook in HOOKS:
@@ -122,7 +138,7 @@ def describe_runtime(info):
             recent = "时间未知"
         recent += f"（版本 {info['lastVersion'] or '未知'}）"
     count = info["trustRecords"]
-    trust = f"{count}/{len(HOOKS)}" if count is not None else "未知"
+    trust = f"{count}/{len(HOOKS)}" if count is not None and HOOKS else "未知"
     query = f"本次查询已直接收到 Hook（版本 {info['liveVersion']}）" if info["live"] else "本次查询无 Hook 直接响应"
     text = (f"Hook 运行 · {labels[status]} · 本机安装版本 {installed} · 最近自动采集 {recent}"
             f" · 本机信任记录 {trust} · {query}")

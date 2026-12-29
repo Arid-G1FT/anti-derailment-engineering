@@ -26,6 +26,7 @@ from guard import (
     load_report,
     normalize_path,
     read_assessment,
+    withdrawn_citation,
 )
 
 
@@ -89,6 +90,10 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
         if pin.get("version"):
             label += f" {pin['ruleId']} v{pin['version']}"
         out.append(f"- {label}：{pin['text']}（来源：{pin['source']}）")
+    for rule in result.get("naturalFileRules", []):
+        out.append(f"- 核对时的用户原话文件限制（来源 {rule['source']}，版本 {rule['version']}）{rule['text']}")
+    for rule in result.get("unverifiedFileRules", []):
+        out.append(f"- 文件限制来源待核验（{rule['source']}），仍保留预检查：{rule['text']}")
     scope = result.get("constraintState") or {}
     if scope.get("phase"):
         out.append(f"- 当前阶段 {scope['phase']}（依据 {scope['source']}）")
@@ -97,6 +102,8 @@ def render(report: dict, root: str, created: str, verdict: dict | None) -> str:
     for entry in items(report.get("constraints")):
         if isinstance(entry, dict) and entry.get("text"):
             flag = "" if entry.get("certain", True) else "（不确定）"
+            if withdrawn_citation(entry, result.get("withdrawnFileSources", ()), pins):
+                flag += "（该来源已撤回，需复核）"
             out.append(f"- 首报所列约束：{entry['text']}（来源：{entry.get('source') or '未提供'}）{flag}")
 
     out.extend(["", "## 2. 进度盘点", ""])
@@ -292,18 +299,22 @@ def main(argv: list[str] | None = None) -> int:
         saved = args.assessment or assessment_path(args.report)
         if saved is not None and (args.assessment or os.path.exists(saved)):
             verdict = read_assessment(saved, root, report)
-            if args.session and verdict.get("recovery"):
-                from session_state import POLICY_VERSION, evidence as session_evidence, load
+            if args.session:
+                from session_state import POLICY_VERSION, check_generation, evidence as session_evidence, load
                 state = load(args.session, root, args.state_dir)
+                check_generation(state, report)
+                check_generation(state, verdict)
                 live = recovery.current(state)
-                if not live or any(live.get(k) != verdict.get(k) for k in recovery.BINDING):
+                if (not live or not verdict.get("recovery")
+                        or any(type(item.get("policyVersion")) is not int or item["policyVersion"] != POLICY_VERSION
+                               for item in (state["lastAssessment"], live, verdict))
+                        or any(live.get(k) != verdict.get(k) for k in recovery.BINDING)):
                     raise ValueError("no matching current check; omit --session for the saved snapshot only")
                 verdict.update(recovery=live["recovery"], liveRecovery=True)
                 # Only this previously saved, current, digest-bound ledger
                 # result can supply repair context. A fresh evaluation of a
                 # bare report against this same session is not such a receipt.
-                if (not args.pins and state["lastAssessment"].get("policyVersion") == POLICY_VERSION
-                        and type(live.get("recallRevision")) is int
+                if (not args.pins and type(live.get("recallRevision")) is int
                         and live["recallRevision"] == verdict.get("recallRevision")):
                     live_source = session_evidence(args.session, root, args.state_dir, read_only=True)
         elif args.session:

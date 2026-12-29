@@ -26,7 +26,7 @@ function boundedText(path) {
   }
 }
 
-export function projectScope(session, { localDirectory = false, withBranch = false } = {}) {
+export function projectScope(session, { localDirectory = false, withBranch = false, withHead = false } = {}) {
   if (!localAbsolute(session.header?.cwd)) return null
   try {
     const cwd = realpathSync(session.header.cwd)
@@ -63,13 +63,20 @@ export function projectScope(session, { localDirectory = false, withBranch = fal
       } else if (!stat.isDirectory() || lstatSync(join(git, 'commondir'), { throwIfNoEntry: false }) !== undefined) {
         return null
       }
-      const branch = /^ref: refs\/heads\/([^\r\n]+)$/u.exec(boundedText(join(git, 'HEAD')))?.[1]
+      const head = join(git,'HEAD')
+      const stamp = () => {
+        const s = lstatSync(head,{bigint:true})
+        return [s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':')
+      }
+      const before = withHead && stamp()
+      const branch = /^ref: refs\/heads\/([^\r\n]+)$/u.exec(boundedText(head))?.[1]
       if (branch === undefined) return null
       const identity = lstatSync(git, { bigint: true })
       if (!identity.isDirectory() || identity.ino === 0n) return null
       const scope = createHash('sha256').update(JSON.stringify([
         root, branch, String(identity.dev), String(identity.ino), String(identity.birthtimeNs),
       ])).digest('hex')
+      if (withHead) return before === stamp() ? {scope,branch,head:before} : null
       return withBranch ? {scope,branch} : scope
     }
   } catch {

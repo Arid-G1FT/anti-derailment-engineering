@@ -1,6 +1,6 @@
 import { naturalRows } from './natural-facts.js'
-import { PROBE_SOURCE, REPORT_FIELD, RECOVERY_SOURCE, matchesAuditCompaction, parseReport, textOfContent } from './core.js'
-import { ownEvents, privateOrAuthority } from './session-card.js'
+import { PROBE_SOURCE, REPORT_FIELD, RECOVERY_SOURCE, currentReview, matchesAuditCompaction, parseReport, textOfContent } from './core.js'
+import { ownEvents, ownerProgressText, privateOrAuthority } from './session-card.js'
 
 export function latestCompaction(session) {
   const completed = new Set()
@@ -181,14 +181,16 @@ export function firstReportAndRecovery(session, compaction, card, first, firstAu
   return {retained:verified, delivered, firstFiles}
 }
 
-function repeatedConflict(session, card, compaction) {
+function repeatedConflict(session, card, state) {
+  const compaction = state.lastCompaction
   const corrections = card.items.filter((item) => item.supersedes !== undefined)
   if (corrections.length === 0) return []
   const counts = new Map()
   const messageIds = new Set()
   for (const event of ownEvents(session)) {
     const source = event.data?.source
-    if (source == null || (compaction !== null && event.seq <= compaction.seq) || !matchesAuditCompaction(source, compaction)) continue
+    if (source == null || event.seq <= (state.reviewSeq ?? -1) || !currentReview(state, source) ||
+        (compaction !== null && event.seq <= compaction.seq) || !matchesAuditCompaction(source, compaction)) continue
     const report = noticeReport(event)
     const id = event.data?.id
     if (report === null || typeof id !== 'string' || messageIds.has(id)) continue
@@ -211,7 +213,11 @@ export function renderPanel(session, state, card, recoveryStatus, reads, task, c
   } else if (card === null) {
     rows.push('当前任务或 Git 作用域待核验。请明确「目标：…」，或用 `/guard find` 手动查阅本会话历史。')
   }
+  for (const item of card?.withdrawn ?? []) {
+    rows.push('- 已撤回 [' + item.id + '] · 仅限当前任务。原话见 /guard read ' + item.source.id + '。不授予写入权限。')
+  }
   for (const item of card?.items ?? []) {
+    if (item.id.startsWith('n')) continue
     const label = item.kind === 'ban' ? '约束' : item.kind === 'correction' ? '纠正后的目标' : '目标'
     const before = item.supersedes === undefined ? '' : `（替代 [${item.supersedes.id}]）`
     rows.push(`- ${label} [${item.id}] ${Array.from(item.text).slice(0, 200).join('')}${before}`)
@@ -221,6 +227,7 @@ export function renderPanel(session, state, card, recoveryStatus, reads, task, c
     const state = f.status === 'stated' ? '原话' : f.status === 'withdrawn' ? '已撤回' : '待核对'
     rows.push(`- ${labels[f.kind]}（${state}，不授予权限）[${f.id}] ${f.text} · 来源 ${f.source.id}${f.version ? ' · v'+f.version : ''}`)
   }
+  for (const progress of ownerProgressText(card)) rows.push('- ' + progress)
   for (const missing of card?.requirements ?? []) rows.push(`- 步骤 ${missing.step} 待核验 · ${missing.text} [${missing.id}]`)
   if (card?.requirements.length > 0) rows.push('缺口只影响列出的步骤。其他步骤仍按当前授权和约束处理。')
   const assessment = state.report?.assessment
@@ -241,7 +248,7 @@ export function renderPanel(session, state, card, recoveryStatus, reads, task, c
       rows.push(`压缩摘要逐条可核：${observed.retained ?? '未知'}；后来送达恢复：${observed.delivered ? '有回执' : '无可核回执'}；首次自报文件：${observed.firstFiles ?? '未知'}。三个来源分列，不据此推断丢失数量。`)
     }
   }
-  const conflicts = card === null ? [] : repeatedConflict(session, card, state.lastCompaction)
+  const conflicts = card === null ? [] : repeatedConflict(session, card, state)
   if (conflicts.length > 0) rows.push(`纠正后连续两份自检回执仍重述旧内容：${conflicts.map((item) => `[${item.id}]`).join('、')}。建议由用户判断是否交接。`)
   return rows.join('\n')
 }

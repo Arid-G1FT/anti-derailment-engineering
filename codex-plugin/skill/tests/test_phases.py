@@ -143,7 +143,7 @@ class PhaseTests(unittest.TestCase):
         sessions.save_assessment("test", self.root, {"phase": "实施", "version": 42}, result, state_dir=self.store)
         state = sessions.load("test", self.root, self.store)
         last = sessions.status(state, self.store)["lastAssessment"]
-        self.assertEqual(last["policyVersion"], 7)
+        self.assertEqual(last["policyVersion"], 10)
         self.assertEqual(last["recoveryCounts"]["legacyMixed"], 2)
         self.assertNotIn("retained", last["recoveryCounts"])
         self.assertEqual(last["contentReads"], dict(verified=0, unverified=10, full=0, partial=0, cumulative=0, crossVersion=0, unknown=10))
