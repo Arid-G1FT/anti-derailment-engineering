@@ -1712,6 +1712,47 @@ test('example text after a historical note cannot erase the owner request or ban
   })
 })
 
+test('#206 switches inside a pasted task record cannot replace a confirmed file rule', async t => {
+  const current = '目标：校勘气象数据表\n禁止修改 active-weather.txt。'
+  const archive = '旧任务记录：\n禁止修改 archived-weather.txt。\n\n禁止修改 archived-notes.txt。\n' +
+    '新任务：整理旧风向统计表\n禁止修改 archived-summary.txt。'
+  const fresh = '新任务：整理旧任务记录。\n禁止修改 new-weather.txt。'
+  for (const [name, messages, source, paused] of [
+    ['pasted with blank lines', [current, archive], 0, true],
+    ['adjacent lines', [current, archive.replace('\n\n','\n')], 0, true],
+    ['markdown with CRLF', [current, archive.replace('旧任务记录：','## 旧任务记录').replaceAll('\n','\r\n')], 0, true],
+    ['English notes', [current, archive.replace('旧任务记录：','Previous task notes:')], 0, true],
+    ['current goal before record', [current + '\n' + archive], 0, false],
+    ['goal inside record', [current, archive.replace('新任务：','目标：')], 0, true],
+    ['closed report', [current, '旧清单写着“新任务：整理旧风向统计表\n禁止修改 archived-summary.txt。”'], 0, false],
+    ['no confirmed task', [archive], null, true],
+    ['resume cannot confirm', [current, archive, '继续'], 0, true],
+    ['separate owner switch', [current, archive, fresh], 2, false],
+    ['owner switch before record', [current, fresh + '\n' + archive], 1, false],
+  ]) await t.test(name, async t => {
+    const cwd = await project(t)
+    const h = harness(cwd, { manualChecksOnly:true, autoProbe:false })
+    t.after(h.close)
+    for (const message of messages) await h.user(message)
+    await h.session.append('compaction/summary', { compactionId:'archive', shadowedSeqs:messages.map((_, i) => i), summary:[] })
+    await h.session.append('compaction/end', { compactionId:'archive' })
+    const expected = source === null ? null : source === 0 ? 'active-weather.txt' : 'new-weather.txt'
+    for (const file of ['active-weather.txt','archived-weather.txt','archived-notes.txt','archived-summary.txt','new-weather.txt','free.txt']) {
+      const call = {name:'edit', agent:h.agent, callId:file, arguments:{file_path:join(cwd,file)}}
+      const gate = await h.tool('pre', [call], {kind:'allow'})
+      assert.equal(gate.kind, file === expected ? 'deny' : 'allow', file)
+    }
+    const panel = (await h.execute('panel')).text
+    assert.equal(panel.includes('作用域待核验'), paused)
+    assert.doesNotMatch(panel, /旧风向统计表|archived-/u)
+    if (source !== null) {
+      assert.ok(panel.includes('[n' + source + '-2-1] 禁止修改 ' + expected + ' · 来源 m' + source))
+      assert.ok((await h.execute('read m' + source)).text.includes(messages[source]))
+    }
+    assert.deepEqual(await readdir(cwd), ['.git'])
+  })
+})
+
 test('ambiguous reported switch retires the active task, while a normal update keeps it', async t => {
   for (const text of [
     '旧清单写着“加封面”。\n新任务：整理目录。',
