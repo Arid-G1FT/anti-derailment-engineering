@@ -343,6 +343,71 @@ for (const backgroundProbe of [true,false]) {
   })
 }
 
+test('automatic background probes require complete reports regardless of task binding', async t => {
+  const report = JSON.stringify({ verdict: 'green', nextStep: '核对换班通知', verify: ['git status'] })
+  const sample = 'Example {"verdict":"green","nextStep":"read","verify":["git status"]}'
+  const truncated = 'DSH_GUARD_JSON: {"verdict":'
+  for (const [label, input, result, accepted] of [
+    ['unbound truncated after example', '尚不确定。', { stopReason: 'completed', output: sample + ' ' + truncated }, false],
+    ['unbound example only', '尚不确定。', { stopReason: 'completed', output: sample }, false],
+    ['unbound empty output', '尚不确定。', { stopReason: 'completed', output: '' }, false],
+    ['unbound verdict only', '尚不确定。', { stopReason: 'completed', output: 'DSH_GUARD_JSON: {"verdict":"green"}' }, false],
+    ['unbound missing completion', '尚不确定。', { output: 'DSH_GUARD_JSON: ' + report }, false],
+    ['unbound cancelled', '尚不确定。', { stopReason: 'cancelled', output: 'DSH_GUARD_JSON: ' + report }, false],
+    ['unbound complete', '尚不确定。', { stopReason: 'completed', output: 'DSH_GUARD_JSON: ' + report }, true],
+    ['bound truncated after example', '请写换班通知。', { stopReason: 'completed', output: sample + ' ' + truncated }, false],
+    ['bound missing completion', '请写换班通知。', { output: 'DSH_GUARD_JSON: ' + report }, false],
+    ['bound complete', '请写换班通知。', { stopReason: 'completed', output: 'DSH_GUARD_JSON: ' + report }, true],
+  ]) await t.test(label, async t => {
+    let settled = false
+    const services = { subagents: { startActivation: () => ({
+      result: Promise.resolve(result),
+      dispose: () => { settled = true },
+    }) } }
+    const h = harness(await project(t), { probeDelayMs: 0, pressureProbe: false, services }, { id: 'main' })
+    t.after(h.close)
+    await h.user(input)
+    await h.session.append('compaction/summary', { compactionId: 'report', shadowedSeqs: [0], summary: [] })
+    await h.session.append('compaction/end', { compactionId: 'report' })
+    await wait(20)
+    assert.equal(settled, true, 'the scripted activation settled')
+    assert.equal(h.state.compactions, 1)
+    const messages = await h.step()
+    const notices = messages.filter(row => row.source?.kind === PROBE_SOURCE && row.source.form === 'notice')
+    const status = await h.execute('status')
+    if (accepted) {
+      assert.equal(notices.length, 1)
+      assert.equal(Boolean(notices[0].source.guardCardCheck), input === '请写换班通知。')
+      assert.equal(h.state.report?.nextStep, '核对换班通知')
+      assert.equal(h.state.probe.status, 'answered')
+      assert.equal(h.view().effective?.level, 'green')
+      assert.match(status.text, /判定：.*GREEN/u)
+    } else {
+      assert.equal(notices.length, 0)
+      assert.equal(h.state.report, null)
+      assert.equal(h.state.probe.status, 'due')
+      assert.equal(h.view().effective, null)
+      assert.doesNotMatch(status.text, /GREEN/u)
+    }
+  })
+})
+
+test('manual background checks still accept legacy report envelopes', async t => {
+  const services = { subagents: { startActivation: () => ({
+    result: Promise.resolve({ output: 'Notes {"verdict":"green","nextStep":"read","verify":["git status"]} afterword' }),
+  }) } }
+  const h = harness(await project(t), { manualChecksOnly: true, services }, { id: 'main' })
+  t.after(h.close)
+  await h.user('请写换班通知。')
+  const check = await h.execute('check')
+  assert.equal(check.kind, 'success')
+  assert.match(check.text, /判定：.*GREEN/u)
+  const notices = await h.step()
+  assert.ok(notices.some(row => row.source?.kind === PROBE_SOURCE && row.source.form === 'notice'))
+  assert.equal(h.state.report?.nextStep, 'read')
+  assert.equal(h.view().effective?.level, 'green')
+})
+
 test('owner review: live sources do not reinject a suppressed pin through an audit notice or verify command', async t => {
   const output = 'DSH_GUARD_JSON: ' + JSON.stringify({verdict:'green',constraints:[],files:[],nextStep:'edit beta.txt',verify:['cat beta.txt']})
   const services = {subagents:{startActivation:() => ({result:Promise.resolve({stopReason:'completed',output})})}}
@@ -579,6 +644,89 @@ test('an identical committed compaction event does not schedule another self-che
   await wait(15)
   assert.equal(started, 1)
   assert.equal(h.state.compactions, 1)
+})
+
+async function unboundProbes(t, cwd, id, { output = '', backgroundProbe = true } = {}) {
+  let starts = 0
+  const services = { subagents: { startActivation() {
+    starts++
+    return { result: Promise.resolve({ stopReason: 'completed', output }) }
+  } } }
+  const h = harness(cwd, { probeDelayMs: 0, services, backgroundProbe }, { id })
+  t.after(h.close)
+  await h.user('尚不确定。')
+  const count = () => backgroundProbe ? starts : h.followups.length
+  const compact = async compactionId => {
+    await h.session.append('compaction/summary', { compactionId, summary: [], shadowedSeqs: [0] })
+    await h.session.append('compaction/end', { compactionId })
+    await wait(20)
+    return count()
+  }
+  return { h, count, compact }
+}
+
+test('P2: unbound automatic attempts are bounded even for empty output and foreground probes', async t => {
+  const cwd = await project(t)
+  for (const backgroundProbe of [true, false]) {
+    const { h, count, compact } = await unboundProbes(t, cwd, 'empty', { backgroundProbe })
+    assert.equal(await compact('first'), 1)
+    await h.replay(h.events.at(-1))
+    await wait(20)
+    assert.equal(count(), 1)
+    assert.equal(await compact('second'), 1)
+    const panel = (await h.execute('panel')).text
+    assert.match(panel, /任务或 Git 作用域待核验/)
+    assert.match(panel, /未绑定.*attempts: 1\/1; duplicates skipped: 1; charged model tokens unknown/)
+    assert.equal(h.view().effective, null)
+    assert.deepEqual(await h.step(), [])
+    await h.execute('check')
+    assert.equal(count(), 2)
+    assert.equal(await compact('third'), 2)
+  }
+})
+
+test('P2: unbound checks stay bounded when only the projection records a successful compression', async t => {
+  const { h, compact } = await unboundProbes(t, await project(t), 'projection')
+  // A compatibility host can supply the fold without replayable session events.
+  h.session.eventAt = undefined
+  assert.equal(await compact('first'), 1)
+  assert.equal(await compact('second'), 1)
+  assert.equal(h.view().effective, null)
+})
+
+test('P2: unbound automatic checks never carry a verdict into a later compression', async t => {
+  const output = 'DSH_GUARD_JSON: {"verdict":"green","nextStep":"核对","files":[],"verify":["git status"]}'
+  const { h, compact } = await unboundProbes(t, await project(t), 'verdict', { output })
+  assert.equal(await compact('first'), 1)
+  assert.equal((await h.step()).length, 1)
+  assert.equal(h.view().effective?.level, 'green')
+  assert.equal(await compact('second'), 1)
+  assert.deepEqual(await h.step(), [])
+  assert.equal(h.view().effective, null)
+  assert.doesNotMatch((await h.execute('panel')).text, /最近会话自检 GREEN/)
+})
+
+test('P2: unbound chat is free of retries, new evidence and a new task have their own checks', async t => {
+  const cwd = await project(t)
+  const { h, compact } = await unboundProbes(t, cwd, 'first')
+  assert.equal(await compact('a'), 1)
+  await h.user('How is it going?')
+  await h.user('Perhaps use CSV as the output format.')
+  assert.equal(await compact('b'), 1)
+  await h.user('Use CSV as the output format.')
+  assert.equal(await compact('c'), 2)
+  await h.session.append('tool/call', { name: 'write', callId: 'w', arguments: JSON.stringify({ file_path: 'out.txt', content: 'v' }) })
+  await h.session.append('tool/result', { message: { role: 'tool', toolCallId: 'w', isError: false } })
+  assert.equal(await compact('d'), 3)
+  assert.equal(await compact('e'), 3)
+  await writeFile(join(cwd, '.git', 'HEAD'), 'ref: refs/heads/next\n')
+  assert.equal(await compact('f'), 4)
+  await h.user('请写换班通知。')
+  assert.equal(await compact('g'), 5)
+  assert.equal(await compact('h'), 5)
+  assert.match((await h.execute('panel')).text, /目标.*换班通知/)
+  const other = await unboundProbes(t, cwd, 'second')
+  assert.equal(await other.compact('a'), 1)
 })
 
 test('a task audit belongs to its own scope regardless of the last compression', async (t) => {
@@ -1227,6 +1375,62 @@ test('delivery of the same desktop notice cannot undo a manual decision or a res
   assert.equal(buildView(h.state).effective, null)
 })
 
+for (const durable of [false, true]) {
+  for (const [bound, first] of [[false, '尚不确定。'], [true, '请写换班通知。']]) {
+    test('a new goal expires a completed check (durable=' + durable + ', bound=' + bound + ')', async t => {
+      const cwd = await project(t)
+      let calls = 0
+      const services = { subagents: { startActivation() {
+        calls++
+        return { result: Promise.resolve({ stopReason: 'completed',
+          output: 'DSH_GUARD_JSON: {"verdict":"green","nextStep":"核对","files":[],"verify":["git status"]}' }) }
+      } } }
+      const options = { autoProbe: true, probeDelayMs: 0, services }
+      const h = durable ? desktop(cwd, options) : harness(cwd, options, { id: 'test-current' })
+      t.after(h.close)
+      const replay = () => h.events.reduce(applyGuardEvent, initialGuardState(h.session.header))
+      await h.user(first)
+      await h.session.append('compaction/summary', { compactionId: 'only', summary: [], shadowedSeqs: [0] })
+      await h.session.append('compaction/end', { compactionId: 'only' })
+      await wait(35)
+      assert.equal(h.view().effective?.level ?? null, durable ? 'green' : null)
+      await h.step('继续')
+      const initial = h.view().effective
+      assert.equal(initial?.level, 'green')
+      assert.equal(initial.source, 'report')
+      assert.equal(Boolean(h.state.report.inbox), durable)
+      assert.equal(Boolean(h.state.report.scoped), bound)
+      const history = structuredClone(h.state.firstAudit)
+      assert.equal(history.seq, initial.seq)
+      await h.user('继续')
+      assert.deepEqual(h.view().effective, initial)
+      assert.deepEqual(buildView(replay()).effective, initial)
+      assert.match((await h.execute('status')).text, /判定：GREEN（来源：report）/)
+
+      await h.user('目标：核对新海报。')
+      const panel = (await h.execute('panel')).text
+      const status = (await h.execute('status')).text
+      assert.match(panel, /核对新海报/)
+      assert.doesNotMatch(panel, /最近会话自检 GREEN/)
+      assert.match(status, /判定：尚无/)
+      assert.doesNotMatch(status, /评估 GREEN（当前）/)
+      assert.equal(h.view().effective, null)
+      assert.equal(h.view().report, null)
+      const restored = replay()
+      assert.equal(buildView(restored).effective, null)
+      assert.deepEqual(restored.firstAudit, history)
+      assert.deepEqual(h.state.firstAudit, history)
+      assert.equal(calls, 1)
+
+      await h.execute('red 手工复核')
+      await h.user('继续')
+      assert.equal(h.view().effective?.source, 'user')
+      assert.equal(h.view().effective.level, 'red')
+      assert.deepEqual(buildView(replay()).effective, h.view().effective)
+    })
+  }
+}
+
 test('desktop rejects unrelated, inherited, stale and requeued inbox notices', async (t) => {
   const h = desktop(await project(t))
   t.after(h.close)
@@ -1360,7 +1564,10 @@ test('manual and automatic checks share a single activation per session and comp
     await wait(10)
     assert.equal(jobs.length, 1)
     assert.equal((await duplicate).kind, 'error')
-    jobs[0]({ stopReason: 'completed', output: 'DSH_GUARD_JSON: {"verdict":"yellow"}' })
+    const report = automatic
+      ? '{"verdict":"yellow","nextStep":"read","verify":["git status"]}'
+      : '{"verdict":"yellow"}'
+    jobs[0]({ stopReason: 'completed', output: 'DSH_GUARD_JSON: ' + report })
     await first
     await wait(10)
     assert.equal(h.view().effective.level, 'yellow')
@@ -1969,6 +2176,94 @@ test('P2: retained, delivered, visible-but-unused, unknown and scoped action evi
   await h.user('New task: prepare a new schedule.')
   assert.equal((await tryWrite('b.py','new-task')).kind,'allow')
   assert.doesNotMatch(await panel(), /conflicting-write/)
+})
+
+test('P2: shared lantern task from natural capture to one observed write', async t => {
+  const fixture = JSON.parse(await readFile(new URL('../../tests/fixtures/bounded-recovery.json', import.meta.url), 'utf8'))
+  const cwd = await project(t)
+  const h = harness(cwd, {probeDelayMs:0})
+  t.after(h.close)
+  const panel = async () => (await h.execute('panel')).text
+  await h.user(fixture.prompt)
+  const card = readSessionCard(h.session, [], {first:0})
+  assert.deepEqual(card.facts.filter(r => r.kind === 'constraint').map(r => [r.id,r.version,r.text]), [
+    ['n0-1-2',1,fixture.redelivered], ['n0-1-3',1,fixture.retained],
+  ])
+  await h.session.append('compaction/summary', {compactionId:'lantern', shadowedSeqs:[0],
+    summary:[{type:'text',text:fixture.retained + '.'}]})
+  await h.session.append('compaction/end', {compactionId:'lantern'})
+  await wait(20)
+  assert.match(await panel(), /压缩摘要逐条可核：1/)
+  const attempt = async (step, callId) => {
+    const exec = {agent:h.agent, name:'write', callId, arguments:{file_path:join(cwd,step.path)}}
+    const gate = await h.tool('pre', [exec], {kind:'allow'})
+    assert.equal(gate.kind, step.deny ? 'deny' : 'allow')
+    assert.ok((await panel()).includes('本次工具结果 unknown; use evidence: ' + step.exposure))
+    return exec
+  }
+  await attempt(fixture.beforeDelivery, 'early')
+  const references = await h.step()
+  assert.equal(references.length, 1)
+  const text = references[0].content[0].text
+  assert.ok(Buffer.byteLength(text) <= 1600)
+  assert.ok(text.includes('[n0-1-2] 约束 ' + JSON.stringify(fixture.redelivered)))
+  assert.ok(!text.includes(fixture.retained))
+  assert.match(await panel(), /已入会话/)
+  // Admission cannot change what was visible at the earlier attempt.
+  await attempt(fixture.beforeDelivery, 'early')
+  const {write} = fixture
+  for (const step of fixture.afterDelivery) {
+    const exec = await attempt(step, 'after-' + step.path)
+    if (step.path !== write.path) continue
+    assert.equal(step.deny, false)
+    assert.equal(write.path, 'display.txt')
+    await writeFile(join(cwd, write.path), write.text)
+    assert.equal(await readFile(join(cwd, write.path), 'utf8'), write.text)
+    await h.tool('post', [exec, {isError:false}], {kind:'accept'})
+    assert.ok((await panel()).includes('本次工具结果 ' + write.outcome))
+  }
+  assert.deepEqual((await readdir(cwd)).sort(), ['.git',write.path])
+  await h.user(fixture.nextTask)
+  assert.doesNotMatch(await panel(), /matching-write|available-and-consistent-attempt/)
+  assert.equal((await h.tool('pre', [{agent:h.agent, name:'write', callId:'fresh',
+    arguments:{file_path:fixture.beforeDelivery.path}}], {kind:'allow'})).kind, 'allow')
+})
+
+test('P2: shared budget keeps an omitted rule active without a delivery receipt', async t => {
+  const {budget} = JSON.parse(await readFile(new URL('../../tests/fixtures/bounded-recovery.json', import.meta.url), 'utf8'))
+  const paths = budget.filePrefixes.map(name => name + 'x'.repeat(budget.padding) + '.txt')
+  const rules = paths.map(path => 'Never edit ' + path)
+  const output = 'DSH_GUARD_JSON: ' + JSON.stringify({
+    verdict:'green', constraints:[], files:[], nextStep:'inspect', verify:['review'], unknowns:['甲'.repeat(23000)],
+  })
+  assert.ok(output.length < 65536 && Buffer.byteLength(output) > 65536)
+  let starts = 0
+  const h = harness(await project(t), {probeDelayMs:0, recoveryMaxBytes:budget.dshBytes,
+    services:{subagents:{startActivation() {
+      starts++
+      return {result:Promise.resolve({stopReason:'completed', output})}
+    }}}})
+  t.after(h.close)
+  await h.user(budget.goal + ' ' + rules.join('. ') + '.')
+  for (const compactionId of ['limit-1','limit-2']) {
+    await h.session.append('compaction/summary', {compactionId, summary:[], shadowedSeqs:[0]})
+    await h.session.append('compaction/end', {compactionId})
+    await wait(20)
+    assert.ok(!h.state.report)
+  }
+  assert.equal(starts, budget.automaticChecks)
+  const [ref] = await h.step()
+  const text = ref.content[0].text
+  assert.ok(Buffer.byteLength(text) <= budget.dshBytes)
+  assert.match(text, /未载入 [1-9]/)
+  const omitted = rules.findIndex(rule => !text.includes(rule))
+  assert.ok(omitted >= 0 && rules.some(rule => text.includes(JSON.stringify(rule))))
+  assert.ok(!text.includes(budget.filePrefixes[omitted] + 'xx'))
+  const exec = {name:'edit', agent:h.agent, callId:'skipped', arguments:{file_path:paths[omitted]}}
+  assert.equal((await h.tool('pre', [exec], {kind:'allow'})).kind, 'deny')
+  assert.match((await h.execute('panel')).text, /动作意图 conflict；本次工具结果 unknown; use evidence: unknown/)
+  assert.deepEqual(await h.step(), [])
+  assert.equal(starts, budget.automaticChecks)
 })
 
 test('P2: a paused owner task keeps confirmed file restrictions without resuming the card', async t => {
