@@ -20,7 +20,7 @@ RULE = "Never edit register.txt"
 
 
 class DeliverySourceTests(unittest.TestCase):
-    def check_receipt(self, history, source, expected, *, peer=False, before_report=False):
+    def check_receipt(self, history, source, expected, *, peer=False, before_report=False, role="user"):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory).resolve()
             root = home / "project"
@@ -70,7 +70,7 @@ class DeliverySourceTests(unittest.TestCase):
                 hook("PostModelRequest", kind="foreground_compaction", status="completed",
                      response_id="resp_scope", thread_id=sid, transcript_path=str(rollout))
                 replacement = [] if peer else [
-                    dict(type="message", role="user", content=[dict(type="input_text", text=RULE + ".")],
+                    dict(type="message", role=role, content=[dict(type="input_text", text=RULE + ".")],
                          **source)]
                 append(dict(type="compacted", payload=dict(compaction_response_id="resp_scope",
                             retained_context=dict(message_retention=dict(thread_id=sid)),
@@ -114,6 +114,18 @@ class DeliverySourceTests(unittest.TestCase):
                                  ({"turn_id": "new"}, "context")):
             with self.subTest(source=source):
                 self.check_receipt("version", source, expected)
+
+    def test_null_message_id_leaves_the_turn_as_the_only_source(self):
+        for role, source, expected in (
+            ("user", {"id": None, "turn_id": "new"}, "context"),
+            ("user", {"id": None, "turn_id": "old"}, None),
+            ("user", {"id": None, "turn_id": None}, None),
+            ("user", {"id": "", "turn_id": "new"}, None),
+            ("user", {"id": "msg_other", "turn_id": "new"}, None),
+            ("assistant", {"id": None, "turn_id": "new"}, None),
+        ):
+            with self.subTest(role=role, source=source):
+                self.check_receipt("phase", source, expected, role=role, before_report=bool(expected))
 
     def test_plain_peer_delivery_does_not_resolve_a_historical_collision(self):
         self.check_receipt("phase", {}, None, peer=True)

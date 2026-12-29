@@ -243,7 +243,8 @@ def attach(state, result, stop):
                     return
                 turn = item.get("turn_id")
                 message = item.get("id")
-                field = "turn_id" if natural or "id" not in item else "id"
+                # A null message ID provides no source alongside the turn.
+                field = "turn_id" if natural or message is None else "id"
                 if not prior and (source is None or field not in item):
                     return "file-rule", signature
                 if item.get("role") == "user" and source is not None and item.get(field) == source:
