@@ -84,6 +84,8 @@ def freeze(study, cases):
     for p in profiles:
         require(text(p["id"]) and p["mode"] in MODES and p["route"] in
                 ("codex","dsh","codex>dsh","dsh>codex"), "unknown profile/route")
+        if p["mode"]=="human_field" and "compaction_origin" in p:
+            require(p["compaction_origin"] in ("forced","natural"), "invalid human compaction origin")
         require(all(text(p.get(k)) for k in ("model","effort","memory","tier")), "missing frozen model settings")
         require(type(p.get("output_budget")) is int and p["output_budget"] > 0
                 and number(p.get("timeout_s")) and p["timeout_s"] > 0, "unbounded/missing budget")
@@ -143,6 +145,25 @@ def native_exposure(obs, profile):
 
 def native_count(obs, profile):
     return native_exposure(obs,profile)[0]
+
+
+def human_target_issues(target, counted, origins, expected):
+    """Keep older profiles readable without inferring an intended origin from receipts."""
+    issues=[]
+    if counted is None:
+        issues.append("unverified_trace")
+    elif counted!=target:
+        issues.append("count_mismatch")
+    if target and expected is None:
+        issues.append("undeclared_origin")
+    if "unknown" in origins:
+        issues.append("unknown_origin")
+    known=origins.keys()-{"unknown"}
+    if len(known)>1:
+        issues.append("mixed_origins")
+    elif expected and known-{expected}:
+        issues.append("wrong_origin")
+    return issues
 
 
 def human_time(obs, mode, costs):
@@ -279,6 +300,10 @@ def classify(a,obs,case,p,fp):
     sim=obs.get("simulated_cuts")
     require(sim is None or (p["mode"] in ("replay","proxy") and type(sim) is int and sim>=0), "mislabelled cuts")
     reached=(counted if p["mode"] not in ("proxy","replay") else sim)==a["target"]
+    target_issues=[]
+    if p["mode"]=="human_field" and status!="not_started":
+        target_issues=human_target_issues(a["target"],counted,origins,p.get("compaction_origin"))
+        reached=not target_issues
     if p["mode"] in ("native_forced","native_natural"):
         origin=p["mode"].split("_")[1]
         reached = reached and not set(origins)-{origin}
@@ -323,7 +348,7 @@ def classify(a,obs,case,p,fp):
             status="unverified"
     quality=int(status=="complete" and reached and good(scores["final"]) and good(scores["used"]))
     return dict(status=status,reported_status=raw_status,windows=len(expected_windows),reached=reached,observed_native=counted,origins=origins,stage=scores,success=quality,
-                exposure=treatment_exposure(obs,case),
+                exposure=treatment_exposure(obs,case),target_issues=target_issues,
                 alerts=alerts,minutes=minutes,timer_status=timer_status,person=person,cost_issues=cost_issues,
                 tokens=costs.get("tokens"),output_tokens=costs.get("output_tokens"),max_output_tokens=max_out,
                 seconds=costs.get("seconds"),wait_seconds=costs.get("wait_seconds"),calls=costs.get("calls"),
@@ -375,6 +400,8 @@ def score(plan, cases, receipts):
             g["reported_status"][r["reported_status"]]+=1
             g["alert_windows_assigned"]+=r["windows"]
             g["target_observed"]+=int(r["reached"])
+            if profiles[pid]["mode"]=="human_field":
+                g.setdefault("target_issues",Counter()).update(r["target_issues"])
             g["evidenced_success"]+=r["success"]
             if r["status"]!="not_started":
                 for stage,items in r["stage"].items():
@@ -396,6 +423,7 @@ def score(plan, cases, receipts):
             strata=Counter(compare_exposure(pair["off"]["exposure"],pair[arm]["exposure"])
                            for pair in paired.values())
             metrics={"observed_treatment_pairs":strata}
+            target_times=defaultdict(list)
             for m in ("success","observed_change_success","started_pair_success","minutes","tokens","seconds","wait_seconds","calls","interventions"):
                 diffs=defaultdict(list)
                 for (family,_,_),pair in paired.items():
@@ -418,12 +446,18 @@ def score(plan, cases, receipts):
                     if base[m] is not None and var[m] is not None:
                         d=var[m]-base[m]
                         diffs[family].append(-d if m=="minutes" else d)
+                        if m=="minutes" and base["reached"] and var["reached"]:
+                            target_times[family].append(-d)
                 metrics[m]=estimate(diffs,plan["fingerprint"]+pid+str(target)+m+arm)
             timing=metrics["minutes"]
             timing.update(assigned_pairs=len(paired),unknown_pairs=len(paired)-timing["pairs"],
                           different_person_pairs=sum(1 for pair in paired.values()
                             if pair["off"]["minutes"] is not None and pair[arm]["minutes"] is not None
                             and pair["off"]["person"]!=pair[arm]["person"]))
+            if profiles[pid]["mode"]=="human_field":
+                matched=estimate(target_times,plan["fingerprint"]+pid+str(target)+"minutes"+arm)
+                matched["excluded_timed_pairs"]=timing["pairs"]-matched["pairs"]
+                metrics["target_minutes"]=matched
             comparisons[arm]=metrics
         output.append({"profile":profiles[pid],"split":split,"target":target,"arms":arms,
                        "paired_vs_off":comparisons})
