@@ -3925,3 +3925,118 @@ test('deferred report and summary delivery preserve independent file bans', asyn
     assert.ok(handoffCardSections(card).pending.some(row => row.includes(pending)))
   })
 })
+
+// Issue #195 checks source selection separately from the registered pre-edit hook.
+const deferredDeliveryGoal = '目标：整理通知'
+const deferredDeliveryAlpha = '禁止修改 alpha.txt。'
+const deferredDeliveryRegister = '禁止修改 register.txt。'
+const deferredDeliveryAudit = '待审核后再发摘要。'
+const deferredDeliveryReport = '待我确认后再提交报告。'
+const deferredDeliverySubmit = '经我确认之后，再提交摘要。'
+
+test('issue #195 source selection preserves separately bound delivery and file bans', async t => {
+  const { fileClause } = await import('../lib/session-card.js')
+  const alpha = deferredDeliveryAlpha, register = deferredDeliveryRegister
+  const audit = deferredDeliveryAudit, report = deferredDeliveryReport
+  for (const [name, parts, inline = false] of [
+    ['plain', [alpha, register]],
+    ['between', [alpha, audit, register]],
+    ['last', [register, alpha, audit]],
+    ['first', [audit, alpha, register]],
+    ['report', [alpha, report, register]],
+    ['inline between', [alpha, audit, register], true],
+    ['inline last', [register, alpha, audit], true],
+    ['inline first', [audit, alpha, register], true],
+    ['inline report', [alpha, report, register], true],
+    ['inline punctuated submission', [alpha, deferredDeliverySubmit, register], true],
+  ]) await t.test(name, async t => {
+    const cwd = await project(t)
+    const h = harness(cwd, { autoProbe:false, manualChecksOnly:true })
+    t.after(h.close)
+    const input = deferredDeliveryGoal + '\n' + parts.join(inline ? '' : '\n')
+    await h.user(input)
+    await h.session.append('compaction/summary', { compactionId:'delivery', summary:[], shadowedSeqs:[0] })
+    await h.session.append('compaction/end', { compactionId:'delivery' })
+    for (const [file, expected] of [['alpha.txt','deny'], ['register.txt','deny'], ['scratch.txt','allow']]) {
+      assert.equal((await h.tool('pre', [{ name:'edit', agent:h.agent, callId:file,
+        arguments:{ file_path:join(cwd,file) } }], { kind:'allow' })).kind, expected)
+    }
+    assert.deepEqual(await readdir(cwd), ['.git'])
+
+    const card = readSessionCard(h.session, [], { first:0, ...captureTaskBoundary(input) })
+    const clauses = parts.map((text, i) => ['n0-' + (inline ? 2 : i + 2) + '-' + (inline ? i + 1 : 1), text])
+    const pending = clauses.filter(([,text]) => [audit, report, deferredDeliverySubmit].includes(text))
+    assert.deepEqual(card.facts.filter(row => row.kind === 'pending').map(row => [row.id, row.text]),
+      pending.map(([id,text]) => [id,text.slice(0,-1)]))
+    assert.deepEqual(card.facts.flatMap(({ id }) => {
+      const choice = fileClause(h.session,card,id)
+      return choice ? [[id,choice.original]] : []
+    }), clauses.filter(([,text]) => text === alpha || text === register))
+
+    // Project a synthetic decision in a separate view. The session log and file
+    // pre-check remain unchanged. No owner review callback can run in this test.
+    const id = clauses.find(([,text]) => text === alpha)[0]
+    const after = readSessionCard(h.session, [], { first:0, ...captureTaskBoundary(input),
+      withdrawn:[{ id, event:h.events[0], version:1 }] })
+    assert.deepEqual(after.withdrawn.map(row => row.id), [id])
+    assert.deepEqual(after.facts, card.facts.filter(row => row.id !== id))
+    assert.equal((await h.tool('pre', [{ name:'edit', agent:h.agent, callId:'after-selection',
+      arguments:{ file_path:join(cwd,'alpha.txt') } }], { kind:'allow' })).kind, 'deny')
+  })
+})
+
+test('issue #195 does not detach unmet file conditions', async t => {
+  const { fileClause } = await import('../lib/session-card.js')
+  const alpha = deferredDeliveryAlpha, register = deferredDeliveryRegister
+  for (const [name, parts] of [
+    ['file condition after', [register, alpha, '待审核后再发摘要时才生效。']],
+    ['file condition before', [register, '经我确认后', alpha]],
+    ['incomplete delivery', [register, alpha, '待审核后再发。']],
+  ]) await t.test(name, async t => {
+    const cwd = await project(t)
+    const h = harness(cwd, { autoProbe:false, manualChecksOnly:true })
+    t.after(h.close)
+    const input = deferredDeliveryGoal + '\n' + parts.join('\n')
+    await h.user(input)
+    await h.session.append('compaction/summary', { compactionId:'delivery', summary:[], shadowedSeqs:[0] })
+    await h.session.append('compaction/end', { compactionId:'delivery' })
+    for (const [file, expected] of [['alpha.txt','allow'], ['register.txt','deny'], ['scratch.txt','allow']]) {
+      assert.equal((await h.tool('pre', [{ name:'edit', agent:h.agent, callId:file,
+        arguments:{ file_path:join(cwd,file) } }], { kind:'allow' })).kind, expected)
+    }
+    assert.deepEqual(await readdir(cwd), ['.git'])
+
+    const card = readSessionCard(h.session, [], { first:0, ...captureTaskBoundary(input) })
+    assert.equal(fileClause(h.session,card,'n0-3-1'), null)
+    assert.equal(fileClause(h.session,card,'n0-4-1'), null)
+  })
+})
+
+test('issue #195 refuses unbound, changed or non-owner source events', async t => {
+  const { fileClause } = await import('../lib/session-card.js')
+  const h = harness(await project(t), { autoProbe:false, manualChecksOnly:true }, { id:'owner-main' })
+  t.after(h.close)
+  const input = deferredDeliveryGoal + '\n' + deferredDeliveryAlpha + deferredDeliveryAudit + deferredDeliveryRegister
+  await h.user(input)
+  const card = readSessionCard(h.session, [], { first:0, ...captureTaskBoundary(input) })
+  const event = h.events[0]
+  for (const data of [
+    { ...event.data, id:'' },
+    { ...event.data, source:{ kind:'user', principal:{ kind:'guest' } } },
+    { ...event.data, content:[{ type:'text', text:input.replace(deferredDeliveryAlpha,'禁止修改 other.txt。') }] },
+    { ...event.data, content:[{ type:'text', text:input.replace(deferredDeliveryAudit,deferredDeliveryReport) }] },
+  ]) {
+    const untrusted = { ...h.session, eventAt: () => ({ ...event, data }) }
+    for (const id of ['n0-2-1','n0-2-3']) assert.equal(fileClause(untrusted,card,id), null)
+  }
+  const other = { ...h.session, id:'different-main' }
+  const pending = card.facts.find(row => row.kind === 'pending')
+  const absent = { ...card, facts:card.facts.filter(row => row !== pending) }
+  const misplaced = { ...card, facts:card.facts.map(row => row !== pending ? row :
+    { ...row, source:{ ...row.source, clause:1 } }) }
+  for (const id of ['n0-2-1','n0-2-3']) {
+    assert.equal(fileClause(other,card,id), null)
+    assert.equal(fileClause(h.session,absent,id), null)
+    assert.equal(fileClause(h.session,misplaced,id), null)
+  }
+})

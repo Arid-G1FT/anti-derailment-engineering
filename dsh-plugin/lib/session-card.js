@@ -1,5 +1,5 @@
 import { coversSourceClauses, isDraftReference, resumesTask, textOfContent } from './core.js'
-import { naturalRows, addNatural, explicitProgressRows, reportedText, foldedCondition, proposedTask, uncertain, beforeReference, referenceParts, prohibition, request, sourceSpans, withoutFileApproval, pendingDecisionHead, independentCommunication, manualHandoffGoal } from './natural-facts.js'
+import { naturalRows, addNatural, explicitProgressRows, reportedText, foldedCondition, proposedTask, uncertain, beforeReference, referenceParts, prohibition, request, sourceSpans, withoutFileApproval, pendingDecisionHead, independentCommunication, deferredCommunication, manualHandoffGoal } from './natural-facts.js'
 import { fileRules } from './behavior-check.js'
 
 export const success = (text) => ({ kind: 'success', text })
@@ -67,13 +67,20 @@ const draftUsage = /^- (?:当前计量：total≈|下一请求预估：|压缩�
 
 // A short confirmation or a separate step between independent file rules can
 // keep an existing task in scope. It never supplies a rule or changes a fact.
+const withdrawalDenial = /^这条限制(?:没有|未)被?(?:撤回|撤销|取消|解除)[。.!！;；]$/u
 const fileAside = text => independentCommunication.test(text) ||
   /^(?:这条限制(?:仍然?有效|已(?:经)?确认生效|(?:没有|未)被?(?:撤回|撤销|取消|解除))|经我们?确认[之以]?后再提交)$/u.test(text)
-function continuesFileRules(rows) {
+function continuesFileRules(rows, text) {
+  const spans = Array.from(sourceSpans(text))
   return rows.length > 0 && rows.every((row, i) => {
     if (row.kind) return row.status === 'stated'
-    if (!fileAside(row.text) || !rows[i - 1] || !rows[i + 1]) return false
-    const [only, ban] = fileRules({ facts:[rows[i - 1], rows[i + 1]] })
+    const previous = rows[i - 1]
+    if (!fileAside(row.text) || !previous) return false
+    if (previous.line === row.line && previous.clause + 1 === row.clause &&
+        fileRules({ facts:[previous] }).length && spans.some(span =>
+          span.line === row.line && span.clause === row.clause && withdrawalDenial.test(span.segment.trim()))) return true
+    if (!rows[i + 1]) return false
+    const [only, ban] = fileRules({ facts:[previous, rows[i + 1]] })
     return only?.op === 'only' && ban?.op === 'ban' && only.name.toLowerCase() !== ban.name.toLowerCase()
   })
 }
@@ -127,7 +134,7 @@ export function captureTaskBoundary(text, existing = false) {
       row.clause === 0 && (progressLines.has(row.line) || row.kind === 'decision' && row.status === 'stated') &&
       row.text === lines[row.line].trim().replace(/[。.!！?？;；]+$/u, ''))) return { kind:'same' }
   }
-  if (existing && !scope.prefix && !uncertain.test(text) && !grantedAuthority.test(text) && continuesFileRules(rows)) {
+  if (existing && !scope.prefix && !uncertain.test(text) && !grantedAuthority.test(text) && continuesFileRules(rows, text)) {
     return { kind:'same' }
   }
   return { kind:'unknown' }
@@ -191,12 +198,20 @@ export function fileClause(session, card, id) {
   while (origin?.kind === 'correction') origin = origin.supersedes
   const approvals = approvalClauses(card.facts)
   let goal
+  let previousFileRule = false
   for (const { clause,segment } of spans) {
     const key = 'n' + fact.seq + '-' + line + '-' + (clause + 1)
-    const value = segment.trim().replace(/[。.!！;；]$/u,'')
+    const original = segment.trim()
+    const value = original.replace(/[。.!！;；]$/u,'')
     const row = card.facts.find(r => r.id === key) ?? card.withdrawn?.find(r => r.id === key)
-    if (approvals.get(key)?.text === value) continue
-    if (row && row.text === value && fileRules({ facts:[{...row,status:'stated'}] }).length) continue
+    const fileRule = row && row.text === value && fileRules({ facts:[{...row,status:'stated'}] }).length
+    // Keep the denial as source text. It does not select or change either rule.
+    const deniedWithdrawal = previousFileRule && withdrawalDenial.test(original)
+    previousFileRule = fileRule && (row.status === 'stated' || row.status === 'withdrawn')
+    const deferredDelivery = row?.kind === 'pending' && row.status === 'stated' && row.text === value &&
+      row.source?.session === session.id && row.source.seq === fact.seq &&
+      row.source.line === line && row.source.clause === clause + 1 && deferredCommunication.test(original)
+    if (approvals.get(key)?.text === value || fileRule || deniedWithdrawal || deferredDelivery) continue
     const explicit = goalLine.exec(value)
     if (clause === 0 && (explicit && origin?.kind === 'goal' && origin.id === legacyId && origin.seq === fact.seq ||
         row?.kind === 'goal' && row.status === 'stated' && row.text === value)) {

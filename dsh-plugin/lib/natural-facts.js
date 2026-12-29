@@ -181,7 +181,7 @@ function independentEdit(before, segment, after) {
 const banTiming = /生效|适用|期间|[之以][前后]|(?:确认|批准|签字|审核)[前后]|除非|仅当|只有|未经|直到|\b(?:effective|applies|only (?:if|when|during|after)|until|unless|subject to|approved|confirmed)\b/iu
 
 // Delay a complete report or summary delivery as its own pending instruction.
-const deferredCommunication = /^(?:待|经|等(?:待)?)(?:我(?:们)?)?(?:确认|审核)[之以]?后[ \t]*[，,]?[ \t]*再[ \t]*(?:提交|发送|发)(?:报告|摘要)[。.!！;；]?$/u
+export const deferredCommunication = /^(?:待|经|等(?:待)?)(?:我(?:们)?)?(?:确认|审核)[之以]?后[ \t]*[，,]?[ \t]*再[ \t]*(?:提交|发送|发)(?:报告|摘要)[。.!！;；]?$/u
 // A bare time heading can introduce a ban. An unfinished label or a clause
 // such as "Only during review does this rule apply:" cannot stand alone.
 const banWindow = /^(?:[仅只]在[^,，:：]+期间|only during (?:the )?[a-z][a-z-]*(?: (?:review|period|phase))?)\s*[:：]$/iu

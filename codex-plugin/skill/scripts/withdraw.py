@@ -95,16 +95,28 @@ def bind_turn(state, payload, text, captured):
             and (state.get("fileReviewMain") or first_prompt) and not state.get("scopeChanged")
             and not natural_task.QUOTE.search(text)):
         return
-    facts = {row["source"]: row for row in state.get("naturalFacts", ())
-             if row["source"].startswith(turn + "#") and behavior_check.rules([row])}
+    turn_rows = {row["source"]: row for row in state.get("naturalFacts", ())
+                 if row["source"].startswith(turn + "#")}
+    facts = {source: row for source, row in turn_rows.items() if behavior_check.rules([row])}
     if not facts:
         return
     origin = dict(sequence=state["promptSeq"] + 1, branch=state["cardBranch"], rules={}, pins={},
                   message=message_key(payload), excerpt=context_card.pin_key(state["taskRequests"][-1]))
     parts = list(natural_task.sentence_spans(text))
     for index, sentence, start, end in parts:
-        row = facts.get(f"{turn}#{index}")
+        source = f"{turn}#{index}"
+        row = facts.get(source)
         if not row:
+            # A separately recorded deferral of delivery does not qualify a file rule.
+            pending = turn_rows.get(source)
+            if (pending and pending["factKind"] == "pending" and pending["status"] == "stated"
+                    and pending["text"] == sentence and natural_task.DEFERRED_COMMUNICATION.fullmatch(text[start:end])):
+                continue
+            # A complete denial after a verified rule neither changes that rule
+            # nor makes the next rule a continuation of it.
+            if (str(index - 1) in origin["rules"]
+                    and re.fullmatch(r"这条限制(?:没有|未)被?(?:撤回|撤销|取消|解除)[。.!！;；]", text[start:end])):
+                continue
             # Unknown surrounding prose may quote or qualify an otherwise
             # literal instruction. Do not interpret it as a separable rule.
             if not (natural_task.GOAL.match(sentence) or natural_task.GOAL_LABEL.match(sentence)
