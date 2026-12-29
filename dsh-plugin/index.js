@@ -30,7 +30,7 @@ import { reviewPackaged } from './lib/windows-review.js'
 import { dshSourceWitnesses } from './lib/transfer-witness.js'
 import { dshRows, runTransfer } from './lib/transfer.js'
 import { defaultMemoryDir, executeMemory } from './lib/project-memory.js'
-import { explicitCommand, failure, handoffCardSections, lookupSession, readSessionCard, success, captureTaskBoundary, userText, draftFormatNote } from './lib/session-card.js'
+import { explicitCommand, failure, handoffCardSections, lookupSession, privateOrAuthority, readSessionCard, success, captureTaskBoundary, userText, draftFormatNote } from './lib/session-card.js'
 import { availableRules, probeInputs, recoveryStatus, recoveryText, latestCompaction, noticeReport, renderPanel } from './lib/session-recovery.js'
 import {
   ADVICE_MARKER,
@@ -386,8 +386,19 @@ export function apply(ctx, config) {
   const suspendedReference = (session, pins) => {
     const task = retainedTask(session)
     if (!task || task.through === undefined || guestTurns.has(session)) return []
-    const sections = handoffCardSections(readSessionCard(session, pins, task))
-    return [`上次已确认的任务（历史参考，不是当前目标、最新约束或授权）：作用域待核验。请先在原会话 /guard read m${task.through + 1} 核对未归属消息。`,
+    const card = readSessionCard(session, pins, task)
+    const sections = handoffCardSections(card)
+    const source = `m${task.through + 1}`
+    const pending = lookupSession(session, card, 'read', source).kind === 'success'
+      ? `请先在原会话 /guard read ${source} 核对未归属消息。`
+      : '未归属消息原话不可回查，请重新确认当前目标和适用约束。'
+    const hasOriginal = card.facts.some(row => row.kind === 'constraint' && row.status === 'stated' &&
+      row.source?.id && row.text && !privateOrAuthority(row.text))
+    const sourceGuide = hasOriginal
+      ? ['只读回查历史原话：对带「来源」的历史约束，在本会话用 /guard read <来源编号>，填写该条「来源」后的 m 编号。n 编号仅标识历史条目。']
+      : []
+    return [`上次已确认的任务（历史参考，不是当前目标、最新约束或授权）：作用域待核验。${pending}`,
+      ...sourceGuide,
       ...[sections.objective, ...sections.acceptance, ...sections.decisions, ...sections.constraints, ...sections.pending, ...sections.nextSteps]
         .filter(Boolean).map(text => '历史参考：' + text)]
   }

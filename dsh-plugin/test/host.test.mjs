@@ -1678,6 +1678,141 @@ test('suspended owner panel points to the source and explains how to confirm the
   assert.deepEqual(h.injections, [])
 })
 
+test('#213: a suspended panel identifies the original-message lookup for historical restrictions', async t => {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'guard-history-source-')))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  await mkdir(join(cwd, '.git'))
+  await writeFile(join(cwd, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+
+  const register = (id) => {
+    const h = createHarness(cwd)
+    h.session.id = h.session.header.id = h.agent.id = id
+    apply(h.ctx, { autoProbe: false, manualChecksOnly: true, injectAdvice: false })
+    t.after(() => h.cleanups.forEach(cleanup => cleanup()))
+
+    const events = []
+    h.session.eventAt = seq => events[seq]
+    const commit = async (type, data) => {
+      const event = { type, data, seq: events.length }
+      h.session.seq = events.push(event)
+      await h.feed(event)
+      return event.seq
+    }
+    const owner = { kind: 'user' }
+    const user = text => commit('user/message', {
+      role: 'user', source: owner, content: [{ type: 'text', text }],
+    })
+    const execute = async (rawInput, source = owner) => {
+      const commandId = String(events.length)
+      await commit('command/run', { name: 'guard', args: rawInput, source, commandId })
+      const result = await h.commands.get('guard').handler({ agent: h.agent, rawInput, commandId })
+      await commit('command/done', { commandId, ...result })
+      return result
+    }
+    const preExecute = h.eventHandlers.find(entry => entry.name === 'tools/pre-execute').handler
+    let call = 0
+    const writeGate = file => preExecute({
+      name: 'write', agent: h.agent, callId: String(call++), arguments: { file_path: join(cwd, file) },
+    }, async () => ({ kind: 'allow' }))
+    return { user, execute, commit, events, writeGate, followups: h.followups, injections: h.injections }
+  }
+
+  const h = register('exhibition')
+  const file = 'display-original.tsv'
+  const rule = '不要改动 ' + file + '。'
+  await h.user('目标：编写陈列目录。')
+  const source = await h.user(rule)
+  const id = 'n' + source + '-1-1'
+  const messageId = 'm' + source
+  const pausedSeq = await h.user('A sparrow landed by the window.')
+  const initial = await h.execute('panel')
+  assert.equal(initial.kind, 'success')
+  assert.match(initial.text, /历史参考，不是当前目标、最新约束或授权/u)
+  assert.doesNotMatch(initial.text, /^- (?:目标|限制|约束)/mu)
+  const historicalRule = initial.text.split('\n').find(line => line.startsWith('历史参考：[' + id + ']'))
+  assert.ok(historicalRule?.includes(file) && historicalRule.includes(' · 来源 ' + messageId), initial.text)
+  assert.equal((await h.execute('read ' + id)).kind, 'error')
+  assert.deepEqual(await h.execute('read ' + messageId), {
+    kind: 'success', text: '[' + messageId + '] 原话记录（不代表当前要求）：' + rule,
+  })
+
+  const guide = /只读回查历史原话.*\/guard read <来源编号>.*「来源」后的 m 编号/u
+  assert.match(initial.text, guide)
+  assert.match(initial.text, /n 编号仅标识历史条目/u)
+  assert.ok(initial.text.includes('/guard read m' + pausedSeq))
+  await h.commit('compaction/end', { compactionId: 'pause' })
+  // The literal write gate uses 禁止修改 or 不要修改, while the card also records 不要改动.
+  assert.equal((await h.writeGate(file)).kind, 'allow')
+  assert.equal((await h.writeGate('display-copy.tsv')).kind, 'allow')
+
+  assert.equal((await h.execute('reset')).kind, 'success')
+  assert.match((await h.execute('panel')).text, guide)
+  assert.equal((await h.execute('read ' + messageId)).kind, 'success')
+  assert.equal((await h.execute('read ' + messageId, { kind: 'user', principal: { kind: 'guest' } })).kind, 'error')
+  delete h.events[source]
+  delete h.events[pausedSeq]
+  const unavailable = await h.execute('panel')
+  assert.match(unavailable.text, /未归属消息原话不可回查/u)
+  assert.doesNotMatch(unavailable.text, guide)
+  assert.ok(!unavailable.text.includes('/guard read m' + pausedSeq))
+  assert.ok(!unavailable.text.includes(file))
+  assert.equal((await h.execute('read ' + messageId)).kind, 'error')
+
+  const reconfirmed = await h.user('目标：编写陈列目录。\n禁止修改 ' + file + '。')
+  const currentId = 'n' + reconfirmed + '-2-1'
+  const confirmed = await h.execute('panel')
+  assert.doesNotMatch(confirmed.text, /历史参考/u)
+  assert.ok(confirmed.text.includes('[' + currentId + '] 禁止修改 ' + file), confirmed.text)
+  assert.equal((await h.execute('read ' + currentId)).kind, 'success')
+  await h.commit('compaction/end', { compactionId: 'confirmed' })
+  assert.equal((await h.writeGate(file)).kind, 'deny')
+  await h.user('目标：整理另一份清单。')
+  const switched = await h.execute('panel')
+  assert.doesNotMatch(switched.text, /历史参考|display-original\.tsv/u)
+  assert.equal((await h.execute('read ' + currentId)).kind, 'error')
+  assert.equal((await h.execute('read m' + reconfirmed)).kind, 'success')
+  await h.commit('compaction/end', { compactionId: 'switch' })
+  assert.equal((await h.writeGate(file)).kind, 'allow')
+
+  const other = register('other-exhibition')
+  await other.user('目标：整理另一份清单。')
+  assert.doesNotMatch((await other.execute('panel')).text, guide)
+  assert.equal((await other.execute('read ' + messageId)).kind, 'error')
+  assert.deepEqual(h.followups.concat(h.injections), [])
+
+  const fixedRule = '禁止修改 box-ledger.tsv'
+  const checkPin = async (owner, panel) => {
+    const pin = panel.match(/历史参考：\[(p\d+)\] 禁止修改 box-ledger\.tsv/u)?.[1]
+    assert.ok(pin, panel)
+    assert.match(panel, /p 开头的是回查编号.*\/guard read <回查编号>/u)
+    const result = await owner.execute('read ' + pin)
+    assert.equal(result.kind, 'success')
+    assert.ok(result.text.includes(fixedRule))
+  }
+  for (const mixed of [false, true]) {
+    const owner = register(mixed ? 'mixed-sources' : 'fixed-source')
+    await owner.user('目标：整理展箱登记。')
+    assert.equal((await owner.execute('pin ' + fixedRule)).kind, 'success')
+    const originalSeq = mixed ? await owner.user(rule) : null
+    await owner.user('A sparrow landed by the window.')
+    const panel = (await owner.execute('panel')).text
+    await checkPin(owner, panel)
+    if (originalSeq === null) {
+      assert.doesNotMatch(panel, /「来源」后的 m 编号|n 编号仅标识历史条目/u)
+    } else {
+      assert.match(panel, guide)
+      assert.match(panel, /对带「来源」的历史约束/u)
+      assert.ok(panel.includes(' · 来源 m' + originalSeq))
+      assert.equal((await owner.execute('read m' + originalSeq)).kind, 'success')
+      delete owner.events[originalSeq]
+      const missingOriginal = (await owner.execute('panel')).text
+      await checkPin(owner, missingOriginal)
+      assert.doesNotMatch(missingOriginal, guide)
+      assert.equal((await owner.execute('read m' + originalSeq)).kind, 'error')
+    }
+  }
+})
+
 test('handoff: local scope is opt-in and never substitutes for an unknown Git branch', async t => {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'guard-local-')))
   t.after(() => rm(cwd, { recursive: true, force: true }))
