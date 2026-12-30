@@ -94,6 +94,7 @@ export function captureTaskBoundary(text, existing = false) {
   if (text.length > 8192 || containsCredential(text)) return { kind:'unknown' }
   if (manualHandoffGoal(text)) return existing ? { kind:'same' } : { kind:'start', line:0, clause:0 }
   const scope = referenceParts(text, { scopeOnly:true })
+  if (existing && scope.referenceOnly) return { kind:'same' }
   text = scope.prefix || text
   if (reportedText(text)) {
     if (existing && naturalRows(text, { owner:true }).length) return { kind:'same' }
@@ -124,7 +125,7 @@ export function captureTaskBoundary(text, existing = false) {
   if (start) return { kind:'start', line:start.line, clause:start.clause }
   if (existing && /[?？]$/u.test(text.trim())) return { kind:'same' }
   if (legacy.kind === 'same' || (rows.length && rows.every(r => r.kind))) return { kind:'same' }
-  if (existing && !scope.prefix && !privateOrAuthority(text)) {
+  if (existing && (!scope.prefix || scope.ownerSection) && !privateOrAuthority(text)) {
     const lines = text.split(/\r?\n/u)
     const lineCount = lines.filter(line => line.trim()).length
     const progressLines = new Set(explicitProgressRows(text).map(row => row.line))
@@ -294,15 +295,22 @@ export function readSessionCard(session, pins, scope) {
     // A later opener leaves the active task's objective in place.
     const opening = event.seq === first && manualHandoffGoal(original)
     const qualified = new Set()
+    const wrapped = new Map()
     for (const row of opening ? [opening] : naturalRows(original, { owner:true })) {
       if (row.qualifiedBan) qualified.add(row.line)
+      if (row.throughLine !== undefined) {
+        // The legacy parser is line based. Never re-emit either half as an
+        // unconditional ban, even when the complete fact was filtered out.
+        wrapped.set(row.line, row.before)
+        wrapped.set(row.throughLine, '')
+      }
       if (!scope || event.seq === first && (row.line < firstLine || row.line === firstLine && row.clause < firstClause)) continue
       addNatural(facts, row, event.seq, session.id)
     }
     if (reportedText(text) || foldedCondition(text)) continue
     for (const [index, entry] of text.split(/\r?\n/u).entries()) {
       if (event.seq === first && (index < firstLine || index === firstLine && firstClause > 0)) continue
-      const line = entry.trim()
+      const line = (wrapped.get(index) ?? entry).trim()
       const id = `u${event.seq}-${index + 1}`
       const source = { id, seq: event.seq }
       const correction = /^纠正\s+(u\d+-\d+)\s*[:：]\s*(.+)$/u.exec(line)
