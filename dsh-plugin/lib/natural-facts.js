@@ -5,7 +5,9 @@ import { literalFileRule } from './behavior-check.js'
 const marker = /(?:^\s*(?:>|~~~|\x60{3}|["“「『])|\b(?:example|quoted?|quotation|hypothetical|said|says|told|writes|wrote|instructed|according to|for reference|replied|suppose|for instance)\b|(?:例如|比如|举例|假如|引用|转述|示例|有人说|他说|她说|文档写着|文档写道|引述|据称|原话|范例)|[“「『”」』]|")/imu
 // An unclosed task record owns the rest of this message, including blank
 // lines and task labels. Match a heading, never the object of a request.
-const taskRecordHeading = /^[ \t]*(?:#{1,6}[ \t]+)?(?:(?:以下(?:是|为)?|这是|附上)[ \t]*)?(?:(?:旧|历史|上次|上一轮)任务记录(?:（仅供查阅）)?|(?:old|previous|historical) task (?:notes?|records?))(?:[ \t]*[:：])?[ \t]*$/imu
+const taskRecordHeading = /^[ \t]*(?:(#{1,6})[ \t]+)?(?:(?:以下(?:是|为)?|这是|附上)[ \t]*)?(?:(?:旧|历史|上次|上一轮)任务记录(?:（仅供查阅）)?|((?:old|previous|historical) task (?:notes?|records?)))(?:[ \t]*[:：])?[ \t]*$/imu
+const referenceHeading = /^[ \t]*(?:(#{1,6})[ \t]+(?:history|proposal)[ \t]*[:：]?|(?:history|proposal)[ \t]*[:：])[ \t]*$/imu
+const currentSection = /^[ \t]*(?:(#{1,6})[ \t]+)?(?:current (?:task|request|requirements?|(?:task )?file restrictions)|当前任务(?:的)?文件限制)[ \t]*([:：])?[ \t]*$/gimu
 // A quoted reference can begin after an ordinary owner sentence. Catch
 // its attribution before parsing any apparent task switches inside it.
 const attributedQuote = /(?:写着|写道|记载|说道)\s*[:：]?\s*['‘“"「『]/u
@@ -18,7 +20,7 @@ const requestedCopy = new RegExp('^(?:请?(?:让|使|令)' + surface.source +
 
 export function reportedText(text) {
   text = withDraftTitleObject(text)
-  if (marker.test(text) || taskRecordHeading.test(text)) return true
+  if (marker.test(text) || taskRecordHeading.test(text) || referenceHeading.test(text) || /^[ \t]*['‘]without[ \t]+[^\r\n]*\r?\n/imu.test(text)) return true
   if (!/(?:写着|写道|记载|说道)/u.test(text)) return false
   // Check each clause. Only the introduction can establish that a direct
   // instruction describes desired wording, never a command inside the report.
@@ -50,7 +52,41 @@ export function reportedText(text) {
   return false
 }
 export const uncertain = /\b(?:perhaps|maybe|might|possibly|could we|not sure|consider(?:ing)?)\b|或许|可能|也许|不确定|要不|考虑|[?？]/iu
-export const foldedCondition = text => /\r?\n/u.test(text) && /(?:[,，;；][ \t]*$|^[ \t]*(?:until\b|unless\b|if\b|except\b|but\b|only (?:if|when)\b|如果|只有|除非|直到|但是|仅在|在.+之[前后]))/imu.test(withoutFileApproval(text))
+// Keep the original source spans for line/clause ids. A numbered item,
+// a request to check a prohibition, or a paragraph gap needs confirmation.
+const abbrev = /(?:\b(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|fig|no)|\b[a-z]|(?:\b[a-z]\.)+[a-z])$/iu
+function withoutHeader(text) {
+  if (!/^without[ \t]+[^\r\n!?;:。！？；：]+$/iu.test(text) || text.endsWith('.')) return false
+  // File extensions and decimals have no space after the dot. Reuse the
+  // sentence reader's abbreviation rule for titles and initials.
+  for (const dot of text.matchAll(/\.(?=\s)/gu)) {
+    if (!abbrev.test(text.slice(0, dot.index))) return false
+  }
+  return true
+}
+const continuation = /^(\d+[.)][ \t]+)?(?:please[ \t]+)?((?:(?:check|verify|confirm) (?:if|whether)|not sure whether)[ \t]+)?(?:(?:we|you)[ \t]+)?(?:do not\b|don't\b|must not\b|never\b|cannot\b|不要|不得|禁止|不能)/iu
+function nextLine(lines, first) {
+  for (let i = first; i < lines.length; i++) if (lines[i].trim()) return lines[i].trim()
+  return ''
+}
+
+function withoutPair(header, next) {
+  if (!withoutHeader(header) || ban.test(header)) return
+  return continuation.exec(next)
+}
+
+export function foldedCondition(text) {
+  if (!text.includes('\n')) return false
+  const lines = withoutFileApproval(text).split(/\r?\n/u)
+  return lines.some((line, i) => {
+    if (/^[ \t]*(?:until\b|unless\b|if\b|except\b|but\b|only (?:if|when)\b|如果|只有|除非|直到|但是|仅在|在.+之[前后])/iu.test(line)) return true
+    if (!/[,，;；][ \t]*$/u.test(line)) return false
+    const head = /(?:^|[。！;；]|[.!](?=\s))\s*(without[ \t].*)$/iu.exec(line)?.[1]?.trimEnd()
+    if (!head || !withoutHeader(head)) return true
+    const next = nextLine(lines, i+1)
+    return !withoutPair(head, next) && !switchGoal.test(next) && !goalLabel.test(next)
+  })
+}
 const givenPermission = /\b(?:i|we)\s+(?:approve|authori[sz]e|permit|allow)\b|(?:我已?|我们)(?:批准|授权|允许)/iu
 const switchGoal = /^(?:(?:新任务|换个任务|切换任务|new task|switch (?:the )?tasks?)\s*[:：]\s*|(?:switch (?:the )?tasks? to|切换[到为](?:新)?任务)\s*(?:[:：]\s*|\s+))(?=\S)/iu
 const goal = /^(?:(?:please|help me|i(?: would like| want| need) (?:you )?to|our (?:goal|task) is to)\s+\S|(?:帮我|请帮我|我想(?:让你)?|我需要你|请你|请(?:将|把|整理|完成|制作|准备|写|起草|总结|生成)|本次任务是|这次(?:要|请))\S|请(?:先(?:写|起草|草拟|拟定|撰写|编写)|草拟|拟定|撰写|编写)[\p{L}\p{N}])/iu
@@ -253,14 +289,50 @@ function qualifiesDecision(text) {
 const foldedLabel = p => p.clause === 0 && goalLabel.test(p.segment.trim())
 const taskAction = /开工|开始|动手|任务|切换|\b(?:begin|start|proceed|switch|task)\b/iu
 
+// sourceSpans keeps "Only if ..." with the goal, but can split off "If ..."
+// as the next sentence. A separate action can have its own prerequisite.
+const taskConfirmation = /\b(?:only\s+)?(?:(?:if|when|after|once)\s+(?:i|we)\s+(?:(?:[a-z]+ly|first|later|do|have)\s+)*(?:confirm|approve)|(?:with|upon|on|after|pending|subject to)\s+(?:my|our)\s+(?:[a-z]+\s+)*(?:confirmation|approval))\b/iu
+const startsWork = /^(?:please\s+)?(?:begin|start|proceed|switch)\b/iu
+
+function confirmationSentence(text) {
+  if (/^(?:please\s+)?wait for (?:my|our) (?:confirmation|approval)(?:$| before (?:switching|starting|beginning)\b)/iu.test(text)) return true
+  const match = taskConfirmation.exec(text)
+  if (!match) return false
+  if (match.index > 0) return startsWork.test(text)
+  // Keep the object and modifiers of "confirm" in the condition. A comma
+  // can introduce a different action, e.g. "If I confirm it, send a copy."
+  const action = /[,，]\s*(\S.*)/u.exec(text)
+  return !action || startsWork.test(action[1])
+}
+
+function awaitsTaskConfirmation(goal, after) {
+  const end = /[。！；;\r\n]|[.!](?=\s|$)/u
+  if (confirmationSentence(after.split(end, 1)[0])) return true
+  const match = taskConfirmation.exec(goal)
+  if (!match) return false
+  const head = goal.slice(0, match.index).trimEnd()
+  if (/[.!;。！；]$/u.test(head)) return confirmationSentence(goal.slice(match.index).split(end, 1)[0])
+  const sentences = head.split(/[.!;。！；]\s+/u)
+  if (sentences.length > 1) return startsWork.test(sentences.at(-1))
+  // A question being explained is the subject of the work. An explicit
+  // "only if" still qualifies the request to explain it.
+  return /^only\b/iu.test(match[0]) ||
+    !/\b(?:explain|describe|document|show)\s+(?:what|how|why|whether|where)\b[^,，;；]*$/iu.test(head)
+}
+
 // Decide on the last explicit heading itself. A separate condition must not
 // decide whether a proposal replaces the task or appends rules to it.
 export function proposedTask(text) {
-  let proposed = false
+  let proposed = false, cursor = 0
   for (const {clause,segment} of sourceSpans(text)) {
+    cursor = text.indexOf(segment, cursor) + segment.length
     const value = segment.trim()
     const marker = clause === 0 && goalLabel.exec(value) || switchGoal.exec(value)
-    if (marker) proposed = uncertain.test(value) || !/[^\s\p{P}]/u.test(value.slice(marker[0].length))
+    if (marker) {
+      const goal = value.slice(marker[0].length)
+      proposed = uncertain.test(value) || !/[^\s\p{P}]/u.test(goal) ||
+        awaitsTaskConfirmation(goal, text.slice(cursor).trimStart())
+    }
   }
   return proposed
 }
@@ -283,7 +355,17 @@ const priorProgress = /^(?:上次|上一(?:轮|版|项|个)|先前|此前|以前
 const progressHistory = /^[ \t]*(?:(?:#{1,6}|[-*])[ \t]*)?(?:(?:以下(?:是|为)?|这是|附上)[ \t]*)?(?:(?:旧(?:版)?|历史|上次|上一[轮版]|以前的?)[ \t]*(?:任务|进度|清单|交接单|草稿|记录|材料|摘要|回顾)|(?:historical|previous|old)[ \t]+(?:task|progress|checklist|handoff|draft|notes?|records?|summary)\b)/imu
 const progressAttribution = /(?:同事|同伴|他人|别人|负责人|代理|助手|模型)(?:说|称|表示|反馈|告知|写道)|反馈说|据(?:称|说)|\breported(?:ly| by)\b/iu
 export function explicitProgressRows(text) {
-  if (text.length > 8192 || !progressLabel.test(text) || foldedCondition(text) || /[<>`]|~~~/u.test(text) ||
+  if (text.length > 8192 || !progressLabel.test(text)) return []
+  if (referenceHeading.test(text) || taskRecordHeading.test(text) || withdrawalIntro.test(text)) {
+    const scope = referenceParts(text)
+    if (scope.ownerSection) text = scope.prefix
+  }
+  return progressStatements(text)
+}
+
+// Also validate owner lines while resolving scope, without re-entering referenceParts.
+function progressStatements(text) {
+  if (foldedCondition(text) || /[<>`]|~~~/u.test(text) ||
       reportedText(text) || progressHistory.test(text)) return []
   return text.split(/\r?\n/u).flatMap((raw, line) => {
     const entry = raw.trim()
@@ -319,11 +401,34 @@ export function naturalRows(text, { owner = false } = {}) {
     part.start = text.indexOf(part.segment, cursor)
     cursor = part.start + part.segment.length
   }
+  function wrappedAt(i) {
+    const next = parts[i+1]
+    return next && next.line > parts[i].line &&
+      withoutPair(parts[i].segment.trim(), text.slice(next.start).trimStart())
+  }
   for (let i = 0; i < parts.length; i++) {
     if (i === covered) continue
     const {line,clause,segment,start} = parts[i]
     cursor = start + segment.length
     if (parts[i].introducesBan) continue
+    const pair = wrappedAt(i)
+    if (pair) {
+      const following = parts[i+1]
+      // The list marker can occupy its own source span. Only consume the
+      // first consequence, leaving its neighbours at their original offsets.
+      const tail = pair[1] && /^\s*\d+\.\s*$/u.test(following.segment) ? parts[i+2] : following
+      if (tail) {
+        i += tail === following ? 1 : 2
+        const phrase = text.slice(start, tail.start + tail.segment.length).trim()
+        const candidate = pair[1] || pair[2] || tail.line > line + 1 || uncertain.test(phrase)
+        const safe = phrase.length <= 750 && !givenPermission.test(phrase) &&
+          !/\byou (?:can|may|are (?:allowed|authorized) to)\b/iu.test(phrase)
+        const before = text.slice(text.lastIndexOf('\n', start - 1) + 1, start)
+        rows.push({ line, clause, before, throughLine:tail.line, text:phrase.replace(/[。.!！?？;；]+$/u,''),
+          ...(safe ? {kind:'constraint', status:candidate ? 'candidate' : 'stated'} : {}) })
+        continue
+      }
+    }
     const sentence = segment.trim().replace(/[。.!！?？;；]+$/u,'')
     if (!sentence) continue
     if (deferredCommunication.test(segment.trim())) {
@@ -332,6 +437,9 @@ export function naturalRows(text, { owner = false } = {}) {
     }
     const file = literalFileRule(segment.trim().replace(/[!！;；]$/u, ''))
     const next = parts[i+1]?.segment.trim() ?? ''
+    // Never consume the next rule's prerequisite as a file qualifier.
+    // Leave the file rule's own certainty check in place.
+    const nextPair = file && wrappedAt(i+1)
     const introduced = file && opensFileBan(next) && literalFileRule(parts[i+2]?.segment.trim())
     // Keep a colon introducing the next literal ban with its source, not
     // as a suffix on the preceding rule or a separate unknown task line.
@@ -342,7 +450,7 @@ export function naturalRows(text, { owner = false } = {}) {
       // the ban's source, without turning a condition into an edit gate.
       const prior = parts[i-1]?.segment.trim()
       const prefix = prior && opensFileBan(prior)
-      const suffix = qualifiesEdit(next) && !deferredCommunication.test(next) &&
+      const suffix = !nextPair && qualifiesEdit(next) && !deferredCommunication.test(next) &&
         (fileSubject.test(next) || fileChange.test(next) || banTiming.test(next)) &&
         !introduced
       if (prefix || suffix) {
@@ -374,7 +482,7 @@ export function naturalRows(text, { owner = false } = {}) {
       const stated = !referenced && independentEdit(text.slice(0, start), segment.trim(), nextBan ? '' : next)
       const row = { line, clause, kind:'constraint', text:sentence, status:stated ? 'stated' : 'candidate' }
       if (stated) isolated.push(row)
-      else if (!nextBan && qualifiesEdit(condition) && (!givenPermission.test(condition) || fileApproval(segment.trim(), condition))) {
+      else if (!nextBan && !nextPair && qualifiesEdit(condition) && (!givenPermission.test(condition) || fileApproval(segment.trim(), condition))) {
         const {start:tailStart, segment:tail} = parts[referenced ? i+2 : i+1]
         row.text = text.slice(start, tailStart + tail.length).trim()
         if (referenced && detail) covered = i+2
@@ -483,7 +591,8 @@ function foldedTask(source, parts, at, rows, isolated) {
 }
 
 export function* sourceSpans(text) {
-  for (const [line,raw] of text.split(/\r?\n/u).entries()) {
+  const lines = text.split(/\r?\n/u)
+  for (const [line,raw] of lines.entries()) {
     const segments = []
     let start = 0
     // Slice the source, never reconstruct it: punctuation/spacing inside a
@@ -494,8 +603,8 @@ export function* sourceSpans(text) {
       const prefix = raw.slice(start, match.index).trimEnd()
       const qualifier = /^(?:unless|except|but|only if|provided that|subject to)\b|^(?:除非|但(?:是)?|不过|前提是|例外|除外)/iu
       const head = /^(?:for reference|for instance|according to|here is|please|help|i|we|our|the|it|new|switch|only|before|after|until|unless|once|when|if|never|do|don't|must|change|use|withdraw|remove|cancel|still|acceptance)\b/iu
-      const abbrev = /(?:\b(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|fig|no)|\b[a-z]|(?:\b[a-z]\.)+[a-z])$/iu
-      const attached = ban.test(prefix) && !accept.test(next) && /^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)/iu.test(next)
+      const independentRule = /^without\b/iu.test(next) && withoutPair(next, nextLine(lines, line+1))
+      const attached = ban.test(prefix) && !independentRule && !accept.test(next) && /^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)/iu.test(next)
       const pendingDetail = next.startsWith('待确认') && literalFileRule(prefix) &&
         labelledQuestion(next.split(/[。！？;；]|[.!?](?=\s|$)/u, 1)[0].trim())
       const nextSentence = next.split(/[。！;；]|[.!](?=\s|$)/u, 1)[0].trimEnd()
@@ -505,7 +614,7 @@ export function* sourceSpans(text) {
         literalFileRule(nextSentence)?.op === 'ban'
       if (qualifier.test(next) || attached && !pendingDetail && !deliveryAfterBan) continue
       if (match[0] === '.' && next && !pendingDetail && !deliveryAfterBan && !deliveryBeforeBan &&
-          (abbrev.test(prefix) || !(head.test(next) || switchGoal.test(next)))) {
+          (abbrev.test(prefix) || !(independentRule || head.test(next) || switchGoal.test(next)))) {
         // Keep a qualification such as "Keep this restriction ..." attached.
         // Only a complete literal rule can precede a separate formatting request.
         const action = /^(?:keep|retain|preserve|maintain)\s+(?=\S)/iu.exec(next)
@@ -597,15 +706,95 @@ function independentFollowup(text) {
   })
 }
 
+// An owner can retract a quoted claim on its own line, before or after
+// today's instructions. Leave every line break in place for source ids.
+// Never promote a quotation alone, an open report or an ambiguous tail.
+const withdrawalIntro = /(?:^|\n)[ \t]*撤回旧说法[ \t]*[:：]?[ \t]*(["“「『])/u
+function ownerAroundWithdrawal(text) {
+  let owner = '', cursor = 0
+  for (const intro of text.matchAll(new RegExp(withdrawalIntro, 'gu'))) {
+    if (intro.index < cursor) continue
+    const start = intro.index + intro[0].length
+    const close = matchingQuote(text.slice(start), quoteEnd.get(intro[1]))
+    if (!close?.index) return
+    const end = start + close.index + 1
+    const stop = /^[ \t]*[。.!！]?[ \t]*(?=\r?\n|$)/u.exec(text.slice(end))
+    if (!stop) return
+    owner += text.slice(cursor, intro.index) + text.slice(intro.index, end).replace(/[^\r\n]/gu, '')
+    cursor = end + stop[0].length
+  }
+  if (!cursor) return
+  owner += text.slice(cursor)
+  if (reportedText(owner) || quote.test(owner) || givenPermission.test(owner)) return
+  const rows = naturalRows(owner)
+  // A qualifier must not be stitched across a removed quotation.
+  if (rows.some(r => r.text.includes('\n') && !text.includes(r.text))) return
+  const heading = r => r.clause === 0 && !r.text.includes('\n') && (goalLabel.test(r.text) || switchGoal.test(r.text))
+  if (!rows.some(heading)) return
+  const progress = new Map(progressStatements(owner).map(r => [r.line, r.text.replace(/[。.!！?？;；]+$/u, '')]))
+  if (rows.every(r => r.kind || heading(r) || r.clause === 0 && progress.get(r.line) === r.text)) return owner
+}
+
+// A label nested under Example, or immediately following the empty heading,
+// is still reference material. A later peer section can resume owner input.
+function inExample(record, current) {
+  const indent = line => line.match(/^[ \t]*/u)[0].replace(/\t/gu, '    ').length
+  let depth = indent(current[0]), adjacent = true
+  for (const line of record.slice(0,current.index).split(/\r?\n/u).reverse()) {
+    if (!line.trim()) continue
+    const width = indent(line)
+    if ((width < depth || adjacent && width === depth) &&
+        /^(?:#{1,6}[ \t]+)?example[ \t]*[:：]$/iu.test(line.trim())) return true
+    depth = Math.min(depth,width)
+    if (!depth) break
+    adjacent = false
+  }
+  return false
+}
+
+// Preserve all original line numbers when a separate owner section follows
+// a history or proposal. A nested heading or quoted label stays in that section.
+function ownerAfterReferenceSection(text, start, level) {
+  const record = text.slice(start)
+  let through = 0
+  for (const current of record.matchAll(currentSection)) {
+    const [, heading, colon] = current
+    if (!heading && !colon || level && (!heading || heading.length > level.length)) continue
+    if (inExample(record, current)) continue
+    if (/[\x60]|~~~/u.test(record.slice(0,current.index))) return
+    while (through < current.index) {
+      const opening = quote.exec(record.slice(through,current.index))
+      if (!opening) break
+      const closer = quoteEnd.get(opening[0])
+      through += opening.index + 1
+      const closing = closer && matchingQuote(record.slice(through), closer)
+      if (!closing) return
+      through += closing.index + 1
+    }
+    if (through > current.index) continue
+    const end = current.index + current[0].length
+    return text.slice(0,start) + record.slice(0,end).replace(/[^\r\n]/gu, '') + record.slice(end)
+  }
+}
+
 export function referenceParts(text, { scopeOnly = false } = {}) {
   if (text.length > 8192 || !reportedText(text)) return { prefix:'' }
+  const owner = ownerAroundWithdrawal(text)
+  if (owner) return { prefix:owner, ownerSection:true }
   let cursor = 0, switchEnd = 0
   for (const {segment} of sourceSpans(text)) {
     const start = text.indexOf(segment,cursor)
     cursor = start + segment.length
     if (reportedText(segment)) {
       const prefix = text.slice(0,start).trimEnd()
-      if (taskRecordHeading.test(segment)) return { prefix }
+      const heading = referenceHeading.exec(segment)
+      const record = taskRecordHeading.exec(segment)
+      if (heading || record?.[2]) {
+        const owner = ownerAfterReferenceSection(text, start, (heading ?? record)[1])
+        if (owner?.trim() || prefix) return { prefix:owner || prefix, ownerSection:true }
+        return { prefix, referenceOnly:Boolean(heading) }
+      }
+      if (record) return { prefix }
       const reference = text.slice(start).trimStart()
       const intro = referenceIntro.exec(reference)?.[0]
       if (switchEnd && (!intro || !quoteEnd.has(reference.slice(intro.length).trimStart()[0]))) return { prefix }

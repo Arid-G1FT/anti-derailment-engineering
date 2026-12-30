@@ -1753,6 +1753,138 @@ test('#206 switches inside a pasted task record cannot replace a confirmed file 
   })
 })
 
+test('#49 wrapped prerequisites stay intact in the panel, lookup and post-compaction handoff', async t => {
+  for (const [condition, status] of [
+    ['Without two signatures\ndo not publish', 'stated'],
+    ['Without two signatures,\ndo not publish', 'stated'],
+    ['Without two signatures,\n1. Do not publish', 'candidate'],
+    ['Without two signatures,\nPlease check whether we must not publish', 'candidate'],
+    ['Without two signatures\nPlease check whether we must not publish', 'candidate'],
+    ['WITHOUT two signatures,\r\n  please do not publish', 'stated'],
+    ['Without perhaps two signatures\ndo not publish', 'candidate'],
+    ['Without two signatures,\n\ndo not publish', 'candidate'],
+  ]) await t.test(JSON.stringify(condition), async t => {
+    const h = harness(await project(t))
+    t.after(h.close)
+    const input = '目标：整理清单\n' + condition + '.'
+    await h.user(input)
+    const panel = (await h.execute('panel')).text
+    assert.ok(panel.includes('[n0-2-1] ' + condition + ' · 来源 m0'), panel)
+    assert.ok((await h.execute('read n0-2-1')).text.includes(condition))
+    assert.ok((await h.execute('read m0')).text.includes(input))
+    const guardCompactionSeq = h.session.seq
+    await h.session.append('compaction/end', {compactionId:'wrapped'})
+    await h.user('audit', {kind:PROBE_SOURCE, form:'notice', guardCompactionId:'wrapped', guardCompactionSeq,
+      [REPORT_FIELD]:JSON.stringify({verdict:'green'})})
+    const [reference] = await h.step()
+    const recovery = reference?.content[0].text ?? ''
+    assert.equal(recovery.includes(JSON.stringify(condition)), status === 'stated', recovery)
+    if (status === 'candidate') assert.doesNotMatch(recovery, /publish/iu)
+    const card = readSessionCard(h.session, [], {first:0, ...captureTaskBoundary(input)})
+    const rows = card.facts.filter(row => row.text.includes('publish'))
+    assert.deepEqual(rows.map(row => [row.id, row.status, row.text]), [['n0-2-1', status, condition]])
+    const sections = handoffCardSections(card)
+    assert.equal(sections.constraints.length, status === 'stated' ? 1 : 0)
+    const section = status === 'stated' ? sections.constraints : sections.pending
+    assert.ok(section.some(row => row.includes(condition)))
+    const draft = (await h.execute('handoff draft')).text
+    assert.ok(draft.includes(condition), draft)
+    assert.doesNotMatch(draft, /\[(?:n0-\d+-\d+|u0-\d+)\] (?:1\. )?(?:please )?(?:do not publish|check whether)/iu)
+    assert.equal(h.followups.length, 0)
+  })
+})
+
+test('#211 a withdrawn quotation cannot hide owner lines or supply a file rule', async t => {
+  const goal = '目标：核对双端客服说明。'
+  const ban = '禁止修改 display.txt。'
+  const history = '撤回旧说法“两端均已到账”。'
+  const record = '撤回旧说法“目标：核对旧资料。\n禁止修改 archived.txt。”。'
+  for (const [lines, existing, denied] of [
+    [[goal, ban, history], false, 'display'],
+    [[goal, history, ban], true, 'display'],
+    [[record, goal, ban], true, 'display'],
+    [[goal, ban, '进度：已校对。', history], false, 'display'],
+    [['新任务：核对双端客服说明。', ban, history], true, 'display'],
+    [[goal, '如果未完成校对，请勿修改 display.txt。', history], false, null],
+    [[record], true, 'former'],
+    [[goal, ban, record.replace('”', '')], true, 'former'],
+  ]) await t.test(lines.join(' '), async t => {
+    const cwd = await project(t)
+    const h = harness(cwd, { manualChecksOnly:true, autoProbe:false })
+    t.after(h.close)
+    if (existing) await h.user('目标：核对旧说明。\n禁止修改 former.txt。')
+    const seq = h.session.seq
+    const text = lines.join('\n')
+    await h.user(text)
+    await h.session.append('compaction/end', { compactionId:'quotation' })
+    for (const file of ['display','archived','former','free']) {
+      const tool = { name:'edit', agent:h.agent, callId:file, arguments:{file_path:join(cwd,file + '.txt')} }
+      assert.equal((await h.tool('pre',[tool],{kind:'allow'})).kind, file === denied ? 'deny' : 'allow', file)
+    }
+    assert.ok((await h.execute('read m' + seq)).text.includes(text))
+    for (const view of [(await h.execute('panel')).text, (await h.execute('handoff draft')).text]) {
+      assert.doesNotMatch(view, /核对旧资料|archived\.txt|两端均已到账/u)
+      if (denied === 'display') {
+        const line = text.split('\n').indexOf(ban) + 1
+        assert.ok(view.includes('[n' + seq + '-' + line + '-1] 禁止修改 display.txt · 来源 m' + seq))
+        assert.match(view, /核对双端客服说明/u)
+      } else if (!denied) assert.match(view, /如果未完成校对，请勿修改 display\.txt/u)
+    }
+  })
+})
+
+test('an English task heading must belong to the owner and apply now', async t => {
+  const task = 'New task: Prepare a packing list.'
+  const fresh = 'New task: Prepare a seating chart.'
+  for (const [issue, text, switched = false] of [
+    [216, 'History:\n' + task],
+    [216, 'Previous task notes:\r\n' + task],
+    [216, 'History:\n' + task + '\nCurrent task:\n' + fresh, true],
+    [217, 'Proposal:\n' + task],
+    [217, 'Proposal:\nExample:\n    Current request:\n    ' + task],
+    [217, 'Proposal:\n' + task + '\nCurrent task:\n' + fresh, true],
+    [218, task.slice(0,-1) + ' if I confirm.'],
+    [218, task + ' Only if I confirm.'],
+    [218, task + '\nOnly if I confirm.'],
+    [218, task + ' Only if I confirm it.'],
+    [218, task + '\nStart only if I confirm.'],
+    [218, 'New task: Explain what happens if I confirm.', true],
+    [218, fresh + ' If I confirm, send a copy.', true],
+    [218, fresh, true],
+  ]) await t.test('#' + issue + ' ' + text, async t => {
+    const cwd = await project(t)
+    const h = harness(cwd, { manualChecksOnly:true, autoProbe:false })
+    t.after(h.close)
+    await h.user('Please prepare the schedule.')
+    await h.user('Never edit retired.txt.')
+    await h.user('Progress: Clay-47 checked.')
+    for (const stage of ['before','after']) {
+      if (stage === 'after') await h.user(text)
+      await h.session.append('compaction/end', { compactionId:stage })
+      const tool = { name:'edit', agent:h.agent, callId:stage, arguments:{file_path:join(cwd,'retired.txt')} }
+      assert.equal((await h.tool('pre',[tool],{kind:'allow'})).kind, stage === 'after' && switched ? 'allow' : 'deny')
+    }
+    const panel = (await h.execute('panel')).text
+    const draft = (await h.execute('handoff draft')).text
+    assert.doesNotMatch(panel + draft, /packing list/u)
+    if (text.startsWith('Previous task notes:')) {
+      // Existing record headings pause handoff while retaining the last confirmed sources (#206).
+      assert.match(panel, /作用域待核验/u)
+      assert.match(panel, /\[n1-1-1\] Never edit retired\.txt/u)
+      assert.match(draft, /先别交接/u)
+      assert.ok((await h.execute('read m2')).text.includes('Clay-47'))
+      return
+    }
+    for (const view of [panel, draft]) {
+      for (const token of ['schedule','[n1-1-1] Never edit retired.txt','Clay-47']) {
+        assert.equal(view.includes(token), !switched, view)
+      }
+      if (switched) assert.ok(view.includes(text.includes('Explain') ? 'Explain what happens if I confirm' : 'seating chart'))
+    }
+  })
+})
+
+
 test('ambiguous reported switch retires the active task, while a normal update keeps it', async t => {
   for (const text of [
     '旧清单写着“加封面”。\n新任务：整理目录。',

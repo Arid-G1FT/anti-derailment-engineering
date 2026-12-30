@@ -63,6 +63,30 @@ TAIL = re.compile(r"^(?:unless|except|but|only if|provided that|subject to)\b|^(
 EN_HEAD = re.compile(r"^(?:for reference|for instance|according to|here is|please|help|i|we|our|the|it|new|switch|only|before|after|until|unless|once|when|if|never|do|don't|must|change|use|withdraw|remove|cancel|still|acceptance|only)\b", re.I)
 ABBREV = re.compile(r"(?:\b(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|fig|no)|\b[A-Za-z]|(?:\b[A-Za-z]\.)+[A-Za-z])$", re.I)
 
+# The following line is part of the same requirement only when it starts
+# with a prohibition or a request to verify one. Do not consume a task label.
+WRAPPED_WITHOUT = re.compile(
+    r"without[ \t]+[^\r\n!?;:。！？；：]+(?P<gap>\r?\n\s*)"
+    r"(?P<item>\d+[.)][ \t]+)?(?:please[ \t]+)?"
+    r"(?P<review>(?:(?:check|verify|confirm) (?:if|whether)|not sure whether)[ \t]+)?"
+    r"(?:(?:we|you)[ \t]+)?(?:do not\b|don't\b|must not\b|never\b|cannot\b|不要|不得|禁止|不能)", re.I)
+
+
+def wrapped_without(text):
+    match = WRAPPED_WITHOUT.match(text)
+    if not match:
+        return None
+    # A filename or decimal has no break after its dot. Before a space,
+    # only the sentence reader's known abbreviations can stay in the header.
+    header = text[:match.start("gap")].rstrip()
+    if LIMIT.match(header) or header.endswith("."):
+        return None
+    for dot in re.finditer(r"\.(?=\s)", header):
+        if not ABBREV.search(header, 0, dot.start()):
+            return None
+    return match
+
+
 # A complete communication request has its own trigger or delivery channel.
 INDEPENDENT_COMMUNICATION = re.compile(
     r"(?:if you (?:have (?:any )?questions|need help),[ \t]*(?:please )?(?:ask me(?: first)?|let me know)"
@@ -99,14 +123,27 @@ def sentences(text):
     # An exception may follow a semicolon or a period. Preserve the original
     # separator and intervening text rather than detaching it from the rule.
     start, index = 0, 1
+    joined_until = 0
     for m in TERMINATOR.finditer(text):
+        if m.start() < joined_until:
+            continue
+        if m[0].isspace():
+            remaining = text[start:].lstrip()
+            wrapped = wrapped_without(remaining)
+            if wrapped:
+                # Include the separator and any numbered list marker verbatim.
+                joined_until = len(text) - len(remaining) + wrapped.end()
+                if m.start() < joined_until:
+                    continue
         prefix = text[start:m.start()].rstrip()
         following = text[m.end():].lstrip()
         next_sentence = TERMINATOR.split(following, maxsplit=1)[0].strip()
         pending = following.startswith("待确认") and labelled_question(next_sentence)
         delivery = DEFERRED_COMMUNICATION.fullmatch(next_sentence)
+        independent_rule = wrapped_without(following)
         if m.group() == "." and following and (ABBREV.search(prefix) or not (
-                EN_HEAD.match(following) or SWITCH.match(following) or CHOICE.match(following) or MILESTONE.match(following))):
+                independent_rule or EN_HEAD.match(following) or SWITCH.match(following)
+                or CHOICE.match(following) or MILESTONE.match(following))):
             literal = behavior_check.literal_file_rule(prefix)
             delivery_after_ban = literal and literal[0] == "ban" and delivery
             delivery_before_ban = (DEFERRED_COMMUNICATION.fullmatch(prefix.strip())
@@ -123,7 +160,7 @@ def sentences(text):
                     action = re.match(r"(?:keep|retain|preserve|maintain)\s+(?=\S)", following, re.I)
                     if literal[0] != "only" or not action or FILE_SUBJECT.match(following[action.end():]):
                         continue
-        if LIMIT.match(prefix) and not ACCEPT.match(following) and re.match(r"^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)", following, re.I):
+        if LIMIT.match(prefix) and not independent_rule and not ACCEPT.match(following) and re.match(r"^(?:until|if|when|after|before|without)\b|^(?:直到|如果|只有|待|未获|要是)", following, re.I):
             literal = behavior_check.literal_file_rule(prefix)
             independent = literal and (
                 pending or (literal[0] == "ban" and delivery)
@@ -379,7 +416,12 @@ def leading_current_goal(text):
 # the object of the task does not. Keep the existing quoted-reference parser.
 TASK_RECORD_TITLE = r"旧任务记录(?:（仅供查阅）)?"
 OLD_TASK_RECORD = re.compile(
-    rf"(?:(?P<level>#{{1,6}})[ \t]+)?{TASK_RECORD_TITLE}[ \t]*(?(level)[:：]?|[:：])[ \t]*(?=\r?\n)")
+    rf"(?:(?P<level>#{{1,6}})[ \t]+)?(?:{TASK_RECORD_TITLE}|"
+    r"(?P<reference>history|proposal|(?:old|previous|historical) task (?:notes?|records?)))"
+    r"[ \t]*(?(level)[:：]?|[:：])[ \t]*(?=\r?\n)", re.I)
+CURRENT_SECTION = re.compile(
+    r"(?:(?P<level>#{1,6})[ \t]+)?(?:current (?:task|request|requirements?|(?:task )?file restrictions)|"
+    r"当前任务(?:的)?文件限制)[ \t]*(?(level)[:：]?|[:：])[ \t]*(?=\r?\n)", re.I)
 UNMARKED_TASK_RECORD = re.compile(rf"^[ \t]*{TASK_RECORD_TITLE}[ \t]*\r?$", re.M)
 MARKDOWN_HEADING = re.compile(r"(#{1,6})[ \t]+\S")
 CURRENT_FILE_SECTION = re.compile(
@@ -544,11 +586,30 @@ def record_paragraph_bans(text, units):
         yield unit
 
 
+def example_section(before):
+    """A nested label or the first line of an empty example cannot end the record."""
+    lines = before.replace("\t", "    ").split("\n")
+    depth = len(lines.pop())  # original indentation before the current label
+    adjacent = True
+    for line in reversed(lines):
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if (indent < depth or adjacent and indent == depth) and re.fullmatch(
+                r"(?:#{1,6}[ \t]+)?example[ \t]*[:：]", line.strip(), re.I):
+            return True
+        depth = min(depth, indent)
+        if not depth:
+            break
+        adjacent = False
+    return False
+
+
 def record_boundary(text, heading, units):
     """Return a separate section and, independently, local bans from one paragraph."""
     level = heading["level"]
     isolated = []
-    check_paragraph = not level
+    check_paragraph = not level and not heading["reference"]
     quoted_through = heading.end()
     quote = QUOTE.search(text, quoted_through)
     for index, unit in enumerate(units):
@@ -556,7 +617,16 @@ def record_boundary(text, heading, units):
             check_paragraph = False
         if not starts_line(text, unit.start):
             continue
-        if level:
+        if heading["reference"]:
+            # Only an explicit owner section can end the block. A label
+            # inside a quote or a deeper Markdown section is still reference material.
+            current = CURRENT_SECTION.match(text, unit.start)
+            separate = current and (not level or current["level"] and len(current["level"]) <= len(level))
+            if separate and example_section(text[heading.end():unit.start]):
+                continue
+            if separate and re.search(r"`|~~~", text[heading.end():unit.start]):
+                return None, []
+        elif level:
             new_heading = MARKDOWN_HEADING.match(unit.body)
             separate = new_heading and len(new_heading[1]) <= len(level)
         else:
@@ -586,6 +656,66 @@ def record_boundary(text, heading, units):
     return None, isolated
 
 
+WITHDRAWN_CLAIM = re.compile(r'^[ \t]*撤回旧说法[ \t]*[:：]?[ \t]*["“「『]', re.M)
+
+
+def scope_around_claim(text):
+    """Recover a labelled task and file restrictions around an isolated old claim."""
+    intro = WITHDRAWN_CLAIM.search(text)
+    if not intro:
+        return
+    closing = matching_quote(text, intro.end())
+    if not closing or closing.start() == intro.end():
+        return
+    stop = re.match(r"[ \t]*[。.!！]?[ \t]*(?:\r?\n|$)", text[closing.end():])
+    if not stop:
+        return
+
+    # Keep disjoint original spans. As in clauses_after_quote, a closing
+    # mark by itself is not a sentence and cannot advance a source number.
+    offset = sum(1 for _ in segments(text[:closing.start()]))
+    parts = [(part, i) for part, i in ((text[:intro.start()].rstrip(), 0),
+                                       (text[closing.end() + stop.end():].strip(), offset)) if part]
+    switch = None
+    found_goal = False
+    for part, start in parts:
+        if opaque(part) or any(rx.search(part) for rx in (QUOTE, REPORTED, MAYBE, GRANT, GRANT_CHOICE)):
+            return
+        prior_ban = False
+        for index, body in segments(part):
+            # A later goal label can accompany a leading ban. Keep their
+            # order and leave the hook's leading-label rule unchanged.
+            direct = SWITCH.match(body) if start == parts[0][1] and index == 1 else None
+            label = MILESTONE.match(body)
+            # Progress is a separate milestone, never a goal or a switch.
+            if label and re.match(r"^(?:当前进度|进度|progress)\b", body, re.I):
+                progress = body[label.end():]
+                if (not progress or len(progress) > 160 or CONDITION.search(progress)
+                        or PRESENTATION.search(progress) or decision_authority(progress, "")[1]
+                        or qualifies_edit(progress) or progress.endswith(("，", ",", "：", ":"))):
+                    return
+                prior_ban = False
+                continue
+            if direct or (label and GOAL_LABEL.match(body)):
+                goal = direct[1] if direct else body[label.end():]
+                if (found_goal or not goal or len(goal) > 160 or CONDITION.search(goal)
+                        or PRESENTATION.search(goal) or decision_authority(goal, "")[1]
+                        or goal.endswith(("，", ",", "：", ":"))):
+                    return
+                found_goal, switch, prior_ban = True, direct, False
+                continue
+            rule = behavior_check.literal_file_rule(body)
+            ban = rule and rule[0] == "ban"
+            # A proviso can only qualify the adjacent ban in its own span.
+            # Never infer independence across a quotation or an unknown tail.
+            if not (ban or wrapped_without(body) or prior_ban and qualifies_file_ban(body)
+                    or FILE_CONDITION.match(body) and re.search(r"(?:禁止|请勿|不要)修改", body)):
+                return
+            prior_ban = ban
+    if found_goal:
+        return switch, parts
+
+
 def owned_scope(text):
     """Return the latest explicit switch and (owner text, original sentence offset) pairs.
 
@@ -598,6 +728,8 @@ def owned_scope(text):
         first = text.splitlines()[0]
         direct = SWITCH.match(first)
         return (direct if direct and not MAYBE.search(first) else None), []
+    if recovered := scope_around_claim(text):
+        return recovered
     previous = latest = None
     end, extra, withdrawn = len(text), [], []
     units = list(sentences(text))
@@ -614,7 +746,7 @@ def owned_scope(text):
             end = pos
             boundary, isolated = record_boundary(text, heading, units[i:])
             reference = text[pos:boundary.start if boundary else len(text)]
-            closing = reference_closing_quote(reference, OLD_TASK_RECORD)
+            closing = None if heading["reference"] else reference_closing_quote(reference, OLD_TASK_RECORD)
             quoted_bans = bans_after_quote(reference, closing, False) if closing else []
             if quoted_bans:
                 extra.extend((reference[s.start:s.end], i + s.index - 2) for s in quoted_bans)
@@ -623,8 +755,12 @@ def owned_scope(text):
             if boundary:
                 # Reparse only the original, strictly shorter section. Its
                 # sentence numbers still belong to the full source message.
-                tail_switch, tail_parts = owned_scope(text[boundary.start:])
-                tail_parts = [(part, offset + boundary.index - 1) for part, offset in tail_parts]
+                # Skip the current heading itself so the following owner
+                # instruction is evaluated independently of the record.
+                start, base = ((boundary.end, boundary.index) if heading["reference"]
+                               else (boundary.start, boundary.index - 1))
+                tail_switch, tail_parts = owned_scope(text[start:].lstrip())
+                tail_parts = [(part, offset + base) for part, offset in tail_parts]
                 if tail_switch:
                     return tail_switch, tail_parts
                 extra.extend(tail_parts)
@@ -1082,6 +1218,9 @@ def extract(text, *, owner=False, decisions=None):
         if retraction and (owner_format := OWNER_FORMAT.fullmatch(shape)):
             fmt = ("withdraw", (owner_format[1] or owner_format[2],))
         uncertain = bool(MAYBE.search(shape))
+        wrapped = wrapped_without(sentence)
+        if wrapped and (wrapped["review"] or wrapped["item"] or wrapped["gap"].count("\n") > 1):
+            uncertain = True
         literal = behavior_check.literal_file_rule(sentence)
         if literal:
             following = units[index].body if index < len(units) else ""

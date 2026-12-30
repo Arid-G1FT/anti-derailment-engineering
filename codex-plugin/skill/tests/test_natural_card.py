@@ -447,6 +447,95 @@ class SpontaneousCard(unittest.TestCase):
         self.event(name, "SessionEnd")
         self.assertNotIn("Do not publish the new draft", str(export()))
 
+    def test_wrapped_prerequisites_keep_periods_inside_the_condition(self):
+        for i, (head, tail, status) in enumerate((
+            ("Dr. Li’s signature", "do not edit display.txt", "stated"),
+            ("Dr. Li’s signature,", "do not publish", "stated"),
+            ("manifest.txt", "do not edit display.txt", "stated"),
+            ("version 2.1", "do not edit display.txt", "stated"),
+            ("manifest.txt,", "Please check whether we must not publish", "candidate"),
+            ("manifest.txt.", "Do not edit display.txt", None),
+            ("approval. The list is ready", "Do not edit display.txt", None),
+        )):
+            with self.subTest(head=head):
+                name = f"period-{i}"
+                # File checks require a single owner in an isolated project.
+                self.root = self.root.parent / name
+                self.root.mkdir()
+                self.store = self.root.parent / (name + "-state")
+                self.event(name, "SessionStart", source="startup")
+                condition = f"Without {head}\n{tail}"
+                self.event(name, "UserPromptSubmit", turn_id="owner",
+                           prompt=f"目标：整理清单\n{condition}. Never edit current.txt.")
+                card = self.event(name, "UserPromptSubmit", prompt="guard card")
+                rows = [json.loads(line) for line in card.splitlines() if line.startswith("{")]
+                hits = [r for r in rows if tail in r["text"] and r.get("factKind")]
+                self.assertEqual([r["text"] for r in hits], [condition if status else tail])
+                if status:
+                    self.assertEqual((hits[0]["status"], hits[0]["source"]), (status, "owner#2"))
+                    self.assertFalse(any(r["text"] == tail for r in rows))
+                self.event(name, "SessionStart", source="compact")
+                for path, expected in (("display.txt", None if status else "deny"), ("current.txt", "deny")):
+                    pre = codex_hook.handle(dict(hook_event_name="PreToolUse", cwd=str(self.root),
+                        session_id=name, tool_name="Edit", tool_use_id=path, tool_input={"file_path":path}), self.store)
+                    self.assertEqual(pre.get("hookSpecificOutput", {}).get("permissionDecision"), expected)
+                self.assertFalse(list(self.root.glob("*.txt")))
+
+    def test_wrapped_prerequisites_survive_card_lookup_export_and_compaction(self):
+        cases = (
+            ("Without two signatures\ndo not publish", "stated"),
+            ("Without two signatures,\ndo not publish", "stated"),
+            ("Without two signatures,\n1. Do not publish", "candidate"),
+            ("Without two signatures,\nPlease check whether we must not publish", "candidate"),
+            ("Without two signatures\nPlease check whether we must not publish", "candidate"),
+            ("WITHOUT two signatures,\r\n  please do not publish", "stated"),
+            ("Without perhaps two signatures\ndo not publish", "candidate"),
+            ("Without two signatures,\n\ndo not publish", "candidate"),
+        )
+        for i, (condition, status) in enumerate(cases):
+            with self.subTest(condition=condition):
+                name = f"wrapped-{i}"
+                self.event(name, "SessionStart", source="startup")
+                self.event(name, "UserPromptSubmit", prompt="目标：整理清单\n" + condition + ".", turn_id="first")
+                card = self.event(name, "UserPromptSubmit", prompt="guard card")
+                pack = self.event(name, "UserPromptSubmit", prompt="guard pack")
+                draft = codex_hook.handle(dict(hook_event_name="UserPromptSubmit", session_id=name,
+                    cwd=str(self.root), prompt="guard card export"), self.store)["systemMessage"]
+                for view in (card, pack, draft):
+                    rows = [json.loads(line[line.index("{"):]) for line in view.splitlines() if "{" in line]
+                    found = [r for r in rows if "publish" in r["text"]]
+                    self.assertEqual([(r["text"], r.get("status"), r["source"]) for r in found],
+                                     [(condition, status, "first#2")])
+                lookup = self.event(name, "UserPromptSubmit", prompt="guard find first#2")
+                key = re.search(r"\[([a-f0-9]{16})\]", lookup)[1]
+                record = self.event(name, "UserPromptSubmit", prompt="guard read " + key)
+                self.assertEqual(json.loads(record.splitlines()[-1])["text"], condition)
+                self.event(name, "SessionStart", source="compact")
+                state = session_state.load(name, self.root, self.store)
+                self.assertEqual(codex_hook.context_card.pack(state), pack)
+                self.assertFalse(any("publish" in r["text"] for r in state.get("contextHints", [])))
+
+    def test_wrapped_prerequisites_respect_clause_and_task_boundaries(self):
+        for i, (text, expected) in enumerate((
+            ("Never delete anything. Without two signatures,\ndo not publish. Never overwrite the archive.",
+             ["Never delete anything", "Without two signatures,\ndo not publish", "Never overwrite the archive"]),
+            ("Do not publish. Without two signatures.\nNever delete the archive.",
+             ["Do not publish. Without two signatures", "Never delete the archive"]),
+            ("Without two signatures,\nNew task: Prepare the inventory.\nDo not publish.", ["Do not publish"]),
+            ("An example: Without two signatures,\ndo not publish.", []),
+            ("'Without two signatures,\ndo not publish.'", []),
+            ("Without two signatures,\ndo not publish, but you can send the archive.", []),
+        )):
+            with self.subTest(text=text):
+                name = f"wrapped-boundary-{i}"
+                self.event(name, "SessionStart", source="startup")
+                self.event(name, "UserPromptSubmit", prompt=text, turn_id="owner")
+                state = session_state.load(name, self.root, self.store)
+                self.assertEqual([r["text"] for r in state.get("naturalFacts", [])
+                                  if r["factKind"] == "constraint"], expected)
+                self.assertFalse(any(r["text"].lower().startswith("do not publish") and not expected
+                                     for r in state.get("contextHints", [])))
+
     def test_uncertain_ban_is_never_an_independent_legacy_rule_in_card_or_recovery(self):
         name = "candidate"
         self.event(name, "SessionStart", source="startup")
