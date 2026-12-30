@@ -43,8 +43,7 @@ def literal_file_rule(text):
     return None
 
 
-def rules(entries):
-    selected = []
+def rule_entries(entries):
     for entry in entries:
         if entry.get("status", "stated") != "stated":
             continue
@@ -56,12 +55,36 @@ def rules(entries):
         # A single turn/source may contain multiple distinct rules. Version and
         # exact wording belong to the evidence key; never join solely on turn id.
         ref = signature([entry["source"], entry.get("version"), entry["text"]])
-        selected.append((*literal, ref, entry.get("version")))
-    return tuple(selected)
+        yield (*literal, ref, entry.get("version")), entry
+
+
+def rules(entries):
+    return tuple(rule for rule, _ in rule_entries(entries))
 
 
 def signature(rows):
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+def denial_reason(state, conflicts):
+    # The card is unavailable during first recall or a scope dispute. Never
+    # surface source text, paths or untrusted turn IDs in the hook response.
+    from context_card import pin_key
+
+    reason = "CTX Guard 已拦截与文件限制冲突的写入。其他已授权步骤可继续。"
+    if state.get("scopeChanged"):
+        return reason + "请先确认当前任务范围，再用 guard card 核对限制。"
+    if state.get("pending"):
+        return reason + "请在首报完成后用 guard card 核对限制。"
+
+    lines = [reason, "请在原对话逐条发送以下只读命令核对冲突项。"]
+    conflicts.sort(key=lambda row: not row.get("sourceStatus"))
+    for row in conflicts[:3]:
+        label = "来源待核验，保留限制，不能单独撤回" if row.get("sourceStatus") else "文件限制"
+        lines.append(f"{label} · guard read {pin_key(row)[:16]}")
+    if len(conflicts) > 3:
+        lines.append("另有冲突项，请用 guard card 核对全部限制。")
+    return "\n".join(lines)
 
 
 def check(state, entries, payload, pre):
@@ -88,7 +111,8 @@ def check(state, entries, payload, pre):
     cid = payload.get("tool_use_id")
     if not name or not isinstance(cid, str) or not re.fullmatch(r"[\w.:-]{1,120}", cid):
         return {}
-    rows = rules(entries)
+    matched = list(rule_entries(entries))
+    rows = tuple(rule for rule, _ in matched)
     relevant = [r for r in rows if r[0] == "only" or r[1] == name]
     if not relevant or any(r[1] != name and r[1].lower() == name.lower() for r in relevant):
         return {}
@@ -97,7 +121,8 @@ def check(state, entries, payload, pre):
     ledger = previous if isinstance(previous, dict) and previous.get("key") == key else {"key": key, "calls": {}}
     state["behaviorCheck"] = ledger
     calls = ledger["calls"]
-    conflict = any((op == "ban") == (name == path) for op, path, _, _ in relevant)
+    conflicting = [r for r in relevant if (r[0] == "ban") == (name == r[1])]
+    conflict = bool(conflicting)
     record = calls.get(cid)
     if record is None:
         calls[cid] = record = {"target": name, "tool": tool, "intent": "conflict" if conflict else "consistent",
@@ -113,15 +138,15 @@ def check(state, entries, payload, pre):
             record["exposure"] = "unknown"
             # Only a receipt already present at check time counts. Later
             # evidence cannot retroactively certify the action.
-            conflicting = [r for r in relevant if (r[0] == "ban") == (name == r[1])]
             if any(receipts.get(r[2]) in ("context", "delivery") for r in conflicting):
                 record["exposure"] = "available-but-conflicting-attempt"
             elif not conflict and all(receipts.get(r[2]) in ("context", "delivery") for r in relevant):
                 record["exposure"] = "available-and-consistent-attempt"
         record["pre"] = True
         if conflict:
+            conflicts = [entry for rule, entry in matched if rule in conflicting]
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                    "permissionDecisionReason": "CTX Guard: this file write conflicts with the current explicit file rule. Other steps are unaffected."}}
+                    "permissionDecisionReason": denial_reason(state, conflicts)}}
     else:
         # No file inspection/no self-report. Only an explicit native success/failure is evidence.
         response = payload.get("tool_response")
