@@ -1,12 +1,29 @@
+![Anti-Derailment Engineering: keep AI on the goal you set. The panel shows the user's words "Only update the design spec this round. README comes later." and three ways forward: a gap remains so continue, criteria met so wrap up, or a new criterion that the user decides. At the bottom is real checker output: ctx-guard YELLOW no verification command.](docs/assets/anti-derailment-hero-en.png)
+
 # Anti-Derailment Engineering
 
-**After a long coding session, check which instructions still apply.** Look up the user's words, verify file versions and prepare a handoff you can inspect in Codex or DeepSeek Harness.
+**Keep AI on the goal you set. Know the next step, and when to stop.** Recover the user's exact words, verify file versions and carry a task card you can inspect into a new session in Codex or DeepSeek Harness.
 
-[Run the example](#run-the-example) · [Choose a host](#choose-a-host) · [Evaluation](evaluation/README.md) · [中文首页](README.md)
+[Run the example](#run-the-example) · [Choose a host](#choose-a-host) · [What works today](#what-works-today) · [Evaluation](evaluation/README.md) · [中文首页](README.md)
 
-![The model retains “Do not publish” but omits a verification command. The check returns YELLOW, then GREEN after adding git diff --check.](docs/assets/handoff-check-en.png)
+## Why it exists
+
+After long chats, compaction or a change of agent, a model can remember every sentence and still pick the wrong next step. These cases come from building this project and CEO Agent:
+
+| Situation | What happened | Where it should be caught |
+| --- | --- | --- |
+| The deliverable changed | The user discussed how a future README should read; the AI edited the usage docs on the spot | Confirm which document this round delivers |
+| A phase started too early | The user was still studying references and discussing design; the AI started building UI | Check the current phase before planning; building needs the user's go-ahead |
+| The finish line kept moving | Every new counterexample became a new delivery condition | Ask whether it affects the promised result; changing acceptance criteria is the user's call |
+
+**The user sets the direction; the AI works on its own within that agreement.** Small tasks follow the explicit request. Large projects follow a plan the user has confirmed. The AI may point out mistakes and argue with evidence, but the original decision stands until the user accepts a change. Anti-Derailment does not run interviews, schedules or staffing. It keeps the team on the confirmed agreement and stops when that agreement is met.
+
+> [!NOTE]
+> The table states design goals. The current plugins have no recorded run that caught these cases in advance. See [what works today](#what-works-today).
 
 ## Run the example
+
+![The model retains “Do not publish” but omits a verification command. The check returns YELLOW, then GREEN after adding git diff --check.](docs/assets/handoff-check-en.png)
 
 In a fresh checkout with Git and Python 3.9+, compare the same report with and without a verification command. No model, plugin or API key is required.
 
@@ -31,9 +48,49 @@ cd anti-derailment-engineering
 
 Look for `YELLOW` with `no verification command`, then `GREEN`. Both calls can exit with code 0. The checker inspects the supplied report and Git state. It checks the shape of the command without running it. A green result grants no permission to publish.
 
+## Small tasks: just say it. Large projects: agree on a plan first
+
+| Task | What you say | What Anti-Derailment does |
+| --- | --- | --- |
+| A small edit | "Change 'error' to 'task card not found' in the prompt. Only that line." | Keeps the current conversation. No card or task brief needed. Simple checks avoid extra model calls where possible |
+| A long or large project | "We'll go in phases. This round, settle the product design. The usage guide comes later." | Agree with the AI on goals, key details, scope, limits and acceptance criteria, and keep them in a plan you confirmed. Use it to check for drift during development and handoff |
+
+> [!IMPORTANT]
+> Today you still need to bring the key agreements for the round into the conversation and check the task card. Putting a plan file in the project folder does not guarantee the plugin has read or applied it.
+
 ## Choose a host
 
 Start with [Codex](codex-plugin/README.md) for native hooks or [DeepSeek Harness](dsh-plugin/README.md) for the `/guard` panel. DSH automatic checks can incur model charges. The Codex plugin ID remains `ctx-guard`. See [architecture](docs/how-it-works.md) and [upgrade notes](docs/publishing.md).
+
+| Status | Meaning | What you see |
+| --- | --- | --- |
+| 🟢 Checked | The plan matches the agreements in effect | Shown quietly; no confirmation needed |
+| 🟡 Needs review | Key evidence is missing, or an ambiguity would change the result | Resolved silently when possible; otherwise only the open question is asked |
+| 🔴 Conflict | A plan or action crosses a confirmed boundary | The rule and affected steps are shown. "Blocked" is reported only after a refusal receipt |
+
+No green light without a fresh, successful check. DSH has a persistent watchdog dock (`/guard show` restores it). In Codex, query with `guard panel` or `guard card`; the status line is not wired up yet.
+
+## What works today
+
+**Local beta candidate**, plugins Codex 0.2.2 and DSH 0.4.22. The first release centers on **manual whole-card handoff**: check the task card in the original session, then hand it to a new session on another host. Automatic cross-host continuation is out of scope.
+
+| Observed | Not yet promised |
+| --- | --- |
+| Retractions affect only the named source; a neighbouring prohibition stays in force | Whether "OK" approves an idea or changes the task still depends on the phase |
+| Both hosts refuse some native file operations that violate an explicit limit | Whether an operation is allowed is not the same as whether this round should touch that file |
+| Delivery checks separate commits, merges, tests, independent review and deployment, and spot renamed or stale receipts | Delivery evidence cannot replace what the user actually asked for, or their authorization |
+| In past two-way drills, both fresh tasks reached the correct next step from a card plus one instruction (an earlier card trial is still recorded as 11/16) | Manual continuation does not imply automatic sync. Reading a card grants no execution rights |
+| Replay of the latest six fixes scored 42/43; the miss is DSH pausing handoff on an old task note, with the user's words and the prohibition still intact | The original verdict stands |
+
+In one controlled DSH experiment (deepseek-flash, two tasks per arm, all answers correct), enabling the plugin changed total tokens by -0.6%, +28.0% and +49.9% at 0, 5 and 10 forced compactions. At 10 compactions almost all of the extra went to background self-check sub-sessions (239,227 tokens, 18 replies). Counts include cache reads and do not translate into billing.
+
+## Design direction
+
+From design spec v03. **Not implemented** and not part of the first beta.
+
+- **Spot busy work.** Before adding tests, features or another fix, ask which delivery decision the step changes: continue if a gap remains, propose a correction if nothing new is known, wrap up when the agreement is met.
+- **One lead agent, one shared reviewer.** When the user changes a decision once, the lead agent updates the affected work. A project shares one reviewer who did not build the change, called only on material changes.
+- **One judgment, many hosts.** Share task cards, agreements and judgment; leave events, permissions and display to each host. About 7 of the original 10 capabilities do not depend on a specific host today.
 
 This repository ships native adapters and a portable skill:
 
@@ -50,14 +107,9 @@ The common self-check follows one rule; each native adapter documents its own ev
 > **B. can it list the changed files with reasons?**
 > **C. can it give the next step and a runnable verify command?**
 
-## Why
+## Do not over-correct
 
-Long contexts do not fail loudly. They fail by quietly losing the constraint from
-turn 3, the reason a plan was rejected, or which file was already edited — and
-then the model starts re-litigating settled decisions. The failure is invisible
-until you look for it, so the check has to be behavioral, not statistical.
-
-Equally important: **do not over-correct**. A healthy conversation must not be
+Long contexts fail quietly, so the check has to be behavioral, not statistical. Equally important: **do not over-correct**. A healthy conversation must not be
 graded yellow because it omitted a few scratch files. The evidence check starts
 from the model's own verdict and only overrides it on hard contradictions. See
 [`skill/references/policy.md`](skill/references/policy.md).
